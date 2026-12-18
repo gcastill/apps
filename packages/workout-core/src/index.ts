@@ -20,6 +20,7 @@ export {
   type WorkoutTimerOptions,
   type WorkoutTimerState,
 } from './timer/useWorkoutTimer';
+export { AppUpdateCard, type AppUpdateCardProps } from './ui/AppUpdateCard';
 export { CircularTimer, type CircularTimerProps } from './ui/CircularTimer';
 export {
   IntervalStrip,

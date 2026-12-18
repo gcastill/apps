@@ -16,6 +16,9 @@
     "pushups": "npm --workspace=apps/pushup-100 run start",
     "pushups:ios": "npm --workspace=apps/pushup-100 run ios",
     "pushups:android": "npm --workspace=apps/pushup-100 run android",
+    "update:c25k": "cd apps/c25k && eas update --channel preview --auto",
+    "update:pushups": "cd apps/pushup-100 && eas update --channel preview --auto",
+    "update:tread": "cd apps/tread-studio && eas update --channel preview --auto",
     "typecheck": "npm --workspace=packages/workout-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck"
   }
 }

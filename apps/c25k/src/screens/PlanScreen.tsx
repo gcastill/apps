@@ -14,7 +14,7 @@ import {
   type WorkoutDay,
 } from '../data/c25kPlan';
 import type { CompletedWorkoutsMap } from '../storage/progressStorage';
-import { COLORS } from '../theme';
+import { COLORS, PHASE_STYLES } from '../theme';
 
 interface PlanScreenProps {
   nextWorkoutId: string;
@@ -105,12 +105,18 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
           const doneInWeek = weekPlan.days.filter((d) =>
             Boolean(completedMap[d.id])
           ).length;
+          const weekRunSec = weekPlan.days.reduce(
+            (acc, d) => acc + d.runDurationSec,
+            0
+          );
 
           return (
             <View key={weekPlan.week} style={styles.weekSection}>
               <View style={styles.weekHeader}>
                 <View style={styles.weekHeaderLeft}>
-                  <Text style={styles.weekNumber}>WEEK {weekPlan.week}</Text>
+                  <Text style={styles.weekNumber}>
+                    WEEK {weekPlan.week} · {formatDurationHuman(weekRunSec)} RUNNING
+                  </Text>
                   <Text style={styles.weekHeadline}>{weekPlan.headline}</Text>
                 </View>
                 <View
@@ -133,8 +139,12 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
 
               <View style={styles.daysStack}>
                 {weekPlan.days.map((day) => {
-                  const isDone = Boolean(completedMap[day.id]);
+                  const record = completedMap[day.id];
+                  const isDone = Boolean(record);
                   const isNext = day.id === nextWorkoutId;
+                  const loggedRunSec = record
+                    ? day.runDurationSec * Math.max(1, record.timesCompleted)
+                    : day.runDurationSec;
 
                   return (
                     <Pressable
@@ -163,6 +173,11 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
                         </View>
 
                         <View style={styles.dayRightGroup}>
+                          <View style={styles.runTimePill}>
+                            <Text style={styles.runTimePillText}>
+                              {formatDurationHuman(day.runDurationSec)} run
+                            </Text>
+                          </View>
                           <Text style={styles.dayDuration}>
                             {formatDurationHuman(day.totalDurationSec)}
                           </Text>
@@ -187,6 +202,16 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
                       </View>
 
                       <Text style={styles.daySubtitle}>{day.subtitle}</Text>
+
+                      {record ? (
+                        <Text style={styles.completedMeta}>
+                          Logged {formatDurationHuman(loggedRunSec)} running
+                          {record.timesCompleted > 1
+                            ? ` (${record.timesCompleted}×)`
+                            : ''}{' '}
+                          · {new Date(record.completedAt).toLocaleDateString()}
+                        </Text>
+                      ) : null}
 
                       <View style={styles.dayStripWrap}>
                         <IntervalStrip
@@ -382,12 +407,29 @@ const styles = StyleSheet.create({
   dayRightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+  },
+  runTimePill: {
+    backgroundColor: PHASE_STYLES.run.softBg,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  runTimePillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PHASE_STYLES.run.color,
   },
   dayDuration: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
-    color: COLORS.textSecondary,
+    color: COLORS.textMuted,
+  },
+  completedMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.success,
+    marginTop: 4,
   },
   checkBtn: {
     width: 28,

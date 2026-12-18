@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { AppUpdateCard } from '@running/workout-core';
 import React from 'react';
 import {
   Alert,
@@ -170,6 +171,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           ))}
         </View>
       </View>
+
+      {/* App Updates */}
+      <AppUpdateCard accentColor={COLORS.accent} appVersion="1.0.0" />
 
       {/* Progress Management */}
       <View style={styles.card}>

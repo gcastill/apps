@@ -49,6 +49,12 @@
         "projectId": "dc943d33-ae6c-4d22-9573-9bcac88268e5"
       }
     },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/dc943d33-ae6c-4d22-9573-9bcac88268e5"
+    },
     "owner": "twistedmixes"
   }
 }

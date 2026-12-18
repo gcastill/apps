@@ -14,6 +14,7 @@
     "expo-haptics": "*",
     "expo-keep-awake": "*",
     "expo-speech": "*",
+    "expo-updates": "*",
     "react": "*",
     "react-native": "*",
     "react-native-svg": "*"

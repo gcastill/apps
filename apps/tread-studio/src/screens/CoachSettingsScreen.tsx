@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { formatDurationHuman } from '@running/workout-core';
+import { AppUpdateCard, formatDurationHuman } from '@running/workout-core';
 import React from 'react';
 import {
   Alert,
@@ -345,6 +345,9 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
           <Text style={styles.testBtnText}>Test OTF Coach Cue</Text>
         </Pressable>
       </View>
+
+      {/* App Updates */}
+      <AppUpdateCard accentColor={COLORS.accent} appVersion="1.0.0" />
 
       {/* Recent History / Challenge Tracker */}
       <View style={styles.card}>

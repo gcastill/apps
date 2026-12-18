@@ -51,6 +51,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }, 0)
   );
 
+  const completedHistory = ALL_WORKOUTS.filter((w) =>
+    Boolean(completedMap[w.id])
+  )
+    .map((w) => ({
+      workout: w,
+      record: completedMap[w.id],
+    }))
+    .sort((a, b) => (a.record.completedAt < b.record.completedAt ? 1 : -1));
+
   return (
     <ScrollView
       style={styles.container}
@@ -193,6 +202,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </View>
         </View>
       </View>
+
+      {/* Completed Runs Breakdown */}
+      {completedHistory.length > 0 ? (
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Running Minutes by Workout</Text>
+            <Text style={styles.loggedTotalTag}>{totalRunMinutes}m total</Text>
+          </View>
+          <View style={styles.historyList}>
+            {completedHistory.slice(0, 8).map(({ workout, record }) => {
+              const runSec =
+                workout.runDurationSec * Math.max(1, record.timesCompleted);
+              return (
+                <Pressable
+                  key={workout.id}
+                  style={styles.historyRow}
+                  onPress={() => onPreviewWorkout(workout)}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.historyTitle}>
+                      {workout.title}
+                      {record.timesCompleted > 1
+                        ? ` (${record.timesCompleted}×)`
+                        : ''}
+                    </Text>
+                    <Text style={styles.historySub}>
+                      {new Date(record.completedAt).toLocaleDateString()} ·{' '}
+                      {formatDurationHuman(workout.totalDurationSec)} session
+                    </Text>
+                  </View>
+                  <View style={styles.historyRunBadge}>
+                    <Text style={styles.historyRunBadgeText}>
+                      {formatDurationHuman(runSec)} run
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
 
       {/* Quick Audio & Cue Controls */}
       <View style={styles.card}>
@@ -545,5 +595,43 @@ const styles = StyleSheet.create({
   },
   cueChipTextActive: {
     color: COLORS.textPrimary,
+  },
+  loggedTotalTag: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: PHASE_STYLES.run.color,
+  },
+  historyList: {
+    gap: 10,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceElevated,
+    gap: 10,
+  },
+  historyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  historySub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  historyRunBadge: {
+    backgroundColor: PHASE_STYLES.run.softBg,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  historyRunBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PHASE_STYLES.run.color,
   },
 });
