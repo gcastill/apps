@@ -1,0 +1,375 @@
+import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import {
+  getDateKey,
+  PUSHUP_TRACKS,
+  type FitnessLevel,
+  type PushupWorkoutDay,
+} from './src/data/pushupPlan';
+import { ActiveSessionScreen } from './src/screens/ActiveSessionScreen';
+import { CoachScreen } from './src/screens/CoachScreen';
+import { HistoryScreen } from './src/screens/HistoryScreen';
+import { ProgramScreen } from './src/screens/ProgramScreen';
+import { TodayScreen } from './src/screens/TodayScreen';
+import { configureCoachAudio } from './src/services/pushupAudio';
+import {
+  computeStreaks,
+  DEFAULT_PUSHUP_PROFILE,
+  DEFAULT_PUSHUP_SETTINGS,
+  loadCompletedPlanDays,
+  loadDailyLogs,
+  loadPushupProfile,
+  loadPushupSettings,
+  saveCompletedPlanDays,
+  saveDailyLogs,
+  savePushupProfile,
+  savePushupSettings,
+  type CompletedPlanDaysMap,
+  type DailyLogsMap,
+  type PushupCoachSettings,
+  type PushupProfile,
+  type PushupSetEntry,
+} from './src/storage/pushupStorage';
+import { COLORS } from './src/theme';
+
+type TabKey = 'today' | 'plan' | 'history' | 'coach';
+
+function MainApp() {
+  const insets = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState<TabKey>('today');
+  const [profile, setProfile] = useState<PushupProfile>(DEFAULT_PUSHUP_PROFILE);
+  const [settings, setSettings] = useState<PushupCoachSettings>(
+    DEFAULT_PUSHUP_SETTINGS
+  );
+  const [logs, setLogs] = useState<DailyLogsMap>({});
+  const [completedDays, setCompletedDays] = useState<CompletedPlanDaysMap>({});
+  const [activeWorkout, setActiveWorkout] = useState<PushupWorkoutDay | null>(
+    null
+  );
+
+  useEffect(() => {
+    configureCoachAudio();
+    Promise.all([
+      loadPushupProfile(),
+      loadPushupSettings(),
+      loadDailyLogs(),
+      loadCompletedPlanDays(),
+    ]).then(([p, s, l, c]) => {
+      setProfile(p);
+      setSettings(s);
+      setLogs(l);
+      setCompletedDays(c);
+    });
+  }, []);
+
+  const track = PUSHUP_TRACKS[profile.level];
+  const allDays = useMemo(() => track.weeks.flatMap((w) => w.days), [track]);
+
+  const nextWorkout = useMemo(() => {
+    const firstIncomplete = allDays.find((d) => !completedDays[d.id]);
+    return firstIncomplete ?? allDays[allDays.length - 1];
+  }, [allDays, completedDays]);
+
+  const planRecommendedGoal = useMemo(() => {
+    const wk = track.weeks.find((w) => w.week === nextWorkout.week);
+    return wk?.dailyGoal ?? 100;
+  }, [nextWorkout.week, track.weeks]);
+
+  const dailyGoal = profile.customDailyGoal ?? planRecommendedGoal;
+  const todayKey = getDateKey();
+  const todayLog = logs[todayKey];
+
+  const { currentStreak } = useMemo(() => computeStreaks(logs), [logs]);
+
+  const handleUpdateProfile = useCallback((partial: Partial<PushupProfile>) => {
+    setProfile((prev) => {
+      const updated = { ...prev, ...partial };
+      savePushupProfile(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleUpdateSettings = useCallback(
+    (partial: Partial<PushupCoachSettings>) => {
+      setSettings((prev) => {
+        const updated = { ...prev, ...partial };
+        savePushupSettings(updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  const appendEntriesToday = useCallback(
+    (newEntries: PushupSetEntry[]) => {
+      const key = getDateKey();
+      setLogs((prev) => {
+        const existing = prev[key];
+        const updated: DailyLogsMap = {
+          ...prev,
+          [key]: {
+            dateKey: key,
+            goalAtTime: dailyGoal,
+            entries: [...(existing?.entries ?? []), ...newEntries],
+          },
+        };
+        saveDailyLogs(updated);
+        return updated;
+      });
+    },
+    [dailyGoal]
+  );
+
+  const handleQuickLogReps = useCallback(
+    (reps: number) => {
+      appendEntriesToday([
+        {
+          id: `set-${Date.now()}`,
+          reps,
+          loggedAt: new Date().toISOString(),
+          variation: profile.variation,
+          source: 'quick',
+        },
+      ]);
+    },
+    [appendEntriesToday, profile.variation]
+  );
+
+  const handleDeleteTodayEntry = useCallback((entryId: string) => {
+    const key = getDateKey();
+    setLogs((prev) => {
+      const existing = prev[key];
+      if (!existing) return prev;
+      const updated: DailyLogsMap = {
+        ...prev,
+        [key]: {
+          ...existing,
+          entries: existing.entries.filter((e) => e.id !== entryId),
+        },
+      };
+      saveDailyLogs(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleCompleteSession = useCallback(
+    (workout: PushupWorkoutDay, completedSets: number[]) => {
+      const now = new Date().toISOString();
+      const entries: PushupSetEntry[] = completedSets.map((reps, i) => ({
+        id: `guided-${Date.now()}-${i}`,
+        reps,
+        loggedAt: now,
+        variation: profile.variation,
+        source: 'guided',
+        workoutTitle: `${workout.title} · Set ${i + 1}`,
+      }));
+      appendEntriesToday(entries);
+
+      if (completedSets.length >= workout.sets.length) {
+        setCompletedDays((prev) => {
+          const updated = { ...prev, [workout.id]: now };
+          saveCompletedPlanDays(updated);
+          return updated;
+        });
+      }
+    },
+    [appendEntriesToday, profile.variation]
+  );
+
+  const handleToggleDayComplete = useCallback((dayId: string) => {
+    setCompletedDays((prev) => {
+      const updated = { ...prev };
+      if (updated[dayId]) {
+        delete updated[dayId];
+      } else {
+        updated[dayId] = new Date().toISOString();
+      }
+      saveCompletedPlanDays(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleLogMaxTest = useCallback(
+    (reps: number, recommended: FitnessLevel) => {
+      handleUpdateProfile({
+        level: recommended,
+        maxRepTestBest: Math.max(reps, profile.maxRepTestBest ?? 0),
+        variation: reps < 5 ? 'incline' : profile.variation,
+      });
+      if (reps > 0) {
+        appendEntriesToday([
+          {
+            id: `test-${Date.now()}`,
+            reps,
+            loggedAt: new Date().toISOString(),
+            variation: profile.variation,
+            source: 'test',
+            workoutTitle: 'Max-Rep Test',
+          },
+        ]);
+      }
+    },
+    [appendEntriesToday, handleUpdateProfile, profile.maxRepTestBest, profile.variation]
+  );
+
+  const handleResetAll = useCallback(() => {
+    setLogs({});
+    setCompletedDays({});
+    saveDailyLogs({});
+    saveCompletedPlanDays({});
+  }, []);
+
+  return (
+    <View style={[styles.root, { paddingTop: insets.top }]}>
+      <StatusBar style="light" />
+
+      <View style={styles.screenArea}>
+        {activeTab === 'today' ? (
+          <TodayScreen
+            profile={profile}
+            settings={settings}
+            dailyGoal={dailyGoal}
+            todayLog={todayLog}
+            nextWorkout={nextWorkout}
+            currentStreak={currentStreak}
+            onQuickLogReps={handleQuickLogReps}
+            onDeleteEntry={handleDeleteTodayEntry}
+            onStartGuidedSession={setActiveWorkout}
+            onOpenProgram={() => setActiveTab('plan')}
+          />
+        ) : activeTab === 'plan' ? (
+          <ProgramScreen
+            profile={profile}
+            nextWorkoutId={nextWorkout.id}
+            completedDays={completedDays}
+            onSelectLevel={(level) => handleUpdateProfile({ level })}
+            onLogMaxTest={handleLogMaxTest}
+            onStartWorkout={setActiveWorkout}
+            onToggleDayComplete={handleToggleDayComplete}
+          />
+        ) : activeTab === 'history' ? (
+          <HistoryScreen logs={logs} currentDailyGoal={dailyGoal} />
+        ) : (
+          <CoachScreen
+            profile={profile}
+            settings={settings}
+            planRecommendedGoal={planRecommendedGoal}
+            onUpdateProfile={handleUpdateProfile}
+            onUpdateSettings={handleUpdateSettings}
+            onResetAll={handleResetAll}
+          />
+        )}
+      </View>
+
+      {/* Bottom Tab Bar */}
+      <View
+        style={[
+          styles.tabBar,
+          { paddingBottom: Math.max(10, insets.bottom) },
+        ]}
+      >
+        {(
+          [
+            {
+              key: 'today',
+              label: 'Today',
+              icon: 'barbell',
+              iconOutline: 'barbell-outline',
+            },
+            {
+              key: 'plan',
+              label: 'Plan',
+              icon: 'calendar',
+              iconOutline: 'calendar-outline',
+            },
+            {
+              key: 'history',
+              label: 'History',
+              icon: 'stats-chart',
+              iconOutline: 'stats-chart-outline',
+            },
+            {
+              key: 'coach',
+              label: 'Coach',
+              icon: 'settings',
+              iconOutline: 'settings-outline',
+            },
+          ] as const
+        ).map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <Pressable
+              key={tab.key}
+              style={styles.tabItem}
+              onPress={() => setActiveTab(tab.key)}
+            >
+              <Ionicons
+                name={active ? tab.icon : tab.iconOutline}
+                size={22}
+                color={active ? COLORS.accent : COLORS.textMuted}
+              />
+              <Text
+                style={[styles.tabLabel, active && styles.tabLabelActive]}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <ActiveSessionScreen
+        workout={activeWorkout}
+        profile={profile}
+        settings={settings}
+        onCompleteSession={handleCompleteSession}
+        onClose={() => setActiveWorkout(null)}
+      />
+    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <MainApp />
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  screenArea: {
+    flex: 1,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 10,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  tabLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textMuted,
+  },
+  tabLabelActive: {
+    color: COLORS.accent,
+  },
+});

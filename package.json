@@ -1,0 +1,21 @@
+{
+  "name": "running-apps",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "c25k": "npm --workspace=apps/c25k run start",
+    "c25k:ios": "npm --workspace=apps/c25k run ios",
+    "c25k:android": "npm --workspace=apps/c25k run android",
+    "tread": "npm --workspace=apps/tread-studio run start",
+    "tread:ios": "npm --workspace=apps/tread-studio run ios",
+    "tread:android": "npm --workspace=apps/tread-studio run android",
+    "pushups": "npm --workspace=apps/pushup-100 run start",
+    "pushups:ios": "npm --workspace=apps/pushup-100 run ios",
+    "pushups:android": "npm --workspace=apps/pushup-100 run android",
+    "typecheck": "npm --workspace=packages/workout-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck"
+  }
+}

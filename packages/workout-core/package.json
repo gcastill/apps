@@ -1,0 +1,21 @@
+{
+  "name": "@running/workout-core",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@react-native-async-storage/async-storage": "*",
+    "expo": "*",
+    "expo-audio": "*",
+    "expo-haptics": "*",
+    "expo-keep-awake": "*",
+    "expo-speech": "*",
+    "react": "*",
+    "react-native": "*",
+    "react-native-svg": "*"
+  }
+}

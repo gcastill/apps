@@ -1,0 +1,259 @@
+import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import { ALL_WORKOUTS, type WorkoutDay } from './src/data/c25kPlan';
+import { ActiveWorkoutScreen } from './src/screens/ActiveWorkoutScreen';
+import { HomeScreen } from './src/screens/HomeScreen';
+import { PlanScreen } from './src/screens/PlanScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import { WorkoutPreviewModal } from './src/screens/WorkoutPreviewModal';
+import { configureCoachAudio } from './src/services/coachAudio';
+import {
+  DEFAULT_SETTINGS,
+  loadCompletedWorkouts,
+  loadSettings,
+  saveCompletedWorkouts,
+  saveSettings,
+  type CompletedWorkoutsMap,
+  type UserSettings,
+} from './src/storage/progressStorage';
+import { COLORS } from './src/theme';
+
+type TabKey = 'today' | 'plan' | 'settings';
+
+function MainApp() {
+  const insets = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState<TabKey>('today');
+  const [completedMap, setCompletedMap] = useState<CompletedWorkoutsMap>({});
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [previewWorkout, setPreviewWorkout] = useState<WorkoutDay | null>(null);
+  const [activeWorkout, setActiveWorkout] = useState<WorkoutDay | null>(null);
+
+  useEffect(() => {
+    configureCoachAudio();
+    Promise.all([loadCompletedWorkouts(), loadSettings()]).then(
+      ([loadedCompleted, loadedSettings]) => {
+        setCompletedMap(loadedCompleted);
+        setSettings(loadedSettings);
+      }
+    );
+  }, []);
+
+  const nextWorkout = useMemo(() => {
+    const firstIncomplete = ALL_WORKOUTS.find((w) => !completedMap[w.id]);
+    return firstIncomplete ?? ALL_WORKOUTS[ALL_WORKOUTS.length - 1];
+  }, [completedMap]);
+
+  const completedCount = useMemo(
+    () => ALL_WORKOUTS.filter((w) => Boolean(completedMap[w.id])).length,
+    [completedMap]
+  );
+
+  const handleUpdateSettings = useCallback((partial: Partial<UserSettings>) => {
+    setSettings((prev) => {
+      const updated = { ...prev, ...partial };
+      saveSettings(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleMarkWorkoutCompleted = useCallback((workout: WorkoutDay) => {
+    setCompletedMap((prev) => {
+      const existing = prev[workout.id];
+      const updated: CompletedWorkoutsMap = {
+        ...prev,
+        [workout.id]: {
+          completedAt: new Date().toISOString(),
+          timesCompleted: (existing?.timesCompleted ?? 0) + 1,
+        },
+      };
+      saveCompletedWorkouts(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleToggleComplete = useCallback((workoutId: string) => {
+    setCompletedMap((prev) => {
+      const updated = { ...prev };
+      if (updated[workoutId]) {
+        delete updated[workoutId];
+      } else {
+        updated[workoutId] = {
+          completedAt: new Date().toISOString(),
+          timesCompleted: 1,
+        };
+      }
+      saveCompletedWorkouts(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleResetProgress = useCallback(() => {
+    setCompletedMap({});
+    saveCompletedWorkouts({});
+  }, []);
+
+  const handleStartWorkout = useCallback((workout: WorkoutDay) => {
+    setPreviewWorkout(null);
+    setActiveWorkout(workout);
+  }, []);
+
+  return (
+    <View style={[styles.root, { paddingTop: insets.top }]}>
+      <StatusBar style="light" />
+
+      <View style={styles.screenArea}>
+        {activeTab === 'today' ? (
+          <HomeScreen
+            nextWorkout={nextWorkout}
+            completedMap={completedMap}
+            settings={settings}
+            onStartWorkout={handleStartWorkout}
+            onPreviewWorkout={setPreviewWorkout}
+            onUpdateSettings={handleUpdateSettings}
+            onOpenPlan={() => setActiveTab('plan')}
+          />
+        ) : activeTab === 'plan' ? (
+          <PlanScreen
+            nextWorkoutId={nextWorkout.id}
+            completedMap={completedMap}
+            onSelectWorkout={setPreviewWorkout}
+            onToggleComplete={handleToggleComplete}
+          />
+        ) : (
+          <SettingsScreen
+            settings={settings}
+            completedCount={completedCount}
+            onUpdateSettings={handleUpdateSettings}
+            onResetProgress={handleResetProgress}
+          />
+        )}
+      </View>
+
+      {/* Bottom Tab Bar */}
+      <View
+        style={[
+          styles.tabBar,
+          { paddingBottom: Math.max(10, insets.bottom) },
+        ]}
+      >
+        <Pressable
+          style={styles.tabItem}
+          onPress={() => setActiveTab('today')}
+        >
+          <Ionicons
+            name={activeTab === 'today' ? 'flash' : 'flash-outline'}
+            size={22}
+            color={activeTab === 'today' ? COLORS.accent : COLORS.textMuted}
+          />
+          <Text
+            style={[
+              styles.tabLabel,
+              activeTab === 'today' && styles.tabLabelActive,
+            ]}
+          >
+            Today
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.tabItem}
+          onPress={() => setActiveTab('plan')}
+        >
+          <Ionicons
+            name={activeTab === 'plan' ? 'calendar' : 'calendar-outline'}
+            size={22}
+            color={activeTab === 'plan' ? COLORS.accent : COLORS.textMuted}
+          />
+          <Text
+            style={[
+              styles.tabLabel,
+              activeTab === 'plan' && styles.tabLabelActive,
+            ]}
+          >
+            Plan
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.tabItem}
+          onPress={() => setActiveTab('settings')}
+        >
+          <Ionicons
+            name={activeTab === 'settings' ? 'settings' : 'settings-outline'}
+            size={22}
+            color={activeTab === 'settings' ? COLORS.accent : COLORS.textMuted}
+          />
+          <Text
+            style={[
+              styles.tabLabel,
+              activeTab === 'settings' && styles.tabLabelActive,
+            ]}
+          >
+            Coach
+          </Text>
+        </Pressable>
+      </View>
+
+      <WorkoutPreviewModal
+        workout={previewWorkout}
+        isCompleted={previewWorkout ? Boolean(completedMap[previewWorkout.id]) : false}
+        onClose={() => setPreviewWorkout(null)}
+        onStart={handleStartWorkout}
+        onToggleComplete={handleToggleComplete}
+      />
+
+      <ActiveWorkoutScreen
+        workout={activeWorkout}
+        settings={settings}
+        onUpdateSettings={handleUpdateSettings}
+        onWorkoutComplete={handleMarkWorkoutCompleted}
+        onClose={() => setActiveWorkout(null)}
+      />
+    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <MainApp />
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  screenArea: {
+    flex: 1,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 10,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  tabLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textMuted,
+  },
+  tabLabelActive: {
+    color: COLORS.accent,
+  },
+});
