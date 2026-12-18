@@ -11,7 +11,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.treadstudio.hiit",
+      "bundleIdentifier": "com.gcastill.treadstudio",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
