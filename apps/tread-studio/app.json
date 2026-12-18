@@ -6,9 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "backgroundColor": "#0B101B"
-    },
+    "backgroundColor": "#0B101B",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.gcastill.treadstudio",
