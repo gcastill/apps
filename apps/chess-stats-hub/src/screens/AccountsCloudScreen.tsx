@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   AppUpdateCard,
   type StoredAuthSession,
-} from '@running/workout-core';
+} from '@gcastill/app-core';
 import React from 'react';
 import {
   ActivityIndicator,

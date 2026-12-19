@@ -6,7 +6,7 @@ import {
   signOutCloud,
   uploadCloudBackup,
   type StoredAuthSession,
-} from '@running/workout-core';
+} from '@gcastill/app-core';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {

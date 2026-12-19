@@ -7,6 +7,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@gcastill/app-core": "*"
+  },
   "peerDependencies": {
     "@react-native-async-storage/async-storage": "*",
     "expo": "*",

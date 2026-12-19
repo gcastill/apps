@@ -193,10 +193,6 @@ export async function signInWithGoogle(
   return session;
 }
 
-/**
- * Returns a fresh Cognito ID token (which carries sub, email, and name claims),
- * automatically refreshing via the stored refresh token when near expiry.
- */
 export async function getValidIdToken(): Promise<string | null> {
   const session = await loadAuthSession();
   if (!session) return null;

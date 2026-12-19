@@ -9,7 +9,21 @@ import {
   Text,
   View,
 } from 'react-native';
-import { COLORS } from './theme';
+
+const UI = {
+  surface: '#111822',
+  surfaceSubtle: '#161F2C',
+  border: '#243144',
+  textPrimary: '#F8FAFC',
+  textSecondary: '#CBD5E1',
+  textMuted: '#8B9BB2',
+  accent: '#10B981',
+  success: '#22C55E',
+  successSoft: 'rgba(34, 197, 94, 0.16)',
+  danger: '#FB7185',
+  dangerSoft: 'rgba(251, 113, 133, 0.16)',
+  white: '#FFFFFF',
+} as const;
 
 export interface AppUpdateCardProps {
   accentColor?: string;
@@ -26,7 +40,7 @@ type UpdateStatus =
   | 'error';
 
 export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
-  accentColor = COLORS.accent,
+  accentColor = UI.accent,
   appVersion = '1.0.0',
 }) => {
   const [status, setStatus] = useState<UpdateStatus>('idle');
@@ -78,7 +92,8 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
       );
     } catch (err) {
       setStatus('error');
-      const detail = err instanceof Error ? err.message : 'Unable to reach update server.';
+      const detail =
+        err instanceof Error ? err.message : 'Unable to reach update server.';
       setMessage(detail);
     }
   };
@@ -111,9 +126,9 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
         <View
           style={[
             styles.statusBanner,
-            status === 'uptodate' && { backgroundColor: COLORS.successSoft },
+            status === 'uptodate' && { backgroundColor: UI.successSoft },
             status === 'ready' && { backgroundColor: `${accentColor}26` },
-            status === 'error' && { backgroundColor: COLORS.dangerSoft },
+            status === 'error' && { backgroundColor: UI.dangerSoft },
           ]}
         >
           <Ionicons
@@ -129,12 +144,12 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
             size={16}
             color={
               status === 'uptodate'
-                ? COLORS.success
+                ? UI.success
                 : status === 'ready'
                   ? accentColor
                   : status === 'error'
-                    ? COLORS.danger
-                    : COLORS.textSecondary
+                    ? UI.danger
+                    : UI.textSecondary
             }
           />
           <Text style={styles.statusText}>{message}</Text>
@@ -146,7 +161,7 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
           style={[styles.primaryBtn, { backgroundColor: accentColor }]}
           onPress={handleReload}
         >
-          <Ionicons name="refresh" size={18} color={COLORS.white} />
+          <Ionicons name="refresh" size={18} color={UI.white} />
           <Text style={styles.primaryBtnText}>Restart &amp; Apply Update</Text>
         </Pressable>
       ) : (
@@ -187,11 +202,11 @@ export const AppUpdateCard: React.FC<AppUpdateCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: UI.surface,
     borderRadius: 20,
     padding: 18,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: UI.border,
   },
   headerRow: {
     flexDirection: 'row',
@@ -202,12 +217,12 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: COLORS.textPrimary,
+    color: UI.textPrimary,
   },
   versionPill: {
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: UI.surfaceSubtle,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: UI.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
@@ -215,11 +230,11 @@ const styles = StyleSheet.create({
   versionPillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: COLORS.textSecondary,
+    color: UI.textSecondary,
   },
   metaText: {
     fontSize: 12,
-    color: COLORS.textMuted,
+    color: UI.textMuted,
     marginTop: 6,
     fontVariant: ['tabular-nums'],
   },
@@ -231,13 +246,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: UI.surfaceSubtle,
   },
   statusText: {
     flex: 1,
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.textPrimary,
+    color: UI.textPrimary,
     lineHeight: 18,
   },
   checkBtn: {
@@ -266,6 +281,6 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontSize: 14,
     fontWeight: '800',
-    color: COLORS.white,
+    color: UI.white,
   },
 });

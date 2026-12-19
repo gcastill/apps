@@ -27,6 +27,6 @@
     "update:pushups": "cd apps/pushup-100 && eas update --channel preview --auto",
     "update:tread": "cd apps/tread-studio && eas update --channel preview --auto",
     "update:chess": "cd apps/chess-stats-hub && eas update --channel preview --auto",
-    "typecheck": "npm --workspace=packages/workout-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck && npm --workspace=apps/chess-stats-hub run typecheck"
+    "typecheck": "npm --workspace=packages/app-core run typecheck && npm --workspace=packages/workout-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck && npm --workspace=apps/chess-stats-hub run typecheck"
   }
 }

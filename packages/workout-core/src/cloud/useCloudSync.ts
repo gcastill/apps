@@ -2,19 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchCloudBackup,
   fetchCloudMe,
-  logCloudWorkout,
-  updateCloudRestDays,
-  uploadCloudBackup,
-  type LogCloudWorkoutInput,
-  type UnifiedStreakSummary,
-} from './api';
-import {
   loadAuthSession,
+  logCloudWorkout,
   signInWithGoogle,
   signOutCloud,
+  updateCloudRestDays,
+  uploadCloudBackup,
+  type FitnessAppId,
+  type LogCloudWorkoutInput,
   type StoredAuthSession,
-} from './auth';
-import type { FitnessAppId } from './config';
+  type UnifiedStreakSummary,
+} from '@gcastill/app-core';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
