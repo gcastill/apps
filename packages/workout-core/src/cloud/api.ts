@@ -6,8 +6,7 @@ export interface UnifiedStreakSummary {
   longestStreakDays: number;
   totalActiveDays: number;
   totalWorkouts: number;
-  workoutsTowardNextRecovery: number;
-  earnedRecoveryDaysAvailable: number;
+  restDays: number[]; // 0 = Sun ... 6 = Sat
   lastWorkoutDate: string | null;
   recentDates: string[];
 }
@@ -93,6 +92,16 @@ export function uploadCloudBackup<T>(
   return authedFetch(`/backups/${encodeURIComponent(appId)}`, {
     method: 'PUT',
     body: JSON.stringify({ schemaVersion, payload }),
+  });
+}
+
+export function updateCloudRestDays(
+  restDays: number[]
+): Promise<{ restDays: number[]; streak: UnifiedStreakSummary }> {
+  const today = encodeURIComponent(getLocalDateIso());
+  return authedFetch(`/me/rest-days?today=${today}`, {
+    method: 'PUT',
+    body: JSON.stringify({ restDays }),
   });
 }
 

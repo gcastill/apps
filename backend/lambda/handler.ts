@@ -3,7 +3,12 @@ import type {
   APIGatewayProxyResultV2,
 } from 'aws-lambda';
 import { query } from './db';
-import { computeUnifiedStreak, type UnifiedStreakSummary } from './streak';
+import {
+  computeUnifiedStreak,
+  DEFAULT_REST_DAYS,
+  sanitizeRestDays,
+  type UnifiedStreakSummary,
+} from './streak';
 
 const ALLOWED_APPS = new Set([
   'c25k',
@@ -88,19 +93,33 @@ async function upsertUser(user: AuthUser): Promise<void> {
   );
 }
 
+async function getUserRestDays(userId: string): Promise<number[]> {
+  const res = await query<{ rest_days: unknown }>(
+    `SELECT rest_days FROM users WHERE user_id = $1`,
+    [userId]
+  );
+  if (res.rows.length === 0 || res.rows[0].rest_days == null) {
+    return [...DEFAULT_REST_DAYS];
+  }
+  return sanitizeRestDays(res.rows[0].rest_days);
+}
+
 async function getStreakForUser(
   userId: string,
   todayIso: string
 ): Promise<UnifiedStreakSummary> {
-  const res = await query<{ local_date: string }>(
-    `SELECT local_date
-     FROM workout_sessions
-     WHERE user_id = $1
-     ORDER BY local_date ASC`,
-    [userId]
-  );
+  const [res, restDays] = await Promise.all([
+    query<{ local_date: string }>(
+      `SELECT local_date
+       FROM workout_sessions
+       WHERE user_id = $1
+       ORDER BY local_date ASC`,
+      [userId]
+    ),
+    getUserRestDays(userId),
+  ]);
   const dates = res.rows.map((r) => r.local_date);
-  return computeUnifiedStreak(dates, dates.length, todayIso);
+  return computeUnifiedStreak(dates, dates.length, todayIso, restDays);
 }
 
 export async function handler(
@@ -131,6 +150,24 @@ export async function handler(
         user,
         streak,
       });
+    }
+
+    // PUT /me/rest-days — configure weekly rest days (0 = Sun ... 6 = Sat)
+    if (method === 'PUT' && rawPath === '/me/rest-days') {
+      const body = parseJsonBody<{ restDays?: unknown }>(event.body);
+      if (!body || !Array.isArray(body.restDays)) {
+        return jsonResponse(400, {
+          error: 'Request body must include restDays array (integers 0..6)',
+        });
+      }
+      const restDays = sanitizeRestDays(body.restDays);
+      await upsertUser(user);
+      await query(
+        `UPDATE users SET rest_days = $2::jsonb, updated_at = NOW() WHERE user_id = $1`,
+        [user.userId, JSON.stringify(restDays)]
+      );
+      const streak = await getStreakForUser(user.userId, todayIso);
+      return jsonResponse(200, { restDays, streak });
     }
 
     // GET /backups/{appId} or PUT /backups/{appId}

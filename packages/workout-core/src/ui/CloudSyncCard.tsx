@@ -16,6 +16,16 @@ export interface CloudSyncCardProps<T = unknown> {
   accentColor?: string;
 }
 
+const WEEKDAYS: ReadonlyArray<{ readonly day: number; readonly short: string }> = [
+  { day: 0, short: 'S' },
+  { day: 1, short: 'M' },
+  { day: 2, short: 'T' },
+  { day: 3, short: 'W' },
+  { day: 4, short: 'T' },
+  { day: 5, short: 'F' },
+  { day: 6, short: 'S' },
+];
+
 export function CloudSyncCard<T>({
   sync,
   accentColor = COLORS.accent,
@@ -30,9 +40,20 @@ export function CloudSyncCard<T>({
     signOut,
     backupNow,
     restoreFromCloud,
+    updateRestDays,
   } = sync;
 
   const busy = status === 'syncing';
+  const activeRestDays = streak?.restDays ?? [0];
+
+  const handleToggleRestDay = (day: number) => {
+    const exists = activeRestDays.includes(day);
+    const next = exists
+      ? activeRestDays.filter((d) => d !== day)
+      : [...activeRestDays, day];
+    if (next.length >= 7) return; // Must keep at least 1 workout day per week
+    updateRestDays(next);
+  };
 
   const handleRestorePress = () => {
     Alert.alert(
@@ -155,28 +176,64 @@ export function CloudSyncCard<T>({
           ) : null}
 
           {streak ? (
-            <View style={styles.streakBox}>
-              <View style={styles.streakStat}>
-                <Text style={[styles.streakNum, { color: accentColor }]}>
-                  {streak.currentStreakDays}d
-                </Text>
-                <Text style={styles.streakLabel}>All-App Streak</Text>
+            <>
+              <View style={styles.streakBox}>
+                <View style={styles.streakStat}>
+                  <Text style={[styles.streakNum, { color: accentColor }]}>
+                    {streak.currentStreakDays}d
+                  </Text>
+                  <Text style={styles.streakLabel}>All-App Streak</Text>
+                </View>
+                <View style={styles.streakDivider} />
+                <View style={styles.streakStat}>
+                  <Text style={styles.streakNum}>
+                    {streak.longestStreakDays}d
+                  </Text>
+                  <Text style={styles.streakLabel}>Best Streak</Text>
+                </View>
+                <View style={styles.streakDivider} />
+                <View style={styles.streakStat}>
+                  <Text style={[styles.streakNum, { color: COLORS.success }]}>
+                    {streak.totalWorkouts}
+                  </Text>
+                  <Text style={styles.streakLabel}>Workouts</Text>
+                </View>
               </View>
-              <View style={styles.streakDivider} />
-              <View style={styles.streakStat}>
-                <Text style={styles.streakNum}>
-                  {streak.workoutsTowardNextRecovery}/6
-                </Text>
-                <Text style={styles.streakLabel}>Next Recovery</Text>
+
+              <View style={styles.restSection}>
+                <View style={styles.restHeader}>
+                  <Text style={styles.restTitle}>Scheduled Rest Days</Text>
+                  <Text style={styles.restHint}>Won’t break your streak</Text>
+                </View>
+                <View style={styles.restRow}>
+                  {WEEKDAYS.map((w) => {
+                    const isRest = activeRestDays.includes(w.day);
+                    return (
+                      <Pressable
+                        key={w.day}
+                        style={[
+                          styles.dayPill,
+                          isRest && {
+                            backgroundColor: `${accentColor}26`,
+                            borderColor: accentColor,
+                          },
+                        ]}
+                        onPress={() => handleToggleRestDay(w.day)}
+                      >
+                        <Text
+                          style={[
+                            styles.dayPillText,
+                            isRest && { color: accentColor },
+                          ]}
+                        >
+                          {w.short}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
-              <View style={styles.streakDivider} />
-              <View style={styles.streakStat}>
-                <Text style={[styles.streakNum, { color: COLORS.success }]}>
-                  {streak.earnedRecoveryDaysAvailable}
-                </Text>
-                <Text style={styles.streakLabel}>Recovery Bank</Text>
-              </View>
-            </View>
+            </>
           ) : null}
 
           {errorMessage ? (
@@ -329,6 +386,44 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
     marginTop: 2,
+  },
+  restSection: {
+    marginTop: 12,
+  },
+  restHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  restTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  restHint: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    fontWeight: '600',
+  },
+  restRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  dayPill: {
+    flex: 1,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.textSecondary,
   },
   errorBanner: {
     flexDirection: 'row',

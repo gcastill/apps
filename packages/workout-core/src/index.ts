@@ -14,6 +14,7 @@ export {
   fetchCloudMe,
   getLocalDateIso,
   logCloudWorkout,
+  updateCloudRestDays,
   uploadCloudBackup,
   type CloudBackupRecord,
   type LogCloudWorkoutInput,

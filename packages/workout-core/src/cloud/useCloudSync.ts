@@ -3,6 +3,7 @@ import {
   fetchCloudBackup,
   fetchCloudMe,
   logCloudWorkout,
+  updateCloudRestDays,
   uploadCloudBackup,
   type LogCloudWorkoutInput,
   type UnifiedStreakSummary,
@@ -39,6 +40,7 @@ export interface CloudSyncController<T> {
   signOut: () => Promise<void>;
   backupNow: (overrideSnapshot?: T) => Promise<boolean>;
   restoreFromCloud: () => Promise<boolean>;
+  updateRestDays: (restDays: number[]) => Promise<void>;
   recordWorkout: (
     input: Omit<LogCloudWorkoutInput, 'appId'>,
     snapshotAfterWorkout?: T
@@ -203,6 +205,31 @@ export function useCloudSync<T>({
     }
   }, [appId]);
 
+  const updateRestDays = useCallback(async (restDays: number[]) => {
+    const clean = Array.from(
+      new Set(restDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+    ).sort((a, b) => a - b);
+    if (clean.length >= 7) return;
+
+    // Optimistically update restDays in UI
+    setStreak((prev) => (prev ? { ...prev, restDays: clean } : prev));
+
+    const currentSession = await loadAuthSession();
+    if (!currentSession) return;
+    setStatus('syncing');
+    setErrorMessage(null);
+    try {
+      const res = await updateCloudRestDays(clean);
+      setStreak(res.streak);
+      setStatus('synced');
+    } catch (err) {
+      setStatus('error');
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not update rest days.'
+      );
+    }
+  }, []);
+
   const recordWorkout = useCallback(
     async (
       input: Omit<LogCloudWorkoutInput, 'appId'>,
@@ -245,6 +272,7 @@ export function useCloudSync<T>({
     signOut,
     backupNow,
     restoreFromCloud,
+    updateRestDays,
     recordWorkout,
   };
 }

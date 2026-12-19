@@ -53,6 +53,16 @@ async function main() {
       await client.query(stmt);
     }
 
+    // Additive column migration for existing users table
+    const colCheck = await client.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'rest_days'`
+    );
+    if (colCheck.rows.length === 0) {
+      console.log('Migrating users table: adding rest_days JSONB column...');
+      await client.query(`ALTER TABLE users ADD COLUMN rest_days JSONB`);
+    }
+
     const tables = await client.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`
     );
