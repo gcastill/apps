@@ -4,7 +4,9 @@
   "private": true,
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/c25k",
+    "apps/tread-studio",
+    "apps/pushup-100"
   ],
   "scripts": {
     "c25k": "npm --workspace=apps/c25k run start",

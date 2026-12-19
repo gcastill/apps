@@ -1,0 +1,332 @@
+import type {
+  APIGatewayProxyEventV2WithJWTAuthorizer,
+  APIGatewayProxyResultV2,
+} from 'aws-lambda';
+import { query } from './db';
+import { computeUnifiedStreak, type UnifiedStreakSummary } from './streak';
+
+const ALLOWED_APPS = new Set([
+  'c25k',
+  'pushup-100',
+  'tread-studio',
+  'chess-stats-hub',
+]);
+
+interface AuthUser {
+  userId: string;
+  email: string | null;
+  displayName: string | null;
+}
+
+interface BackupRow {
+  app_id: string;
+  schema_version: number;
+  payload: unknown;
+  updated_at: string;
+}
+
+interface WorkoutRow {
+  id: string;
+  app_id: string;
+  workout_key: string;
+  workout_title: string;
+  completed_at: string;
+  local_date: string;
+  duration_sec: number;
+  running_sec: number | null;
+  reps: number | null;
+  distance_miles: number | null;
+  metadata: unknown;
+}
+
+function jsonResponse(
+  statusCode: number,
+  body: unknown
+): APIGatewayProxyResultV2 {
+  return {
+    statusCode,
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+    },
+    body: JSON.stringify(body),
+  };
+}
+
+function getAuthUser(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer
+): AuthUser | null {
+  const claims = event.requestContext.authorizer?.jwt?.claims;
+  if (!claims || typeof claims.sub !== 'string' || !claims.sub) {
+    return null;
+  }
+  return {
+    userId: claims.sub,
+    email: typeof claims.email === 'string' ? claims.email : null,
+    displayName: typeof claims.name === 'string' ? claims.name : null,
+  };
+}
+
+function parseJsonBody<T>(raw: string | undefined): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function upsertUser(user: AuthUser): Promise<void> {
+  await query(
+    `INSERT INTO users (user_id, email, display_name, created_at, updated_at)
+     VALUES ($1, $2, $3, NOW(), NOW())
+     ON CONFLICT (user_id) DO UPDATE SET
+       email = COALESCE(EXCLUDED.email, users.email),
+       display_name = COALESCE(EXCLUDED.display_name, users.display_name),
+       updated_at = NOW()`,
+    [user.userId, user.email, user.displayName]
+  );
+}
+
+async function getStreakForUser(
+  userId: string,
+  todayIso: string
+): Promise<UnifiedStreakSummary> {
+  const res = await query<{ local_date: string }>(
+    `SELECT local_date
+     FROM workout_sessions
+     WHERE user_id = $1
+     ORDER BY local_date ASC`,
+    [userId]
+  );
+  const dates = res.rows.map((r) => r.local_date);
+  return computeUnifiedStreak(dates, dates.length, todayIso);
+}
+
+export async function handler(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer
+): Promise<APIGatewayProxyResultV2> {
+  const method = event.requestContext.http.method.toUpperCase();
+  const rawPath = event.rawPath;
+
+  if (method === 'GET' && rawPath === '/health') {
+    return jsonResponse(200, { ok: true, service: 'apps-backend' });
+  }
+
+  const user = getAuthUser(event);
+  if (!user) {
+    return jsonResponse(401, { error: 'Unauthorized' });
+  }
+
+  const todayIso =
+    event.queryStringParameters?.today ??
+    new Date().toISOString().slice(0, 10);
+
+  try {
+    // GET /me — profile + unified cross-app streak
+    if (method === 'GET' && rawPath === '/me') {
+      await upsertUser(user);
+      const streak = await getStreakForUser(user.userId, todayIso);
+      return jsonResponse(200, {
+        user,
+        streak,
+      });
+    }
+
+    // GET /backups/{appId} or PUT /backups/{appId}
+    if (rawPath.startsWith('/backups/')) {
+      const appId = event.pathParameters?.appId ?? rawPath.slice('/backups/'.length);
+      if (!ALLOWED_APPS.has(appId)) {
+        return jsonResponse(400, {
+          error: `Unsupported appId "${appId}"`,
+          allowed: Array.from(ALLOWED_APPS),
+        });
+      }
+
+      if (method === 'GET') {
+        const res = await query<BackupRow>(
+          `SELECT app_id, schema_version, payload, updated_at
+           FROM app_backups
+           WHERE user_id = $1 AND app_id = $2`,
+          [user.userId, appId]
+        );
+        if (res.rows.length === 0) {
+          return jsonResponse(200, { appId, backup: null });
+        }
+        const row = res.rows[0];
+        return jsonResponse(200, {
+          appId: row.app_id,
+          backup: {
+            schemaVersion: row.schema_version,
+            payload: row.payload,
+            updatedAt: row.updated_at,
+          },
+        });
+      }
+
+      if (method === 'PUT') {
+        const body = parseJsonBody<{
+          schemaVersion?: number;
+          payload?: unknown;
+        }>(event.body);
+        if (!body || body.payload === undefined || body.payload === null) {
+          return jsonResponse(400, { error: 'Request body must include payload' });
+        }
+        const schemaVersion =
+          typeof body.schemaVersion === 'number' &&
+          Number.isInteger(body.schemaVersion)
+            ? body.schemaVersion
+            : 1;
+
+        await upsertUser(user);
+        const res = await query<{ updated_at: string }>(
+          `INSERT INTO app_backups (user_id, app_id, schema_version, payload, updated_at)
+           VALUES ($1, $2, $3, $4::jsonb, NOW())
+           ON CONFLICT (user_id, app_id) DO UPDATE SET
+             schema_version = EXCLUDED.schema_version,
+             payload = EXCLUDED.payload,
+             updated_at = NOW()
+           RETURNING updated_at`,
+          [user.userId, appId, schemaVersion, JSON.stringify(body.payload)]
+        );
+        return jsonResponse(200, {
+          appId,
+          schemaVersion,
+          updatedAt: res.rows[0]?.updated_at ?? new Date().toISOString(),
+        });
+      }
+    }
+
+    // GET /workouts or POST /workouts
+    if (rawPath === '/workouts') {
+      if (method === 'GET') {
+        const appIdFilter = event.queryStringParameters?.appId;
+        const limitRaw = Number(event.queryStringParameters?.limit ?? 100);
+        const limit = Math.max(1, Math.min(500, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 100));
+
+        const res = appIdFilter
+          ? await query<WorkoutRow>(
+              `SELECT id, app_id, workout_key, workout_title, completed_at, local_date,
+                      duration_sec, running_sec, reps, distance_miles, metadata
+               FROM workout_sessions
+               WHERE user_id = $1 AND app_id = $2
+               ORDER BY completed_at DESC
+               LIMIT $3`,
+              [user.userId, appIdFilter, limit]
+            )
+          : await query<WorkoutRow>(
+              `SELECT id, app_id, workout_key, workout_title, completed_at, local_date,
+                      duration_sec, running_sec, reps, distance_miles, metadata
+               FROM workout_sessions
+               WHERE user_id = $1
+               ORDER BY completed_at DESC
+               LIMIT $2`,
+              [user.userId, limit]
+            );
+
+        const streak = await getStreakForUser(user.userId, todayIso);
+        return jsonResponse(200, {
+          workouts: res.rows,
+          streak,
+        });
+      }
+
+      if (method === 'POST') {
+        const body = parseJsonBody<{
+          id?: string;
+          appId?: string;
+          workoutKey?: string;
+          workoutTitle?: string;
+          completedAt?: string;
+          localDate?: string;
+          durationSec?: number;
+          runningSec?: number | null;
+          reps?: number | null;
+          distanceMiles?: number | null;
+          metadata?: unknown;
+        }>(event.body);
+
+        if (
+          !body ||
+          typeof body.id !== 'string' ||
+          !body.id.trim() ||
+          typeof body.appId !== 'string' ||
+          !ALLOWED_APPS.has(body.appId) ||
+          typeof body.workoutKey !== 'string' ||
+          typeof body.workoutTitle !== 'string'
+        ) {
+          return jsonResponse(400, {
+            error: 'Required fields: id, appId, workoutKey, workoutTitle',
+          });
+        }
+
+        const completedAt =
+          typeof body.completedAt === 'string' && !Number.isNaN(Date.parse(body.completedAt))
+            ? body.completedAt
+            : new Date().toISOString();
+        const localDate =
+          typeof body.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.localDate)
+            ? body.localDate
+            : completedAt.slice(0, 10);
+        const durationSec =
+          typeof body.durationSec === 'number' && Number.isFinite(body.durationSec)
+            ? Math.max(0, Math.round(body.durationSec))
+            : 0;
+
+        await upsertUser(user);
+        await query(
+          `INSERT INTO workout_sessions (
+             user_id, id, app_id, workout_key, workout_title, completed_at, local_date,
+             duration_sec, running_sec, reps, distance_miles, metadata, created_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8, $9, $10, $11, $12::jsonb, NOW())
+           ON CONFLICT (user_id, id) DO UPDATE SET
+             workout_title = EXCLUDED.workout_title,
+             completed_at = EXCLUDED.completed_at,
+             local_date = EXCLUDED.local_date,
+             duration_sec = EXCLUDED.duration_sec,
+             running_sec = EXCLUDED.running_sec,
+             reps = EXCLUDED.reps,
+             distance_miles = EXCLUDED.distance_miles,
+             metadata = EXCLUDED.metadata`,
+          [
+            user.userId,
+            body.id.trim(),
+            body.appId,
+            body.workoutKey,
+            body.workoutTitle,
+            completedAt,
+            localDate,
+            durationSec,
+            typeof body.runningSec === 'number' ? Math.round(body.runningSec) : null,
+            typeof body.reps === 'number' ? Math.round(body.reps) : null,
+            typeof body.distanceMiles === 'number' ? body.distanceMiles : null,
+            body.metadata !== undefined ? JSON.stringify(body.metadata) : null,
+          ]
+        );
+
+        const streak = await getStreakForUser(user.userId, todayIso);
+        return jsonResponse(200, { saved: true, id: body.id.trim(), streak });
+      }
+    }
+
+    // DELETE /workouts/{id}
+    if (method === 'DELETE' && rawPath.startsWith('/workouts/')) {
+      const id = event.pathParameters?.id ?? rawPath.slice('/workouts/'.length);
+      if (!id) {
+        return jsonResponse(400, { error: 'Missing workout id' });
+      }
+      await query(
+        `DELETE FROM workout_sessions WHERE user_id = $1 AND id = $2`,
+        [user.userId, id]
+      );
+      const streak = await getStreakForUser(user.userId, todayIso);
+      return jsonResponse(200, { deleted: true, id, streak });
+    }
+
+    return jsonResponse(404, { error: `Not found: ${method} ${rawPath}` });
+  } catch (err) {
+    console.error('API handler error:', err);
+    return jsonResponse(500, { error: 'Internal server error' });
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "apps-backend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --all --require-approval broadening",
+    "init-db": "tsx scripts/init-db.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/dsql-signer": "^3.900.0",
+    "aws-cdk-lib": "^2.230.0",
+    "constructs": "^10.4.2",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.149",
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.11.13",
+    "aws-cdk": "^2.1030.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3"
+  }
+}

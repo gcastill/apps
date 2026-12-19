@@ -1,0 +1,8 @@
+node_modules/
+cdk.out/
+cdk-outputs.json
+.env
+.env.*
+*.js
+*.d.ts
+!jest.config.js
