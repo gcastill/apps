@@ -1,0 +1,1068 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chess Stats Hub — Cross-Account Analytics</title>
+  <meta name="theme-color" content="#0b0f14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Chess Stats Hub">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/logo.png">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+          },
+          colors: {
+            board: {
+              950: '#0b0f14',
+              900: '#111822',
+              850: '#161f2c',
+              800: '#1c2736',
+              700: '#28364a',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9/assets/chessground.base.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9/assets/chessground.brown.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9/assets/chessground.cburnett.css">
+  <link rel="stylesheet" href="./src/styles.css">
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-board-950/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 py-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-3">
+          <img src="./assets/logo-120.png" alt="Chess Stats Hub logo" class="w-9 h-9 rounded-xl border border-emerald-500/30 shadow-lg shadow-emerald-950/50 object-cover select-none">
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">Chess Stats Hub</h1>
+            <p class="text-xs text-slate-400">Unified analytics across Chess.com &amp; Lichess</p>
+          </div>
+        </div>
+
+        <!-- Primary Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Months Fetch Window -->
+          <div class="flex items-center gap-1.5 bg-board-900 border border-slate-700/70 rounded-lg px-2.5 py-1.5">
+            <label for="months-select" class="text-xs text-slate-400 hidden sm:inline">History:</label>
+            <select id="months-select" class="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer">
+              <option value="1" class="bg-slate-900">1 month</option>
+              <option value="3" selected class="bg-slate-900">3 months</option>
+              <option value="6" class="bg-slate-900">6 months</option>
+              <option value="12" class="bg-slate-900">12 months</option>
+              <option value="0" class="bg-slate-900">All time</option>
+            </select>
+          </div>
+
+          <!-- Zen Mode Toggle -->
+          <button id="zen-toggle-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700/70 bg-board-900 text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer" title="Hide exact ELO ratings to focus on process metrics">
+            <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+            <span id="zen-toggle-label">Zen Mode</span>
+          </button>
+
+          <!-- Import PGN -->
+          <label for="pgn-file-input" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700/70 bg-board-900 text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Import PGN</span>
+          </label>
+          <input id="pgn-file-input" type="file" accept=".pgn,.txt" class="hidden" multiple>
+
+          <!-- Add Account -->
+          <button id="add-account-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700/70 bg-board-900 text-slate-200 hover:bg-slate-800 transition cursor-pointer">
+            <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+            <span>Add Account</span>
+          </button>
+
+          <!-- Sync Incremental -->
+          <button id="sync-all-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm cursor-pointer" title="Fetch only new games since last sync">
+            <i data-lucide="refresh-cw" id="sync-icon" class="w-3.5 h-3.5"></i>
+            <span id="sync-btn-label">Sync Live</span>
+          </button>
+          <!-- Full Resync -->
+          <button id="full-resync-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700/70 bg-board-900 text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer" title="Re-fetch full selected History window from scratch">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span class="hidden md:inline">Full Resync</span>
+          </button>
+
+          <!-- Google Sign-In / AWS Cloud Sync -->
+          <div id="cloud-auth-slot" class="flex items-center"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+    <!-- Status / Sample Banner (hidden by default unless needed) -->
+    <div id="status-banner" class="hidden rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div class="flex items-center gap-2.5">
+        <i data-lucide="info" id="status-banner-icon" class="w-4 h-4 shrink-0"></i>
+        <span id="status-banner-text"></span>
+      </div>
+      <div id="status-banner-actions" class="flex items-center gap-2"></div>
+    </div>
+
+    <!-- Connected Accounts Strip -->
+    <section aria-label="Connected Chess Accounts">
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Connected Accounts</h2>
+        <div class="flex items-center gap-3">
+          <button id="toggle-sample-btn" type="button" class="text-xs text-amber-400 hover:text-amber-300 font-medium transition cursor-pointer">
+            Preview Sample Data
+          </button>
+          <span id="last-synced-label" class="text-xs text-slate-500">Not synced yet</span>
+        </div>
+      </div>
+      <div id="accounts-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- Global Filter Bar & Navigation Tabs -->
+    <section class="glass-card rounded-2xl p-3.5 space-y-3">
+      <!-- Tabs Row -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+        <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Analytics Views">
+          <button type="button" role="tab" data-tab="overview" aria-selected="true" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            <span>Overview</span>
+          </button>
+          <button type="button" role="tab" data-tab="openings" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="book-open" class="w-4 h-4"></i>
+            <span>Openings</span>
+          </button>
+          <button type="button" role="tab" data-tab="timetilt" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="clock" class="w-4 h-4"></i>
+            <span>Time &amp; Tilt</span>
+          </button>
+          <button type="button" role="tab" data-tab="games" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="list" class="w-4 h-4"></i>
+            <span>Game Log</span>
+          </button>
+          <button type="button" role="tab" data-tab="analyzer" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="grid-3x3" class="w-4 h-4"></i>
+            <span>Game Analyzer</span>
+          </button>
+        </div>
+        <div id="filtered-count-badge" class="text-xs text-slate-400 font-medium">
+          0 games matching filters
+        </div>
+      </div>
+
+      <!-- Filters Row -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- Account Filter Pills -->
+        <div id="account-filter-pills" class="flex flex-wrap items-center gap-1.5"></div>
+
+        <div class="h-5 w-px bg-slate-800 hidden sm:block"></div>
+
+        <!-- Time Control Filter -->
+        <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="timeclass-filter-group">
+          <button type="button" data-timeclass="all" class="tc-btn pill-active px-2.5 py-1 rounded-md text-xs transition cursor-pointer">All</button>
+          <button type="button" data-timeclass="rapid" class="tc-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Rapid</button>
+          <button type="button" data-timeclass="blitz" class="tc-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Blitz</button>
+          <button type="button" data-timeclass="bullet" class="tc-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Bullet</button>
+          <button type="button" data-timeclass="daily" class="tc-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Daily</button>
+        </div>
+
+        <!-- Date Range -->
+        <select id="date-range-select" class="bg-board-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer">
+          <option value="7d" class="bg-slate-900">Last 7 Days</option>
+          <option value="30d" class="bg-slate-900">Last 30 Days</option>
+          <option value="90d" class="bg-slate-900">Last 90 Days</option>
+          <option value="180d" class="bg-slate-900">Last 6 Months</option>
+          <option value="all" selected class="bg-slate-900">All Loaded</option>
+        </select>
+
+        <!-- Color Filter -->
+        <select id="color-filter-select" class="bg-board-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer">
+          <option value="all" selected class="bg-slate-900">White &amp; Black</option>
+          <option value="white" class="bg-slate-900">White Only</option>
+          <option value="black" class="bg-slate-900">Black Only</option>
+        </select>
+
+        <!-- Rated Filter -->
+        <select id="rated-filter-select" class="bg-board-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer">
+          <option value="rated" selected class="bg-slate-900">Rated Only</option>
+          <option value="all" class="bg-slate-900">Rated &amp; Unrated</option>
+          <option value="unrated" class="bg-slate-900">Unrated Only</option>
+        </select>
+
+        <!-- Reset Filters -->
+        <button id="reset-filters-btn" type="button" class="text-xs text-slate-400 hover:text-white underline underline-offset-2 ml-auto cursor-pointer">
+          Reset filters
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 1: OVERVIEW -->
+    <div id="tab-overview" class="space-y-5">
+      <!-- KPI Cards (Clickable Drill-Down) -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <button id="kpi-card-total" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span>Games Analyzed</span>
+            <i data-lucide="swords" class="w-4 h-4 text-emerald-400"></i>
+          </div>
+          <div id="kpi-total-games" class="text-2xl sm:text-3xl font-bold text-white">0</div>
+          <div class="flex items-center justify-between mt-1 gap-1">
+            <span id="kpi-wdl-sub" class="text-xs text-slate-400 truncate">0W · 0D · 0L</span>
+            <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition shrink-0">View ↗</span>
+          </div>
+        </button>
+
+        <button id="kpi-card-winrate" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span>Overall Win Rate</span>
+            <i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i>
+          </div>
+          <div id="kpi-win-rate" class="text-2xl sm:text-3xl font-bold text-emerald-400">—</div>
+          <div class="flex items-center justify-between mt-1 gap-1">
+            <span id="kpi-score-rate" class="text-xs text-slate-400 truncate">Score (W + ½D): —</span>
+            <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition shrink-0">Wins ↗</span>
+          </div>
+        </button>
+
+        <button id="kpi-card-peak" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span id="kpi-rating-title">Peak Rating (Filtered)</span>
+            <i data-lucide="trending-up" class="w-4 h-4 text-sky-400"></i>
+          </div>
+          <div id="kpi-peak-rating" class="text-2xl sm:text-3xl font-bold text-white">—</div>
+          <div class="flex items-center justify-between mt-1 gap-1">
+            <span id="kpi-rating-sub" class="text-xs text-slate-400 truncate">Across active accounts</span>
+            <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition shrink-0">Top ↗</span>
+          </div>
+        </button>
+
+        <button id="kpi-card-7d" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span>Last 7 Days / Best Streak</span>
+            <i data-lucide="flame" class="w-4 h-4 text-orange-400"></i>
+          </div>
+          <div id="kpi-7d-record" class="text-2xl sm:text-3xl font-bold text-white">—</div>
+          <div class="flex items-center justify-between mt-1 gap-1">
+            <span id="kpi-streak-sub" class="text-xs text-slate-400 truncate">Best win streak: 0</span>
+            <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition shrink-0">7d ↗</span>
+          </div>
+        </button>
+      </div>
+
+      <!-- Win / Loss / Draw Over Time (Day / Week / Month / Year) -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <h3 class="text-sm sm:text-base font-semibold text-white">Win / Loss / Draw Over Time</h3>
+            <p id="wdl-period-summary" class="text-xs text-slate-400">Combined results across all selected accounts</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Granularity Toggle -->
+            <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="wdl-period-group" role="group" aria-label="Time granularity">
+              <button type="button" data-wdl-period="day" class="wdl-period-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Day</button>
+              <button type="button" data-wdl-period="week" class="wdl-period-btn pill-active px-2.5 py-1 rounded-md text-xs transition cursor-pointer">Week</button>
+              <button type="button" data-wdl-period="month" class="wdl-period-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Month</button>
+              <button type="button" data-wdl-period="year" class="wdl-period-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Year</button>
+            </div>
+            <!-- Count vs % vs ELO Δ Toggle -->
+            <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="wdl-mode-group" role="group" aria-label="Chart display mode">
+              <button type="button" data-wdl-mode="count" class="wdl-mode-btn pill-active px-2.5 py-1 rounded-md text-xs transition cursor-pointer">Count</button>
+              <button type="button" data-wdl-mode="pct" class="wdl-mode-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">%</button>
+              <button type="button" data-wdl-mode="elo" class="wdl-mode-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer" title="Net ELO gained or lost per period">ELO Δ</button>
+            </div>
+            <!-- Min Games Filter -->
+            <div class="flex items-center gap-1.5 bg-board-950/70 px-2.5 py-1 rounded-lg border border-slate-800" title="Hide periods with fewer than this many games">
+              <label for="wdl-min-games-input" class="text-xs text-slate-400 whitespace-nowrap">Min games:</label>
+              <input id="wdl-min-games-input" type="number" min="1" max="500" value="1" class="w-12 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs font-semibold text-white text-center focus:outline-none focus:border-emerald-500">
+            </div>
+            <!-- Reset Zoom Button -->
+            <button id="wdl-reset-zoom-btn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 transition cursor-pointer">
+              <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+              <span>Reset Zoom</span>
+            </button>
+          </div>
+        </div>
+        <div id="wdl-chart-wrap" class="relative h-72 select-none">
+          <canvas id="wdl-period-chart" class="cursor-crosshair"></canvas>
+          <div id="wdl-drag-selection" class="hidden absolute bg-emerald-400/20 border-x border-emerald-400/80 pointer-events-none z-10">
+            <div id="wdl-drag-label" class="absolute top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-slate-950/90 border border-emerald-400/50 text-[10px] font-semibold text-emerald-300 shadow"></div>
+          </div>
+        </div>
+        <div class="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+          <span id="wdl-zoom-hint">Tip: Click any bar to inspect its games · Drag across bars to zoom (double-click to reset).</span>
+          <span id="wdl-zoom-badge" class="hidden text-amber-300 font-medium"></span>
+        </div>
+      </div>
+
+      <!-- Activity & Net ELO Calendar Heatmap -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <h3 class="text-sm sm:text-base font-semibold text-white">Activity &amp; Net ELO Calendar Heatmap</h3>
+            <p id="heatmap-subtitle" class="text-xs text-slate-400">Daily performance across all selected accounts · Click any active day to inspect games</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="heatmap-span-group">
+              <button type="button" data-hm-span="26" class="hm-span-btn pill-active px-2.5 py-1 rounded-md text-xs transition cursor-pointer">6M</button>
+              <button type="button" data-hm-span="52" class="hm-span-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">12M</button>
+            </div>
+            <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="heatmap-mode-group">
+              <button type="button" data-hm-mode="elo" class="hm-mode-btn pill-active px-2.5 py-1 rounded-md text-xs transition cursor-pointer">Net ELO</button>
+              <button type="button" data-hm-mode="volume" class="hm-mode-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Volume</button>
+            </div>
+          </div>
+        </div>
+        <div class="overflow-x-auto scrollbar-thin pb-1">
+          <div id="heatmap-grid-container" class="inline-block min-w-full"></div>
+        </div>
+        <div id="heatmap-legend" class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400"></div>
+      </div>
+
+      <!-- Rating Trajectory Chart -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-sm sm:text-base font-semibold text-white">Rating Progression Across Accounts</h3>
+            <p class="text-xs text-slate-400">Chronological rating trend per account for current filters</p>
+          </div>
+          <span id="rating-chart-note" class="text-xs text-slate-400"></span>
+        </div>
+        <div id="rating-chart-zen-overlay" class="hidden rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-6 text-center space-y-2">
+          <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-emerald-500/15 text-emerald-400">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </div>
+          <h4 class="text-sm font-semibold text-emerald-300">Zen Mode Active — Ratings Hidden</h4>
+          <p class="text-xs text-slate-400 max-w-md mx-auto">Focus on win rates, opening consistency, and time management without ELO anxiety. Toggle Zen Mode off in the header anytime to view rating curves.</p>
+        </div>
+        <div id="rating-chart-wrap" class="relative h-72">
+          <canvas id="rating-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Color & Termination Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="mb-3">
+            <h3 class="text-sm sm:text-base font-semibold text-white">Performance by Color</h3>
+            <p class="text-xs text-slate-400">Win / Draw / Loss percentage playing White vs. Black</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="color-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="flex items-start justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-semibold text-white">How Games End (Wins vs. Losses)</h3>
+              <p class="text-xs text-slate-400">Compare how you finish games vs. how you lose · Click any bar to inspect</p>
+            </div>
+            <div id="timeout-loss-pill" class="hidden px-2.5 py-1 rounded-full text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30"></div>
+          </div>
+          <div class="relative h-72">
+            <canvas id="termination-chart"></canvas>
+          </div>
+        </div>
+      </div>
+      <!-- Game Length & Phase Insights -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-sm sm:text-base font-semibold text-white">Game Length &amp; Phase Insights</h3>
+            <p id="phase-subtitle" class="text-xs text-slate-400">Win / Draw / Loss rate by game phase (Short &lt;25, Middlegame 25–45, Endgame 45+ moves) · Click any bar to inspect</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span id="phase-avg-moves-pill" class="px-2.5 py-1 rounded-lg bg-board-950/80 border border-slate-800 text-slate-300">Avg length: —</span>
+            <span id="phase-avg-acc-pill" class="px-2.5 py-1 rounded-lg bg-board-950/80 border border-slate-800 text-slate-300">Avg accuracy: —</span>
+          </div>
+        </div>
+        <div class="relative h-64">
+          <canvas id="phase-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: OPENINGS -->
+    <div id="tab-openings" class="hidden space-y-5">
+      <!-- Opening Leak Finder -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm sm:text-base font-semibold text-white">Opening Leak Finder</h3>
+            <p class="text-xs text-slate-400">Top strengths &amp; biggest leaks by score rate and net ELO · Click any opening to review games</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="leak-color-group">
+              <button type="button" data-leak-color="white" class="leak-color-btn pill-active px-2.5 py-1 rounded-md text-xs transition cursor-pointer">As White</button>
+              <button type="button" data-leak-color="black" class="leak-color-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">As Black</button>
+              <button type="button" data-leak-color="all" class="leak-color-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Both</button>
+            </div>
+            <div class="flex items-center gap-1.5 bg-board-950/70 px-2.5 py-1 rounded-lg border border-slate-800">
+              <label for="leak-min-games" class="text-xs text-slate-400">Min games:</label>
+              <select id="leak-min-games" class="bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer">
+                <option value="2" class="bg-slate-900">2+</option>
+                <option value="3" selected class="bg-slate-900">3+</option>
+                <option value="5" class="bg-slate-900">5+</option>
+                <option value="10" class="bg-slate-900">10+</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <i data-lucide="trending-up" class="w-3.5 h-3.5"></i>
+                Top 3 Strengths
+              </span>
+              <span class="text-[11px] text-slate-500">Highest score %</span>
+            </div>
+            <div id="opening-strengths-list" class="space-y-2"></div>
+          </div>
+
+          <div class="rounded-xl border border-rose-500/25 bg-rose-950/15 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                Top 3 Leaks to Study
+              </span>
+              <span class="text-[11px] text-slate-500">Lowest score %</span>
+            </div>
+            <div id="opening-leaks-list" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+      <div class="glass-card rounded-2xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-sm sm:text-base font-semibold text-white">Top Openings Performance</h3>
+            <p class="text-xs text-slate-400">Win, Draw, and Loss rates for your most frequently played openings</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="opening-search-input" type="text" placeholder="Search opening (e.g. Italian, Jobava, Pirc)..." class="bg-board-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 w-56">
+            <select id="opening-sort-select" class="bg-board-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer">
+              <option value="games" selected class="bg-slate-900">Sort: Most Played</option>
+              <option value="winrate_desc" class="bg-slate-900">Sort: Highest Win %</option>
+              <option value="winrate_asc" class="bg-slate-900">Sort: Lowest Win %</option>
+            </select>
+          </div>
+        </div>
+        <div class="relative h-72">
+          <canvas id="openings-chart"></canvas>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl overflow-hidden">
+        <div class="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-white">Opening Repertoire Breakdown</h3>
+          <span id="openings-count-label" class="text-xs text-slate-400">0 openings</span>
+        </div>
+        <div class="overflow-x-auto scrollbar-thin">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase tracking-wider bg-board-950/50">
+                <th class="py-3 px-4 font-medium">Opening</th>
+                <th class="py-3 px-3 font-medium">ECO</th>
+                <th class="py-3 px-3 font-medium text-right">Games</th>
+                <th class="py-3 px-3 font-medium text-right">Win %</th>
+                <th class="py-3 px-3 font-medium text-right">Draw %</th>
+                <th class="py-3 px-3 font-medium text-right">Loss %</th>
+                <th class="py-3 px-4 font-medium w-44">W / D / L Split</th>
+              </tr>
+            </thead>
+            <tbody id="openings-table-body" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: TIME & TILT -->
+    <div id="tab-timetilt" class="hidden space-y-5">
+      <!-- Time Spent Playing Chess Section -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-semibold text-white flex items-center gap-2">
+              <i data-lucide="hourglass" class="w-4 h-4 text-emerald-400"></i>
+              <span>Time Spent Playing Chess</span>
+            </h3>
+            <p id="ts-coverage-note" class="text-xs text-slate-400 mt-0.5">Active clock time across live games (Thinking vs. Waiting on opponent · Daily excluded)</p>
+          </div>
+          <div id="ts-format-pills" class="flex flex-wrap items-center gap-1.5 text-[11px]"></div>
+        </div>
+
+        <!-- 4 Time Spent KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button id="ts-card-total" type="button" class="rounded-xl bg-board-950/75 border border-slate-800 interactive-card p-3.5 text-left group">
+            <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+              <span>Total Time in Games</span>
+              <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition">View ↗</span>
+            </div>
+            <div id="ts-total-time" class="text-xl sm:text-2xl font-bold text-white">—</div>
+            <div id="ts-total-sub" class="text-[11px] text-slate-400 mt-1 truncate">Across 0 live games</div>
+          </button>
+
+          <button id="ts-card-think" type="button" class="rounded-xl bg-board-950/75 border border-slate-800 interactive-card p-3.5 text-left group">
+            <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+              <span>Time Thinking (You)</span>
+              <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition">View ↗</span>
+            </div>
+            <div id="ts-think-time" class="text-xl sm:text-2xl font-bold text-sky-400">—</div>
+            <div id="ts-think-sub" class="text-[11px] text-slate-400 mt-1 truncate">Avg — / move</div>
+          </button>
+
+          <button id="ts-card-wait" type="button" class="rounded-xl bg-board-950/75 border border-slate-800 interactive-card p-3.5 text-left group">
+            <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+              <span>Time Waiting (Opp)</span>
+              <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition">View ↗</span>
+            </div>
+            <div id="ts-wait-time" class="text-xl sm:text-2xl font-bold text-amber-400">—</div>
+            <div id="ts-wait-sub" class="text-[11px] text-slate-400 mt-1 truncate">Avg — / move</div>
+          </button>
+
+          <button id="ts-card-longest" type="button" class="rounded-xl bg-board-950/75 border border-slate-800 interactive-card p-3.5 text-left group">
+            <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+              <span>Longest Game</span>
+              <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition">Top ↗</span>
+            </div>
+            <div id="ts-longest-time" class="text-xl sm:text-2xl font-bold text-emerald-400">—</div>
+            <div id="ts-longest-sub" class="text-[11px] text-slate-400 mt-1 truncate">—</div>
+          </button>
+        </div>
+
+        <!-- Thinking vs Waiting Proportion Bar -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span id="ts-split-think-label" class="text-sky-300 font-medium">Thinking: —</span>
+            <span id="ts-split-pace-label" class="text-slate-400 text-[11px]"></span>
+            <span id="ts-split-wait-label" class="text-amber-300 font-medium">Waiting: —</span>
+          </div>
+          <div class="w-full h-3 rounded-full overflow-hidden flex bg-slate-800/90 border border-slate-700/60">
+            <div id="ts-split-think-bar" style="width: 50%" class="bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-300"></div>
+            <div id="ts-split-wait-bar" style="width: 50%" class="bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-300"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Daily Playtime: Today vs. Yesterday + Last 14 Days -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 glass-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 class="text-sm sm:text-base font-semibold text-white">Today vs. Yesterday</h3>
+              <p class="text-xs text-slate-400">Active playtime comparison · Click either bar to inspect</p>
+            </div>
+            <span id="ts-ty-delta-pill" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">—</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="ts-today-mini-card" type="button" class="rounded-xl bg-board-950/75 border border-slate-800 interactive-card p-3 text-left">
+              <div class="text-[11px] text-slate-400">Today</div>
+              <div id="ts-today-val" class="text-lg sm:text-xl font-bold text-emerald-400">0m</div>
+              <div id="ts-today-sub" class="text-[10px] text-slate-400 mt-0.5 truncate">0 games</div>
+            </button>
+            <button id="ts-yesterday-mini-card" type="button" class="rounded-xl bg-board-950/75 border border-slate-800 interactive-card p-3 text-left">
+              <div class="text-[11px] text-slate-400">Yesterday</div>
+              <div id="ts-yesterday-val" class="text-lg sm:text-xl font-bold text-sky-400">0m</div>
+              <div id="ts-yesterday-sub" class="text-[10px] text-slate-400 mt-0.5 truncate">0 games</div>
+            </button>
+          </div>
+
+          <div class="relative h-48">
+            <canvas id="today-yesterday-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 glass-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 class="text-sm sm:text-base font-semibold text-white">Daily Time Spent vs. Win % (Last 14 Days)</h3>
+              <p class="text-xs text-slate-400">Day-by-day Thinking vs. Waiting minutes with daily Win % overlay · Click any day</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px]">
+              <span id="ts-14d-avg-pill" class="px-2 py-0.5 rounded-md bg-board-950/80 border border-slate-800 text-slate-300">Avg: —/day</span>
+              <span id="ts-14d-active-pill" class="px-2 py-0.5 rounded-md bg-board-950/80 border border-slate-800 text-slate-300">0/14 days</span>
+            </div>
+          </div>
+          <div class="relative h-64">
+            <canvas id="daily-14d-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Playtime & Pace Correlation with Wins -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-semibold text-white">Daily Playtime Sweet Spot vs. Win %</h3>
+              <p class="text-xs text-slate-400">Win rate by total time played that day · Click any tier to inspect games</p>
+            </div>
+            <span id="ts-sweet-spot-badge" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hidden"></span>
+          </div>
+          <div class="relative h-64">
+            <canvas id="time-volume-win-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-semibold text-white">Thinking Pace vs. Win Rate</h3>
+              <p class="text-xs text-slate-400">Win % when you spend less, equal, or more clock than your opponent · Click any bar</p>
+            </div>
+            <span id="ts-wl-pace-pill" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-board-950/80 border border-slate-800 text-slate-300">Wins vs Losses: —</span>
+          </div>
+          <div class="relative h-64">
+            <canvas id="time-pace-win-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Time Spent Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-semibold text-white">Time Spent Over Time</h3>
+              <p class="text-xs text-slate-400">Thinking vs. waiting minutes · Click any bar to inspect games</p>
+            </div>
+            <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="ts-period-group">
+              <button type="button" data-ts-period="day" class="ts-period-btn pill-active px-2 py-0.5 rounded-md text-xs transition cursor-pointer">Day</button>
+              <button type="button" data-ts-period="week" class="ts-period-btn px-2 py-0.5 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Week</button>
+              <button type="button" data-ts-period="month" class="ts-period-btn px-2 py-0.5 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Month</button>
+            </div>
+          </div>
+          <div class="relative h-64">
+            <canvas id="time-spent-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="mb-3">
+            <h3 class="text-sm sm:text-base font-semibold text-white">Thinking Pace by Game Phase</h3>
+            <p class="text-xs text-slate-400">Average seconds per move — You vs. Opponent (Opening 1–10, Middle 11–30, Endgame 31+)</p>
+          </div>
+          <div class="relative h-64">
+            <canvas id="time-phase-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tilt Insights Strip (Clickable Drill-Down) -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <button id="tilt-card-after-win" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Win Rate After a Win</span>
+            <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition">View games ↗</span>
+          </div>
+          <div id="tilt-after-win" class="text-2xl font-bold text-emerald-400">—</div>
+          <div id="tilt-after-win-sub" class="text-xs text-slate-400 mt-1">Same session (&lt;45m gap)</div>
+        </button>
+        <button id="tilt-card-after-loss" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Win Rate After a Loss (Tilt Check)</span>
+            <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition">View games ↗</span>
+          </div>
+          <div id="tilt-after-loss" class="text-2xl font-bold text-amber-400">—</div>
+          <div id="tilt-after-loss-sub" class="text-xs text-slate-400 mt-1">Same session (&lt;45m gap)</div>
+        </button>
+        <button id="tilt-card-best-time" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Best Time of Day</span>
+            <span class="text-[10px] text-emerald-400/0 group-hover:text-emerald-400 transition">View games ↗</span>
+          </div>
+          <div id="best-time-slot" class="text-2xl font-bold text-sky-400">—</div>
+          <div id="best-time-sub" class="text-xs text-slate-400 mt-1">Minimum 3 games in slot</div>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="mb-3">
+            <h3 class="text-sm sm:text-base font-semibold text-white">Performance by Time of Day</h3>
+            <p class="text-xs text-slate-400">Win rate and game count across local time blocks</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="tod-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 sm:p-5">
+          <div class="mb-3">
+            <h3 class="text-sm sm:text-base font-semibold text-white">Session Fatigue &amp; Tilt Curve</h3>
+            <p class="text-xs text-slate-400">Win rate by game number within a continuous session (45-min window)</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="session-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl p-4 sm:p-5">
+        <div class="mb-3">
+          <h3 class="text-sm sm:text-base font-semibold text-white">Day of Week Volume &amp; Win Rate</h3>
+          <p class="text-xs text-slate-400">Compare consistency across weekdays and weekends</p>
+        </div>
+        <div class="relative h-72">
+          <canvas id="dow-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: GAME LOG -->
+    <div id="tab-games" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl overflow-hidden">
+        <div class="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 flex-1 min-w-[200px]">
+            <input id="game-search-input" type="text" placeholder="Filter by opponent, opening, or termination..." class="bg-board-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 w-full max-w-sm">
+          </div>
+          <button id="export-csv-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Export CSV</span>
+          </button>
+        </div>
+
+        <div class="overflow-x-auto scrollbar-thin">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase tracking-wider bg-board-950/50">
+                <th class="py-3 px-4 font-medium">Date</th>
+                <th class="py-3 px-3 font-medium">Account</th>
+                <th class="py-3 px-3 font-medium">Color</th>
+                <th class="py-3 px-3 font-medium">Opponent</th>
+                <th class="py-3 px-3 font-medium">Format</th>
+                <th class="py-3 px-3 font-medium">Opening</th>
+                <th class="py-3 px-3 font-medium">Result</th>
+                <th class="py-3 px-4 font-medium text-right">Review</th>
+              </tr>
+            </thead>
+            <tbody id="games-table-body" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+
+        <!-- Pagination -->
+        <div class="px-4 sm:px-5 py-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+          <span id="games-page-info">Showing 0–0 of 0</span>
+          <div class="flex items-center gap-2">
+            <button id="prev-page-btn" type="button" class="px-3 py-1 rounded-lg border border-slate-700 bg-board-950 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 cursor-pointer">Previous</button>
+            <button id="next-page-btn" type="button" class="px-3 py-1 rounded-lg border border-slate-700 bg-board-950 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 cursor-pointer">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- TAB 5: GAME ANALYZER (CHESSGROUND + CHESS.JS + STOCKFISH + SQUARE CONTROL) -->
+    <div id="tab-analyzer" class="hidden space-y-5">
+      <!-- Top Controls Bar -->
+      <div class="glass-card rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h3 id="analyzer-game-title" class="text-sm sm:text-base font-bold text-white truncate">Game Analyzer</h3>
+            <p id="analyzer-game-meta" class="text-xs text-slate-400">Select any synced game or paste a PGN for engine eval, interactive lines &amp; square control</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="analyzer-game-select" class="bg-board-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 max-w-[240px] cursor-pointer"></select>
+            <select id="analyzer-theme-select" class="bg-board-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer" title="Board color theme">
+              <option value="slate" class="bg-slate-900">Slate Board</option>
+              <option value="brown" class="bg-slate-900">Wood Board</option>
+              <option value="green" class="bg-slate-900">Green Board</option>
+            </select>
+            <button id="analyzer-engine-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition cursor-pointer" title="Toggle client-side Stockfish engine">
+              <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+              <span>Engine</span>
+            </button>
+            <button id="an-copy-fen-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-board-950 hover:bg-slate-800 text-slate-300 border border-slate-700 transition cursor-pointer" title="Copy current position FEN">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">FEN</span>
+            </button>
+            <button id="analyzer-toggle-pgn-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+              <span>Paste PGN</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Expandable PGN Input -->
+        <div id="analyzer-pgn-panel" class="hidden pt-2 border-t border-slate-800 space-y-2">
+          <textarea id="analyzer-pgn-input" rows="4" placeholder="Paste full PGN or SAN moves (e.g. 1. d4 d5 2. Nc3 Nf6 3. Bf4 ...)" class="w-full bg-board-950 border border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500"></textarea>
+          <div class="flex items-center justify-end gap-2">
+            <button id="analyzer-cancel-pgn-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white cursor-pointer">Cancel</button>
+            <button id="analyzer-load-pgn-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer">Load &amp; Analyze PGN</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Split: Pro Board + Eval Bar (Left) | Engine + Moves + Control Graph (Right) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Left Column: Player Bars + Eval Bar + Chessground Board + Controls -->
+        <div class="lg:col-span-6 glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+          <!-- Explore Variation Banner (shown when user drags pieces on board) -->
+          <div id="an-explore-banner" class="hidden rounded-xl border border-amber-500/35 bg-amber-950/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold text-[10px] uppercase shrink-0">Variation</span>
+              <span id="an-explore-moves" class="font-mono text-amber-200 truncate"></span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="an-explore-undo-btn" type="button" class="px-2 py-1 rounded-md bg-slate-900/80 border border-slate-700 text-slate-200 hover:bg-slate-800 text-[11px] cursor-pointer">Undo</button>
+              <button id="an-explore-reset-btn" type="button" class="px-2 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] cursor-pointer">Back to Game</button>
+            </div>
+          </div>
+
+          <!-- Top Player Bar -->
+          <div id="an-player-top"></div>
+
+          <!-- Eval Bar + Chessground Board -->
+          <div class="flex items-stretch gap-2.5">
+            <!-- Vertical Stockfish Evaluation Bar -->
+            <div id="an-eval-bar" class="eval-bar-track w-6 sm:w-7 shrink-0 rounded-lg overflow-hidden border border-slate-700/80 bg-slate-900 relative flex flex-col-reverse select-none" title="Stockfish Evaluation">
+              <div id="an-eval-white" class="eval-bar-white w-full bg-slate-100" style="height: 50%;"></div>
+              <span id="an-eval-label-top" class="eval-label-top absolute top-1 inset-x-0 text-center text-[9px] font-bold font-mono leading-none text-slate-200 pointer-events-none"></span>
+              <span id="an-eval-label-bottom" class="eval-label-bottom absolute bottom-1 inset-x-0 text-center text-[9px] font-bold font-mono leading-none text-slate-900 pointer-events-none">0.0</span>
+            </div>
+
+            <!-- Chessground SVG Board Container -->
+            <div id="analyzer-board-shell" class="theme-slate flex-1 min-w-0 aspect-square rounded-xl overflow-hidden border-2 border-slate-700/70 shadow-2xl">
+              <div id="analyzer-board" class="cg-board-host"></div>
+            </div>
+          </div>
+
+          <!-- Bottom Player Bar -->
+          <div id="an-player-bottom"></div>
+
+          <!-- Playback Controls -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+            <div class="flex items-center gap-1">
+              <button id="an-first-btn" type="button" class="p-2 rounded-lg bg-board-950 border border-slate-700 hover:bg-slate-800 text-slate-200 cursor-pointer transition" title="Start position (Home / ↑)">
+                <i data-lucide="skip-back" class="w-3.5 h-3.5"></i>
+              </button>
+              <button id="an-prev-btn" type="button" class="p-2 rounded-lg bg-board-950 border border-slate-700 hover:bg-slate-800 text-slate-200 cursor-pointer transition" title="Previous move (←)">
+                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+              </button>
+              <button id="an-play-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-semibold text-slate-950 cursor-pointer transition" title="Play / Pause (Space)">
+                <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                <span>Play</span>
+              </button>
+              <button id="an-next-btn" type="button" class="p-2 rounded-lg bg-board-950 border border-slate-700 hover:bg-slate-800 text-slate-200 cursor-pointer transition" title="Next move (→)">
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+              </button>
+              <button id="an-last-btn" type="button" class="p-2 rounded-lg bg-board-950 border border-slate-700 hover:bg-slate-800 text-slate-200 cursor-pointer transition" title="End position (End / ↓)">
+                <i data-lucide="skip-forward" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="an-ply-label" class="text-xs font-mono font-semibold text-emerald-300">Start</span>
+              <button id="an-flip-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-board-950 border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 cursor-pointer transition" title="Flip board (F)">
+                <i data-lucide="repeat-2" class="w-3.5 h-3.5"></i>
+                <span>Flip</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Square-Control Heatmap & Attack-Arrow Inspector Controls -->
+          <div class="pt-2 border-t border-slate-800/80 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="analyzer-overlay-group" title="Under-piece square control heatmap">
+                <button type="button" data-overlay="both" class="an-overlay-btn pill-active px-2 py-0.5 rounded-md text-[11px] transition cursor-pointer">Both</button>
+                <button type="button" data-overlay="white" class="an-overlay-btn px-2 py-0.5 rounded-md text-[11px] text-slate-300 hover:text-white transition cursor-pointer">White</button>
+                <button type="button" data-overlay="black" class="an-overlay-btn px-2 py-0.5 rounded-md text-[11px] text-slate-300 hover:text-white transition cursor-pointer">Black</button>
+                <button type="button" data-overlay="contested" class="an-overlay-btn px-2 py-0.5 rounded-md text-[11px] text-slate-300 hover:text-white transition cursor-pointer">Contested</button>
+                <button type="button" data-overlay="off" class="an-overlay-btn px-2 py-0.5 rounded-md text-[11px] text-slate-300 hover:text-white transition cursor-pointer">Off</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="analyzer-control-mode-select" class="bg-board-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-medium text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer" title="How square control is evaluated: Tactical (SEE with piece values & X-rays), Net Count (attacker majority), or Raw Attacks">
+                  <option value="tactical" selected class="bg-slate-900">Tactical (SEE)</option>
+                  <option value="net" class="bg-slate-900">Net Count</option>
+                  <option value="raw" class="bg-slate-900">Raw Attacks</option>
+                </select>
+                <select id="analyzer-scope-select" class="bg-board-950 border border-slate-800 rounded-lg px-2 py-1 text-[11px] text-slate-200 focus:outline-none cursor-pointer" title="Choose whether squares occupied by own defended pieces count">
+                  <option value="all" selected class="bg-slate-900">All Squares</option>
+                  <option value="nonOwn" class="bg-slate-900">Empty + Enemy</option>
+                </select>
+                <button id="analyzer-arrows-btn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 transition cursor-pointer" title="Draw SVG arrows from attackers when hovering/clicking a square">
+                  <i data-lucide="move-up-right" class="w-3 h-3"></i>
+                  <span>Arrows</span>
+                </button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-300">
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-sky-500 border border-sky-300 inline-block"></span>White Controls</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-rose-500 border border-rose-300 inline-block"></span>Black Controls</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-amber-500 border border-amber-300 inline-block"></span>Contested</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded border-2 border-emerald-400 inline-block"></span>Last Move</span>
+            </div>
+            <div id="analyzer-square-info" class="text-center text-xs text-slate-400 bg-board-950/70 border border-slate-800/80 rounded-lg px-3 py-1.5 min-h-[30px]">
+              Hover or click any square to inspect attackers with SVG arrows · Drag pieces to explore variations
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Engine Lines + 2-Column Move Table + Control KPIs & Graph -->
+        <div class="lg:col-span-6 space-y-4">
+          <!-- Stockfish Engine Analysis Panel -->
+          <div id="an-engine-panel" class="glass-card rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="cpu" class="w-4 h-4 text-emerald-400"></i>
+                <h4 class="text-xs sm:text-sm font-semibold text-white">Stockfish Engine</h4>
+                <span id="an-engine-depth" class="text-[11px] font-mono text-slate-400"></span>
+              </div>
+              <span id="an-engine-status" class="text-[11px] font-medium text-slate-400">Idle</span>
+            </div>
+            <div id="an-engine-lines" class="space-y-1">
+              <div class="text-xs text-slate-500 py-1.5">Engine ready on analyzer view…</div>
+            </div>
+          </div>
+
+          <!-- Standard 2-Column Interactive Move Table -->
+          <div class="glass-card rounded-2xl p-4">
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-xs sm:text-sm font-semibold text-white">Move List</h4>
+              <span class="text-[11px] text-slate-500">← / → step · Space play · F flip</span>
+            </div>
+            <div class="grid grid-cols-[36px_1fr_1fr] text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-800 pb-1 mb-1 px-1">
+              <span class="text-right pr-2">#</span>
+              <span class="pl-2">White</span>
+              <span class="pl-2">Black</span>
+            </div>
+            <div id="analyzer-moves-list" class="max-h-52 overflow-y-auto scrollbar-thin space-y-0.5 pr-1"></div>
+          </div>
+
+          <!-- Live Square Control Scoreboard -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="glass-card rounded-xl p-3">
+              <div id="an-kpi-white-label" class="text-[11px] text-slate-400">White Control</div>
+              <div id="an-kpi-white" class="text-lg sm:text-xl font-bold text-sky-400">22</div>
+              <div id="an-kpi-white-sub" class="text-[10px] text-slate-500">0 in Black half</div>
+            </div>
+            <div class="glass-card rounded-xl p-3">
+              <div id="an-kpi-black-label" class="text-[11px] text-slate-400">Black Control</div>
+              <div id="an-kpi-black" class="text-lg sm:text-xl font-bold text-rose-400">22</div>
+              <div id="an-kpi-black-sub" class="text-[10px] text-slate-500">0 in White half</div>
+            </div>
+            <div class="glass-card rounded-xl p-3">
+              <div class="text-[11px] text-slate-400">Contested</div>
+              <div id="an-kpi-contested" class="text-lg sm:text-xl font-bold text-amber-400">0</div>
+              <div id="an-kpi-contested-sub" class="text-[10px] text-slate-500">Both sides attack</div>
+            </div>
+            <div class="glass-card rounded-xl p-3">
+              <div class="text-[11px] text-slate-400">Net Control</div>
+              <div id="an-kpi-net" class="text-lg sm:text-xl font-bold text-slate-200">Even</div>
+              <div id="an-kpi-center" class="text-[10px] text-slate-500">Center: 0 vs 0</div>
+            </div>
+          </div>
+
+          <!-- Move-by-Move Attacked Squares Chart -->
+          <div class="glass-card rounded-2xl p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h4 class="text-xs sm:text-sm font-semibold text-white">Board Control Over Time</h4>
+                <p class="text-[11px] text-slate-400">Click any point on the graph to jump to that move</p>
+              </div>
+              <div class="flex items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="an-chart-metric-group">
+                <button type="button" data-an-metric="total" class="an-metric-btn pill-active px-2 py-0.5 rounded text-[11px] transition cursor-pointer">Total</button>
+                <button type="button" data-an-metric="enemy" class="an-metric-btn px-2 py-0.5 rounded text-[11px] text-slate-300 hover:text-white transition cursor-pointer">Enemy Half</button>
+                <button type="button" data-an-metric="center" class="an-metric-btn px-2 py-0.5 rounded text-[11px] text-slate-300 hover:text-white transition cursor-pointer">Center</button>
+                <button type="button" data-an-metric="net" class="an-metric-btn px-2 py-0.5 rounded text-[11px] text-slate-300 hover:text-white transition cursor-pointer">Net Δ</button>
+              </div>
+            </div>
+            <div class="relative h-52">
+              <canvas id="analyzer-chart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 mt-4 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+    <span>Chess Stats Hub</span>
+    <a href="./privacy.html" class="hover:text-slate-300 transition underline underline-offset-2">Privacy Policy</a>
+  </footer>
+
+  <!-- Interactive Game History Drill-Down Drawer -->
+  <div id="drilldown-overlay" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex justify-end">
+    <div id="drilldown-panel" class="w-full max-w-2xl bg-board-950 border-l border-slate-800 h-full flex flex-col shadow-2xl">
+      <!-- Drawer Header -->
+      <div class="px-5 py-4 border-b border-slate-800 flex items-start justify-between gap-3 bg-board-900/90">
+        <div class="min-w-0">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 mb-0.5">Game History Drill-Down</div>
+          <h3 id="drilldown-title" class="text-base sm:text-lg font-bold text-white truncate">Games</h3>
+          <p id="drilldown-subtitle" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <button id="close-drilldown-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer shrink-0" aria-label="Close game drawer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Drawer Toolbar -->
+      <div class="px-5 py-3 border-b border-slate-800/80 bg-board-900/50 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-1 bg-board-950 p-1 rounded-lg border border-slate-800" id="drilldown-result-pills">
+          <button type="button" data-dd-res="all" class="dd-res-btn pill-active px-2.5 py-1 rounded-md text-xs transition cursor-pointer">All</button>
+          <button type="button" data-dd-res="win" class="dd-res-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Wins</button>
+          <button type="button" data-dd-res="draw" class="dd-res-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Draws</button>
+          <button type="button" data-dd-res="loss" class="dd-res-btn px-2.5 py-1 rounded-md text-xs text-slate-300 hover:text-white transition cursor-pointer">Losses</button>
+        </div>
+        <div class="flex items-center gap-2 flex-1 justify-end min-w-[180px]">
+          <input id="drilldown-search-input" type="text" placeholder="Search opponent or opening..." class="bg-board-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 w-full max-w-[200px]">
+          <button id="drilldown-export-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer shrink-0">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Drawer Games List -->
+      <div id="drilldown-list" class="flex-1 overflow-y-auto scrollbar-thin divide-y divide-slate-800/70 px-5 py-2"></div>
+    </div>
+  </div>
+
+  <!-- Add Account Modal -->
+  <div id="add-account-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-700/80 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-white">Add Chess Account</h3>
+        <button id="close-modal-btn" type="button" class="text-slate-400 hover:text-white p-1 cursor-pointer" aria-label="Close modal">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="add-account-form" class="space-y-3.5">
+        <div>
+          <label for="new-platform" class="block text-xs font-medium text-slate-300 mb-1">Platform</label>
+          <select id="new-platform" class="w-full bg-board-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+            <option value="chesscom">Chess.com</option>
+            <option value="lichess">Lichess.org</option>
+          </select>
+        </div>
+        <div>
+          <label for="new-username" class="block text-xs font-medium text-slate-300 mb-1">Username</label>
+          <input id="new-username" type="text" required placeholder="e.g. twistedmixes" class="w-full bg-board-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+        </div>
+        <div>
+          <label for="new-label" class="block text-xs font-medium text-slate-300 mb-1">Label (optional)</label>
+          <input id="new-label" type="text" placeholder="e.g. Primary, Alt, Speedrun" class="w-full bg-board-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="cancel-modal-btn" type="button" class="px-3.5 py-2 rounded-lg text-xs font-medium border border-slate-700 text-slate-300 hover:text-white cursor-pointer">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer">Add &amp; Sync</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="./src/js/app.js"></script>
+</body>
+</html>
