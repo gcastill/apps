@@ -52,7 +52,8 @@
           "receiverAppId": "8AB0B463",
           "expandedController": false,
           "iosSuspendSessionsWhenBackgrounded": false,
-          "iosStartDiscoveryAfterFirstTapOnCastButton": true
+          "iosStartDiscoveryAfterFirstTapOnCastButton": true,
+          "androidPlayServicesCastFrameworkVersion": "21.5.0"
         }
       ]
     ],
