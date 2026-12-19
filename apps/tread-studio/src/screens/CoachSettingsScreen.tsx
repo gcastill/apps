@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AccountSignOutRow,
   AppUpdateCard,
   formatDurationHuman,
   type CloudSyncController,
@@ -427,6 +428,13 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
           </Text>
         </Pressable>
       </View>
+
+      {/* Account Sign Out */}
+      <AccountSignOutRow
+        email={cloudSync.session?.user.email}
+        displayName={cloudSync.session?.user.displayName}
+        onSignOut={cloudSync.signOut}
+      />
     </ScrollView>
   );
 };

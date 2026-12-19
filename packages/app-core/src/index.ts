@@ -23,6 +23,10 @@ export {
   type CloudAppId,
   type FitnessAppId,
 } from './cloud/config';
+export {
+  AccountSignOutRow,
+  type AccountSignOutRowProps,
+} from './ui/AccountSignOutRow';
 export { AppUpdateCard, type AppUpdateCardProps } from './ui/AppUpdateCard';
 export {
   AuthGateScreen,

@@ -10,6 +10,7 @@ export {
   type HapticKind,
 } from './audio/coachAudio';
 export {
+  AccountSignOutRow,
   AppUpdateCard,
   AuthGateScreen,
   CLOUD_CONFIG,
@@ -24,6 +25,7 @@ export {
   signOutCloud,
   updateCloudRestDays,
   uploadCloudBackup,
+  type AccountSignOutRowProps,
   type AppUpdateCardProps,
   type AuthGateScreenProps,
   type AuthUserProfile,
