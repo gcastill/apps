@@ -38,6 +38,8 @@ let chartCacheKey = '';
 let boardPointerBound = false;
 let replayStepTimer = null;
 let exploreLineTimer = null;
+let exploreLineSteps = []; // full planned Stockfish continuation when exploring a suggested line
+let exploreLineCursor = 0; // number of moves currently applied (0..exploreLineSteps.length)
 
 function cancelCoachPlaybackTimers() {
   if (replayStepTimer) {
@@ -166,6 +168,9 @@ function handleUserBoardMove(orig, dest) {
     return;
   }
 
+  // User dragged their own move — switch to free variation from current point
+  exploreLineSteps = [];
+  exploreLineCursor = 0;
   an.exploreFen = moved.fen;
   an.exploreMoves.push({ san: moved.san, from: moved.from, to: moved.to, fen: moved.fen });
   pinnedSq = null;
@@ -176,16 +181,49 @@ function handleUserBoardMove(orig, dest) {
 
 export function clearExploreMode() {
   const an = state.analyzer;
-  if (!an.exploreFen) return;
+  cancelCoachPlaybackTimers();
+  const hadExplore = Boolean(an.exploreFen) || exploreLineSteps.length > 0;
+  exploreLineSteps = [];
+  exploreLineCursor = 0;
   an.exploreFen = null;
   an.exploreMoves = [];
+  if (!hadExplore) return;
   pinnedSq = null;
   renderExploreBanner();
   renderAnalyzerBoard();
   triggerEngineForPosition();
 }
 
+function setExploreLineCursor(nextCursor) {
+  const an = state.analyzer;
+  if (!exploreLineSteps.length) return;
+  const clamped = Math.max(0, Math.min(exploreLineSteps.length, nextCursor));
+  exploreLineCursor = clamped;
+  an.exploreMoves = exploreLineSteps.slice(0, clamped);
+  an.exploreFen = clamped > 0 ? exploreLineSteps[clamped - 1].fen : null;
+  pinnedSq = null;
+  renderExploreBanner();
+  renderAnalyzerBoard();
+  triggerEngineForPosition();
+}
+
+export function stepExploreLine(delta) {
+  if (exploreLineSteps.length > 0) {
+    setExploreLineCursor(exploreLineCursor + delta);
+    return true;
+  }
+  if (delta < 0 && state.analyzer.exploreMoves.length > 0) {
+    undoExploreMove();
+    return true;
+  }
+  return false;
+}
+
 export function undoExploreMove() {
+  if (exploreLineSteps.length > 0) {
+    setExploreLineCursor(exploreLineCursor - 1);
+    return;
+  }
   const an = state.analyzer;
   if (!an.exploreMoves.length) {
     clearExploreMode();
@@ -206,15 +244,57 @@ export function undoExploreMove() {
 function renderExploreBanner() {
   const banner = document.getElementById('an-explore-banner');
   const textEl = document.getElementById('an-explore-moves');
+  const prevBtn = document.getElementById('an-explore-prev-btn');
+  const nextBtn = document.getElementById('an-explore-next-btn');
   const an = state.analyzer;
   if (!banner) return;
-  if (!an.exploreFen || an.exploreMoves.length === 0) {
+
+  const hasPlanned = exploreLineSteps.length > 0;
+  const hasFree = Boolean(an.exploreFen && an.exploreMoves.length > 0);
+  if (!hasPlanned && !hasFree) {
     banner.classList.add('hidden');
     return;
   }
   banner.classList.remove('hidden');
-  if (textEl) {
-    textEl.textContent = an.exploreMoves.map((m) => m.san).join(' ');
+
+  if (hasPlanned) {
+    if (prevBtn) {
+      prevBtn.disabled = exploreLineCursor <= 0;
+      prevBtn.classList.toggle('opacity-40', exploreLineCursor <= 0);
+    }
+    if (nextBtn) {
+      nextBtn.classList.remove('hidden');
+      nextBtn.disabled = exploreLineCursor >= exploreLineSteps.length;
+      nextBtn.classList.toggle('opacity-40', exploreLineCursor >= exploreLineSteps.length);
+    }
+    if (textEl) {
+      textEl.innerHTML = exploreLineSteps
+        .map((m, idx) => {
+          const isCurrent = idx + 1 === exploreLineCursor;
+          const isPlayed = idx + 1 < exploreLineCursor;
+          const cls = isCurrent
+            ? 'bg-amber-500 text-slate-950 font-bold'
+            : isPlayed
+              ? 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+              : 'bg-slate-900/70 text-slate-400 hover:text-amber-200 hover:bg-slate-800';
+          return `<button type="button" data-explore-step="${idx + 1}" class="px-1.5 py-0.5 rounded text-[11px] transition cursor-pointer ${cls}">${escapeHtml(m.san)}</button>`;
+        })
+        .join('');
+      textEl.querySelectorAll('[data-explore-step]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setExploreLineCursor(Number(btn.getAttribute('data-explore-step')));
+        });
+      });
+    }
+  } else {
+    if (prevBtn) {
+      prevBtn.disabled = false;
+      prevBtn.classList.remove('opacity-40');
+    }
+    if (nextBtn) nextBtn.classList.add('hidden');
+    if (textEl) {
+      textEl.textContent = an.exploreMoves.map((m) => m.san).join(' ');
+    }
   }
 }
 
@@ -716,6 +796,8 @@ export function renderAnalyzerChart(forceRebuild = false) {
 }
 
 function clearExploreModeSilent() {
+  exploreLineSteps = [];
+  exploreLineCursor = 0;
   state.analyzer.exploreFen = null;
   state.analyzer.exploreMoves = [];
   pinnedSq = null;
@@ -832,9 +914,10 @@ export function replayAnalyzerPly(targetPly) {
 }
 
 /**
- * Jumps to `beforePly` (the position before the turning-point move) and plays out
- * a suggested SAN continuation in Variation/Explore mode so the user can watch it
- * unfold and click "Back to Game" anytime to snap back.
+ * Jumps to `beforePly` (the position before the turning-point move), plays ONLY
+ * Stockfish's first recommended move after a short beat, and loads the rest of the
+ * line into the interactive Variation banner so the user can step through at their
+ * own pace (← / → or clicking any move) and click "Back to Game" to snap back.
  */
 export function exploreLineFromPly(beforePly, sanLineText) {
   const an = state.analyzer;
@@ -855,32 +938,17 @@ export function exploreLineFromPly(beforePly, sanLineText) {
     return;
   }
 
-  let idx = 0;
-  const playNextStep = () => {
-    if (idx >= steps.length) {
-      if (exploreLineTimer) {
-        clearInterval(exploreLineTimer);
-        exploreLineTimer = null;
-      }
-      return;
-    }
-    const step = steps[idx++];
-    an.exploreMoves.push(step);
-    an.exploreFen = step.fen;
-    pinnedSq = null;
-    renderExploreBanner();
-    renderAnalyzerBoard();
-    triggerEngineForPosition();
-  };
+  exploreLineSteps = steps;
+  exploreLineCursor = 0;
+  renderExploreBanner();
 
-  // Play the first suggested move after a short beat so the user sees the starting board
+  // Pause briefly on the decision position, then animate the 1st recommended move
   replayStepTimer = setTimeout(() => {
     replayStepTimer = null;
-    playNextStep();
-    if (steps.length > 1) {
-      exploreLineTimer = setInterval(playNextStep, 780);
+    if (exploreLineSteps.length > 0) {
+      setExploreLineCursor(1);
     }
-  }, 320);
+  }, 350);
 }
 
 export function stopAnalyzerPlayback() {
@@ -1047,10 +1115,12 @@ export function bindAnalyzerEvents(onRenderAll) {
   });
   document.getElementById('an-prev-btn')?.addEventListener('click', () => {
     stopAnalyzerPlayback();
+    if (stepExploreLine(-1)) return;
     stepAnalyzerPly(-1);
   });
   document.getElementById('an-next-btn')?.addEventListener('click', () => {
     stopAnalyzerPlayback();
+    if (stepExploreLine(1)) return;
     stepAnalyzerPly(1);
   });
   document.getElementById('an-last-btn')?.addEventListener('click', () => {
@@ -1065,7 +1135,8 @@ export function bindAnalyzerEvents(onRenderAll) {
     renderEvalBar(state.analyzer.lastEval);
   });
 
-  document.getElementById('an-explore-undo-btn')?.addEventListener('click', undoExploreMove);
+  document.getElementById('an-explore-prev-btn')?.addEventListener('click', () => stepExploreLine(-1));
+  document.getElementById('an-explore-next-btn')?.addEventListener('click', () => stepExploreLine(1));
   document.getElementById('an-explore-reset-btn')?.addEventListener('click', clearExploreMode);
 
   document.querySelectorAll('.an-overlay-btn').forEach((btn) => {
@@ -1157,10 +1228,12 @@ export function bindAnalyzerEvents(onRenderAll) {
     if (e.key === 'ArrowRight') {
       e.preventDefault();
       stopAnalyzerPlayback();
+      if (stepExploreLine(1)) return;
       stepAnalyzerPly(1);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
       stopAnalyzerPlayback();
+      if (stepExploreLine(-1)) return;
       stepAnalyzerPly(-1);
     } else if (e.key === 'ArrowUp' || e.key === 'Home') {
       e.preventDefault();

@@ -438,6 +438,34 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
     .sort((a, b) => a.ply - b.ply)
     .map(({ priority: _p, ...rest }) => rest);
 
+  // Pass 2: refine the top turning points at depth 14 so Stockfish's recommended line is genuinely strong
+  if (scored.length > 0) {
+    const refineFens = scored.map((m) => m.fenBefore);
+    const refined = await scanGameWithStockfish(refineFens, {
+      depth: 14,
+      onProgress: (done, total) => {
+        if (typeof onProgress === 'function') {
+          onProgress(done, total, 'Refining key positions at depth 14');
+        }
+      }
+    });
+    if (refined && refined.length === scored.length) {
+      for (let k = 0; k < scored.length; k++) {
+        const rev = refined[k];
+        if (!rev?.pv?.length) continue;
+        const refinedLineSan = uciPvToSan(scored[k].fenBefore, rev.pv, 6);
+        const refinedBestMove = refinedLineSan
+          ? refinedLineSan.replace(/^\d+\.(\.\.)?\s*/, '').split(/\s+/)[0] || null
+          : null;
+        if (refinedLineSan) {
+          scored[k].bestLineSan = refinedLineSan;
+          scored[k].bestMoveSan = refinedBestMove;
+          scored[k].evalBeforeWhite = formatEvalScore(rev.scoreCp, rev.mate);
+        }
+      }
+    }
+  }
+
   const playerMoves = moveDiagnostics.filter((m) => m.side === playerColor);
   const blunders = playerMoves.filter((m) => m.cpLoss >= 250).length;
   const mistakes = playerMoves.filter((m) => m.cpLoss >= 120 && m.cpLoss < 250).length;
@@ -450,7 +478,7 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
     ...payload,
     stockfishGrounded: true,
     engineSummary: {
-      depth: 10,
+      depth: 14,
       playerAvgCpLoss: avgCpLoss,
       playerBlunders: blunders,
       playerMistakes: mistakes,
@@ -679,9 +707,10 @@ export function bindAiCoachEvents(onRenderAll) {
 
       if (!res) {
         const positions = state.analyzer.analysis?.positions || [];
-        const enriched = await enrichPayloadWithStockfish(payload, positions, (done, total) => {
+        const enriched = await enrichPayloadWithStockfish(payload, positions, (done, total, stage) => {
           if (body) {
-            body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">Scanning game with Stockfish (${done}/${total})…</div>`;
+            const label = stage || 'Scanning game with Stockfish';
+            body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">${escapeHtml(label)} (${done}/${total})…</div>`;
           }
         });
         if (body) {

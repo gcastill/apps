@@ -229,9 +229,33 @@ export async function generateGameChessCoach(
     required: ['verdict', 'openingReview', 'keyMoments', 'takeaway'],
   };
 
-  return callGeminiJson<GameCoachResponse>(
+  const result = await callGeminiJson<GameCoachResponse>(
     systemInstruction,
     userPrompt,
     schema
   );
+
+  // Deterministically lock `betterLineSan` from Stockfish's exact PV so the LLM can never alter moves
+  const turningPoints = Array.isArray(
+    (payload as { engineTurningPoints?: unknown })?.engineTurningPoints
+  )
+    ? ((payload as { engineTurningPoints: Array<{ ply?: number; bestLineSan?: string }> })
+        .engineTurningPoints)
+    : [];
+  if (turningPoints.length > 0 && Array.isArray(result.keyMoments)) {
+    const byPly = new Map<number, string>();
+    for (const tp of turningPoints) {
+      if (typeof tp.ply === 'number' && typeof tp.bestLineSan === 'string' && tp.bestLineSan.trim()) {
+        byPly.set(tp.ply, tp.bestLineSan.trim());
+      }
+    }
+    for (const m of result.keyMoments) {
+      const exactLine = byPly.get(m.ply);
+      if (exactLine) {
+        m.betterLineSan = exactLine;
+      }
+    }
+  }
+
+  return result;
 }
