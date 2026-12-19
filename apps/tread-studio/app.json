@@ -49,7 +49,7 @@
       [
         "react-native-google-cast",
         {
-          "receiverAppId": "CC1AD845",
+          "receiverAppId": "8AB0B463",
           "expandedController": false,
           "iosSuspendSessionsWhenBackgrounded": false,
           "iosStartDiscoveryAfterFirstTapOnCastButton": true
