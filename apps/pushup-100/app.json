@@ -2,6 +2,7 @@
   "expo": {
     "name": "Pushup 100",
     "slug": "pushup-100",
+    "scheme": "pushup100",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -42,7 +43,9 @@
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": true
         }
-      ]
+      ],
+      "expo-secure-store",
+      "expo-web-browser"
     ],
     "extra": {
       "eas": {

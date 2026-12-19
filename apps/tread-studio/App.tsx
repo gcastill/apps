@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useCloudSync } from '@running/workout-core';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -36,6 +37,13 @@ import { COLORS } from './src/theme';
 
 type TabKey = 'today' | 'library' | 'build' | 'coach';
 
+export interface TreadCloudBackup {
+  profile: PaceProfile;
+  settings: TreadCoachSettings;
+  customWorkouts: TreadWorkout[];
+  history: CompletedTreadSession[];
+}
+
 function MainApp() {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabKey>('today');
@@ -45,6 +53,7 @@ function MainApp() {
   );
   const [customWorkouts, setCustomWorkouts] = useState<TreadWorkout[]>([]);
   const [history, setHistory] = useState<CompletedTreadSession[]>([]);
+  const [localReady, setLocalReady] = useState(false);
   const [previewWorkout, setPreviewWorkout] = useState<TreadWorkout | null>(
     null
   );
@@ -62,8 +71,39 @@ function MainApp() {
       setSettings(loadedSettings);
       setCustomWorkouts(loadedCustom);
       setHistory(loadedHistory);
+      setLocalReady(true);
     });
   }, []);
+
+  const cloudSync = useCloudSync<TreadCloudBackup>({
+    appId: 'tread-studio',
+    localReady,
+    getSnapshot: () => ({ profile, settings, customWorkouts, history }),
+    hasLocalData: () => history.length > 0 || customWorkouts.length > 0,
+    onRestore: async (payload) => {
+      if (payload.profile && typeof payload.profile === 'object') {
+        const mergedProfile = { ...DEFAULT_PACE_PROFILE, ...payload.profile };
+        setProfile(mergedProfile);
+        await savePaceProfile(mergedProfile);
+      }
+      if (payload.settings && typeof payload.settings === 'object') {
+        const mergedSettings = {
+          ...DEFAULT_TREAD_SETTINGS,
+          ...payload.settings,
+        };
+        setSettings(mergedSettings);
+        await saveTreadSettings(mergedSettings);
+      }
+      if (Array.isArray(payload.customWorkouts)) {
+        setCustomWorkouts(payload.customWorkouts);
+        await saveCustomWorkouts(payload.customWorkouts);
+      }
+      if (Array.isArray(payload.history)) {
+        setHistory(payload.history);
+        await saveSessionHistory(payload.history);
+      }
+    },
+  });
 
   const handleUpdateProfile = useCallback((next: PaceProfile) => {
     setProfile(next);
@@ -97,18 +137,34 @@ function MainApp() {
     });
   }, []);
 
-  const handleLogSession = useCallback((session: CompletedTreadSession) => {
-    setHistory((prev) => {
-      const updated = [session, ...prev];
-      saveSessionHistory(updated);
-      return updated;
-    });
-  }, []);
+  const handleLogSession = useCallback(
+    (session: CompletedTreadSession) => {
+      setHistory((prev) => {
+        const updated = [session, ...prev];
+        saveSessionHistory(updated);
+        cloudSync.recordWorkout(
+          {
+            id: session.id,
+            workoutKey: session.workoutId,
+            workoutTitle: session.workoutTitle,
+            completedAt: session.completedAt,
+            durationSec: session.durationSec,
+            distanceMiles: session.distanceMiles ?? null,
+            metadata: { focus: session.focus, runnerMode: session.runnerMode },
+          },
+          { profile, settings, customWorkouts, history: updated }
+        );
+        return updated;
+      });
+    },
+    [cloudSync, customWorkouts, profile, settings]
+  );
 
   const handleClearHistory = useCallback(() => {
     setHistory([]);
     saveSessionHistory([]);
-  }, []);
+    cloudSync.backupNow({ profile, settings, customWorkouts, history: [] });
+  }, [cloudSync, customWorkouts, profile, settings]);
 
   const handleStartWorkout = useCallback(
     (workout: TreadWorkout, includeWarmupOverride?: boolean) => {
@@ -177,6 +233,7 @@ function MainApp() {
             profile={profile}
             settings={settings}
             history={history}
+            cloudSync={cloudSync}
             onUpdateProfile={handleUpdateProfile}
             onUpdateSettings={handleUpdateSettings}
             onClearHistory={handleClearHistory}

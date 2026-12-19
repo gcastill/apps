@@ -1,5 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { AppUpdateCard } from '@running/workout-core';
+import {
+  AppUpdateCard,
+  CloudSyncCard,
+  type CloudSyncController,
+} from '@running/workout-core';
 import React from 'react';
 import {
   Alert,
@@ -25,6 +29,7 @@ interface CoachScreenProps {
   profile: PushupProfile;
   settings: PushupCoachSettings;
   planRecommendedGoal: number;
+  cloudSync: CloudSyncController<any>;
   onUpdateProfile: (partial: Partial<PushupProfile>) => void;
   onUpdateSettings: (partial: Partial<PushupCoachSettings>) => void;
   onResetAll: () => void;
@@ -45,6 +50,7 @@ export const CoachScreen: React.FC<CoachScreenProps> = ({
   profile,
   settings,
   planRecommendedGoal,
+  cloudSync,
   onUpdateProfile,
   onUpdateSettings,
   onResetAll,
@@ -72,6 +78,9 @@ export const CoachScreen: React.FC<CoachScreenProps> = ({
           Dial in your daily target, rest timer, and form style
         </Text>
       </View>
+
+      {/* Cloud Backup & Cross-App Streak */}
+      <CloudSyncCard sync={cloudSync} accentColor={COLORS.accent} />
 
       {/* Daily Goal & Rest */}
       <View style={styles.card}>

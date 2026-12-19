@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useCloudSync } from '@running/workout-core';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -26,11 +27,17 @@ import { COLORS } from './src/theme';
 
 type TabKey = 'today' | 'plan' | 'settings';
 
+export interface C25kCloudBackup {
+  completedMap: CompletedWorkoutsMap;
+  settings: UserSettings;
+}
+
 function MainApp() {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabKey>('today');
   const [completedMap, setCompletedMap] = useState<CompletedWorkoutsMap>({});
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [localReady, setLocalReady] = useState(false);
   const [previewWorkout, setPreviewWorkout] = useState<WorkoutDay | null>(null);
   const [activeWorkout, setActiveWorkout] = useState<WorkoutDay | null>(null);
 
@@ -40,9 +47,28 @@ function MainApp() {
       ([loadedCompleted, loadedSettings]) => {
         setCompletedMap(loadedCompleted);
         setSettings(loadedSettings);
+        setLocalReady(true);
       }
     );
   }, []);
+
+  const cloudSync = useCloudSync<C25kCloudBackup>({
+    appId: 'c25k',
+    localReady,
+    getSnapshot: () => ({ completedMap, settings }),
+    hasLocalData: () => Object.keys(completedMap).length > 0,
+    onRestore: async (payload) => {
+      if (payload.completedMap && typeof payload.completedMap === 'object') {
+        setCompletedMap(payload.completedMap);
+        await saveCompletedWorkouts(payload.completedMap);
+      }
+      if (payload.settings && typeof payload.settings === 'object') {
+        const merged = { ...DEFAULT_SETTINGS, ...payload.settings };
+        setSettings(merged);
+        await saveSettings(merged);
+      }
+    },
+  });
 
   const nextWorkout = useMemo(() => {
     const firstIncomplete = ALL_WORKOUTS.find((w) => !completedMap[w.id]);
@@ -62,41 +88,78 @@ function MainApp() {
     });
   }, []);
 
-  const handleMarkWorkoutCompleted = useCallback((workout: WorkoutDay) => {
-    setCompletedMap((prev) => {
-      const existing = prev[workout.id];
-      const updated: CompletedWorkoutsMap = {
-        ...prev,
-        [workout.id]: {
-          completedAt: new Date().toISOString(),
-          timesCompleted: (existing?.timesCompleted ?? 0) + 1,
-        },
-      };
-      saveCompletedWorkouts(updated);
-      return updated;
-    });
-  }, []);
-
-  const handleToggleComplete = useCallback((workoutId: string) => {
-    setCompletedMap((prev) => {
-      const updated = { ...prev };
-      if (updated[workoutId]) {
-        delete updated[workoutId];
-      } else {
-        updated[workoutId] = {
-          completedAt: new Date().toISOString(),
-          timesCompleted: 1,
+  const handleMarkWorkoutCompleted = useCallback(
+    (workout: WorkoutDay) => {
+      const now = new Date().toISOString();
+      setCompletedMap((prev) => {
+        const existing = prev[workout.id];
+        const updated: CompletedWorkoutsMap = {
+          ...prev,
+          [workout.id]: {
+            completedAt: now,
+            timesCompleted: (existing?.timesCompleted ?? 0) + 1,
+          },
         };
-      }
-      saveCompletedWorkouts(updated);
-      return updated;
-    });
-  }, []);
+        saveCompletedWorkouts(updated);
+        cloudSync.recordWorkout(
+          {
+            id: `${workout.id}-${Date.now()}`,
+            workoutKey: workout.id,
+            workoutTitle: `W${workout.week}D${workout.day} · ${workout.title}`,
+            completedAt: now,
+            durationSec: workout.totalDurationSec,
+            runningSec: workout.runDurationSec,
+          },
+          { completedMap: updated, settings }
+        );
+        return updated;
+      });
+    },
+    [cloudSync, settings]
+  );
+
+  const handleToggleComplete = useCallback(
+    (workoutId: string) => {
+      const now = new Date().toISOString();
+      const workout = ALL_WORKOUTS.find((w) => w.id === workoutId);
+      setCompletedMap((prev) => {
+        const updated = { ...prev };
+        const wasCompleted = Boolean(updated[workoutId]);
+        if (wasCompleted) {
+          delete updated[workoutId];
+        } else {
+          updated[workoutId] = {
+            completedAt: now,
+            timesCompleted: 1,
+          };
+        }
+        saveCompletedWorkouts(updated);
+        if (!wasCompleted && workout) {
+          cloudSync.recordWorkout(
+            {
+              id: `${workout.id}-${Date.now()}`,
+              workoutKey: workout.id,
+              workoutTitle: `W${workout.week}D${workout.day} · ${workout.title}`,
+              completedAt: now,
+              durationSec: workout.totalDurationSec,
+              runningSec: workout.runDurationSec,
+            },
+            { completedMap: updated, settings }
+          );
+        } else {
+          cloudSync.backupNow({ completedMap: updated, settings });
+        }
+        return updated;
+      });
+    },
+    [cloudSync, settings]
+  );
 
   const handleResetProgress = useCallback(() => {
     setCompletedMap({});
     saveCompletedWorkouts({});
-  }, []);
+    cloudSync.backupNow({ completedMap: {}, settings });
+  }, [cloudSync, settings]);
 
   const handleStartWorkout = useCallback((workout: WorkoutDay) => {
     setPreviewWorkout(null);
@@ -129,6 +192,7 @@ function MainApp() {
           <SettingsScreen
             settings={settings}
             completedCount={completedCount}
+            cloudSync={cloudSync}
             onUpdateSettings={handleUpdateSettings}
             onResetProgress={handleResetProgress}
           />

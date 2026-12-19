@@ -1,0 +1,111 @@
+import { getValidIdToken, type AuthUserProfile } from './auth';
+import { CLOUD_CONFIG, type CloudAppId } from './config';
+
+export interface UnifiedStreakSummary {
+  currentStreakDays: number;
+  longestStreakDays: number;
+  totalActiveDays: number;
+  totalWorkouts: number;
+  workoutsTowardNextRecovery: number;
+  earnedRecoveryDaysAvailable: number;
+  lastWorkoutDate: string | null;
+  recentDates: string[];
+}
+
+export interface CloudBackupRecord<T = unknown> {
+  schemaVersion: number;
+  payload: T;
+  updatedAt: string;
+}
+
+export interface LogCloudWorkoutInput {
+  id: string;
+  appId: CloudAppId;
+  workoutKey: string;
+  workoutTitle: string;
+  completedAt: string;
+  localDate?: string;
+  durationSec: number;
+  runningSec?: number | null;
+  reps?: number | null;
+  distanceMiles?: number | null;
+  metadata?: unknown;
+}
+
+export function getLocalDateIso(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+async function authedFetch<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const token = await getValidIdToken();
+  if (!token) {
+    throw new Error('Not signed in — please sign in with Google again.');
+  }
+
+  const res = await fetch(`${CLOUD_CONFIG.apiBaseUrl}${path}`, {
+    ...init,
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+      ...(init.headers ?? {}),
+    },
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(
+      `Cloud request failed (${res.status})${text ? `: ${text.slice(0, 120)}` : ''}`
+    );
+  }
+
+  return (await res.json()) as T;
+}
+
+export function fetchCloudMe(): Promise<{
+  user: AuthUserProfile;
+  streak: UnifiedStreakSummary;
+}> {
+  const today = encodeURIComponent(getLocalDateIso());
+  return authedFetch(`/me?today=${today}`, { method: 'GET' });
+}
+
+export async function fetchCloudBackup<T>(
+  appId: CloudAppId
+): Promise<CloudBackupRecord<T> | null> {
+  const res = await authedFetch<{
+    appId: string;
+    backup: CloudBackupRecord<T> | null;
+  }>(`/backups/${encodeURIComponent(appId)}`, { method: 'GET' });
+  return res.backup;
+}
+
+export function uploadCloudBackup<T>(
+  appId: CloudAppId,
+  payload: T,
+  schemaVersion = 1
+): Promise<{ appId: string; schemaVersion: number; updatedAt: string }> {
+  return authedFetch(`/backups/${encodeURIComponent(appId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ schemaVersion, payload }),
+  });
+}
+
+export function logCloudWorkout(
+  input: LogCloudWorkoutInput
+): Promise<{ saved: boolean; id: string; streak: UnifiedStreakSummary }> {
+  const today = encodeURIComponent(getLocalDateIso());
+  return authedFetch(`/workouts?today=${today}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      ...input,
+      localDate:
+        input.localDate ?? getLocalDateIso(new Date(input.completedAt)),
+    }),
+  });
+}

@@ -73,6 +73,7 @@ enable_google_on_client() {
         const fs = require("fs");
         const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
         delete cfg.ClientSecret;
+        delete cfg.ClientType;
         delete cfg.CreationDate;
         delete cfg.LastModifiedDate;
         const providers = new Set(cfg.SupportedIdentityProviders || ["COGNITO"]);

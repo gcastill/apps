@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useCloudSync } from '@running/workout-core';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -40,6 +41,13 @@ import { COLORS } from './src/theme';
 
 type TabKey = 'today' | 'plan' | 'history' | 'coach';
 
+export interface PushupCloudBackup {
+  profile: PushupProfile;
+  settings: PushupCoachSettings;
+  logs: DailyLogsMap;
+  completedDays: CompletedPlanDaysMap;
+}
+
 function MainApp() {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabKey>('today');
@@ -49,6 +57,7 @@ function MainApp() {
   );
   const [logs, setLogs] = useState<DailyLogsMap>({});
   const [completedDays, setCompletedDays] = useState<CompletedPlanDaysMap>({});
+  const [localReady, setLocalReady] = useState(false);
   const [activeWorkout, setActiveWorkout] = useState<PushupWorkoutDay | null>(
     null
   );
@@ -65,8 +74,40 @@ function MainApp() {
       setSettings(s);
       setLogs(l);
       setCompletedDays(c);
+      setLocalReady(true);
     });
   }, []);
+
+  const cloudSync = useCloudSync<PushupCloudBackup>({
+    appId: 'pushup-100',
+    localReady,
+    getSnapshot: () => ({ profile, settings, logs, completedDays }),
+    hasLocalData: () =>
+      Object.keys(logs).length > 0 || Object.keys(completedDays).length > 0,
+    onRestore: async (payload) => {
+      if (payload.profile && typeof payload.profile === 'object') {
+        const mergedProfile = { ...DEFAULT_PUSHUP_PROFILE, ...payload.profile };
+        setProfile(mergedProfile);
+        await savePushupProfile(mergedProfile);
+      }
+      if (payload.settings && typeof payload.settings === 'object') {
+        const mergedSettings = {
+          ...DEFAULT_PUSHUP_SETTINGS,
+          ...payload.settings,
+        };
+        setSettings(mergedSettings);
+        await savePushupSettings(mergedSettings);
+      }
+      if (payload.logs && typeof payload.logs === 'object') {
+        setLogs(payload.logs);
+        await saveDailyLogs(payload.logs);
+      }
+      if (payload.completedDays && typeof payload.completedDays === 'object') {
+        setCompletedDays(payload.completedDays);
+        await saveCompletedPlanDays(payload.completedDays);
+      }
+    },
+  });
 
   const track = PUSHUP_TRACKS[profile.level];
   const allDays = useMemo(() => track.weeks.flatMap((w) => w.days), [track]);
@@ -107,8 +148,10 @@ function MainApp() {
   );
 
   const appendEntriesToday = useCallback(
-    (newEntries: PushupSetEntry[]) => {
+    (newEntries: PushupSetEntry[], nextCompletedDays?: CompletedPlanDaysMap) => {
       const key = getDateKey();
+      const totalReps = newEntries.reduce((sum, e) => sum + e.reps, 0);
+      const now = newEntries[0]?.loggedAt ?? new Date().toISOString();
       setLogs((prev) => {
         const existing = prev[key];
         const updated: DailyLogsMap = {
@@ -120,10 +163,28 @@ function MainApp() {
           },
         };
         saveDailyLogs(updated);
+        cloudSync.recordWorkout(
+          {
+            id: `pushups-${key}-${Date.now()}`,
+            workoutKey: newEntries[0]?.workoutTitle ?? 'pushups',
+            workoutTitle:
+              newEntries[0]?.workoutTitle ?? `${totalReps} Pushups`,
+            completedAt: now,
+            localDate: key,
+            durationSec: 0,
+            reps: totalReps,
+          },
+          {
+            profile,
+            settings,
+            logs: updated,
+            completedDays: nextCompletedDays ?? completedDays,
+          }
+        );
         return updated;
       });
     },
-    [dailyGoal]
+    [cloudSync, completedDays, dailyGoal, profile, settings]
   );
 
   const handleQuickLogReps = useCallback(
@@ -169,17 +230,16 @@ function MainApp() {
         source: 'guided',
         workoutTitle: `${workout.title} · Set ${i + 1}`,
       }));
-      appendEntriesToday(entries);
 
+      let nextCompletedDays = completedDays;
       if (completedSets.length >= workout.sets.length) {
-        setCompletedDays((prev) => {
-          const updated = { ...prev, [workout.id]: now };
-          saveCompletedPlanDays(updated);
-          return updated;
-        });
+        nextCompletedDays = { ...completedDays, [workout.id]: now };
+        setCompletedDays(nextCompletedDays);
+        saveCompletedPlanDays(nextCompletedDays);
       }
+      appendEntriesToday(entries, nextCompletedDays);
     },
-    [appendEntriesToday, profile.variation]
+    [appendEntriesToday, completedDays, profile.variation]
   );
 
   const handleToggleDayComplete = useCallback((dayId: string) => {
@@ -260,6 +320,7 @@ function MainApp() {
             profile={profile}
             settings={settings}
             planRecommendedGoal={planRecommendedGoal}
+            cloudSync={cloudSync}
             onUpdateProfile={handleUpdateProfile}
             onUpdateSettings={handleUpdateSettings}
             onResetAll={handleResetAll}

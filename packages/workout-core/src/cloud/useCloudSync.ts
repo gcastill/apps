@@ -1,0 +1,250 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fetchCloudBackup,
+  fetchCloudMe,
+  logCloudWorkout,
+  uploadCloudBackup,
+  type LogCloudWorkoutInput,
+  type UnifiedStreakSummary,
+} from './api';
+import {
+  loadAuthSession,
+  signInWithGoogle,
+  signOutCloud,
+  type StoredAuthSession,
+} from './auth';
+import type { FitnessAppId } from './config';
+
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+
+export interface UseCloudSyncOptions<T> {
+  appId: FitnessAppId;
+  /** Returns the current full local state to back up */
+  getSnapshot: () => T;
+  /** True once initial AsyncStorage hydration has finished */
+  localReady: boolean;
+  /** True if the device already has any local progress worth backing up */
+  hasLocalData: () => boolean;
+  /** Called when restoring a cloud backup onto this device */
+  onRestore: (payload: T) => void | Promise<void>;
+}
+
+export interface CloudSyncController<T> {
+  session: StoredAuthSession | null;
+  streak: UnifiedStreakSummary | null;
+  status: CloudSyncStatus;
+  lastSyncedAt: string | null;
+  errorMessage: string | null;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+  backupNow: (overrideSnapshot?: T) => Promise<boolean>;
+  restoreFromCloud: () => Promise<boolean>;
+  recordWorkout: (
+    input: Omit<LogCloudWorkoutInput, 'appId'>,
+    snapshotAfterWorkout?: T
+  ) => Promise<void>;
+}
+
+export function useCloudSync<T>({
+  appId,
+  getSnapshot,
+  localReady,
+  hasLocalData,
+  onRestore,
+}: UseCloudSyncOptions<T>): CloudSyncController<T> {
+  const [session, setSession] = useState<StoredAuthSession | null>(null);
+  const [streak, setStreak] = useState<UnifiedStreakSummary | null>(null);
+  const [status, setStatus] = useState<CloudSyncStatus>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const getSnapshotRef = useRef(getSnapshot);
+  const hasLocalDataRef = useRef(hasLocalData);
+  const onRestoreRef = useRef(onRestore);
+  getSnapshotRef.current = getSnapshot;
+  hasLocalDataRef.current = hasLocalData;
+  onRestoreRef.current = onRestore;
+
+  const initialHydrateRanRef = useRef(false);
+
+  const syncWithCloudOnSession = useCallback(
+    async (activeSession: StoredAuthSession) => {
+      setStatus('syncing');
+      setErrorMessage(null);
+      try {
+        const [me, backup] = await Promise.all([
+          fetchCloudMe(),
+          fetchCloudBackup<T>(appId),
+        ]);
+        setStreak(me.streak);
+
+        // If this phone is blank and cloud has a backup, auto-restore it!
+        if (backup && !hasLocalDataRef.current()) {
+          await onRestoreRef.current(backup.payload);
+          setLastSyncedAt(backup.updatedAt);
+          setStatus('synced');
+          return;
+        }
+
+        // If device has local data and cloud has no backup yet, seed cloud automatically!
+        if (!backup && hasLocalDataRef.current()) {
+          const saved = await uploadCloudBackup(
+            appId,
+            getSnapshotRef.current()
+          );
+          setLastSyncedAt(saved.updatedAt);
+          setStatus('synced');
+          return;
+        }
+
+        if (backup) {
+          setLastSyncedAt(backup.updatedAt);
+        }
+        setStatus('synced');
+      } catch (err) {
+        // Keep session intact if offline — just surface soft error
+        setStatus('error');
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Unable to reach cloud backup.'
+        );
+        // Keep activeSession reference used cleanly
+        if (!activeSession.user.userId) setSession(null);
+      }
+    },
+    [appId]
+  );
+
+  // Load saved session once local AsyncStorage hydration completes
+  useEffect(() => {
+    if (!localReady || initialHydrateRanRef.current) return;
+    initialHydrateRanRef.current = true;
+
+    loadAuthSession().then((loaded) => {
+      if (loaded) {
+        setSession(loaded);
+        syncWithCloudOnSession(loaded);
+      }
+    });
+  }, [localReady, syncWithCloudOnSession]);
+
+  const signIn = useCallback(async () => {
+    setStatus('syncing');
+    setErrorMessage(null);
+    try {
+      const next = await signInWithGoogle(appId);
+      setSession(next);
+      await syncWithCloudOnSession(next);
+    } catch (err) {
+      setStatus('error');
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Google sign-in failed.'
+      );
+    }
+  }, [appId, syncWithCloudOnSession]);
+
+  const signOut = useCallback(async () => {
+    await signOutCloud();
+    setSession(null);
+    setStreak(null);
+    setLastSyncedAt(null);
+    setStatus('idle');
+    setErrorMessage(null);
+  }, []);
+
+  const backupNow = useCallback(
+    async (overrideSnapshot?: T): Promise<boolean> => {
+      const currentSession = await loadAuthSession();
+      if (!currentSession) return false;
+      setStatus('syncing');
+      setErrorMessage(null);
+      try {
+        const payload = overrideSnapshot ?? getSnapshotRef.current();
+        const saved = await uploadCloudBackup(appId, payload);
+        setLastSyncedAt(saved.updatedAt);
+        setStatus('synced');
+        return true;
+      } catch (err) {
+        setStatus('error');
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Backup failed — saved locally.'
+        );
+        return false;
+      }
+    },
+    [appId]
+  );
+
+  const restoreFromCloud = useCallback(async (): Promise<boolean> => {
+    const currentSession = await loadAuthSession();
+    if (!currentSession) return false;
+    setStatus('syncing');
+    setErrorMessage(null);
+    try {
+      const [me, backup] = await Promise.all([
+        fetchCloudMe(),
+        fetchCloudBackup<T>(appId),
+      ]);
+      setStreak(me.streak);
+      if (!backup) {
+        setStatus('synced');
+        setErrorMessage('No cloud backup found yet for this app.');
+        return false;
+      }
+      await onRestoreRef.current(backup.payload);
+      setLastSyncedAt(backup.updatedAt);
+      setStatus('synced');
+      return true;
+    } catch (err) {
+      setStatus('error');
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not restore cloud backup.'
+      );
+      return false;
+    }
+  }, [appId]);
+
+  const recordWorkout = useCallback(
+    async (
+      input: Omit<LogCloudWorkoutInput, 'appId'>,
+      snapshotAfterWorkout?: T
+    ) => {
+      const currentSession = await loadAuthSession();
+      if (!currentSession) return;
+      setStatus('syncing');
+      setErrorMessage(null);
+      try {
+        const [workoutRes, backupRes] = await Promise.all([
+          logCloudWorkout({ ...input, appId }),
+          uploadCloudBackup(
+            appId,
+            snapshotAfterWorkout ?? getSnapshotRef.current()
+          ),
+        ]);
+        setStreak(workoutRes.streak);
+        setLastSyncedAt(backupRes.updatedAt);
+        setStatus('synced');
+      } catch (err) {
+        setStatus('error');
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'Saved locally — will sync when back online.'
+        );
+      }
+    },
+    [appId]
+  );
+
+  return {
+    session,
+    streak,
+    status,
+    lastSyncedAt,
+    errorMessage,
+    signIn,
+    signOut,
+    backupNow,
+    restoreFromCloud,
+    recordWorkout,
+  };
+}

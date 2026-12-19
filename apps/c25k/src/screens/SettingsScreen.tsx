@@ -1,5 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { AppUpdateCard } from '@running/workout-core';
+import {
+  AppUpdateCard,
+  CloudSyncCard,
+  type CloudSyncController,
+} from '@running/workout-core';
 import React from 'react';
 import {
   Alert,
@@ -17,6 +21,7 @@ import { COLORS } from '../theme';
 interface SettingsScreenProps {
   settings: UserSettings;
   completedCount: number;
+  cloudSync: CloudSyncController<any>;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
   onResetProgress: () => void;
 }
@@ -47,6 +52,7 @@ const TIPS = [
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
   completedCount,
+  cloudSync,
   onUpdateSettings,
   onResetProgress,
 }) => {
@@ -75,6 +81,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <Text style={styles.title}>Coach &amp; Settings</Text>
         <Text style={styles.subtitle}>Customize your audio cues and running preferences</Text>
       </View>
+
+      {/* Cloud Backup & Cross-App Streak */}
+      <CloudSyncCard sync={cloudSync} accentColor={COLORS.accent} />
 
       {/* Audio & Haptics Settings */}
       <View style={styles.card}>
