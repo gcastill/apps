@@ -1,20 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
-  fetchCloudBackup,
+  AppUpdateCard,
   loadAuthSession,
   signInWithGoogle,
   signOutCloud,
-  uploadCloudBackup,
   type StoredAuthSession,
 } from '@gcastill/app-core';
 import { StatusBar } from 'expo-status-bar';
+import * as Updates from 'expo-updates';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  BackHandler,
   Image,
+  Linking,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -23,693 +26,397 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from 'react-native-safe-area-context';
-import { AddAccountModal, GameDetailModal } from './src/components/Modals';
-import { AccountsCloudScreen } from './src/screens/AccountsCloudScreen';
-import { GamesScreen } from './src/screens/GamesScreen';
-import { OpeningsScreen } from './src/screens/OpeningsScreen';
-import { OverviewScreen } from './src/screens/OverviewScreen';
-import { TimeTiltScreen } from './src/screens/TimeTiltScreen';
-import { buildEloDeltaMap, filterGames } from './src/services/analytics';
 import {
-  buildSamplePreview,
-  fetchChessComAccount,
-  fetchLichessAccount,
-} from './src/services/chessApi';
-import {
-  clearAllLocalChessData,
-  hydrateAccountsFromPrefs,
-  loadCachedGames,
-  loadLocalPreferences,
-  normalizePreferences,
-  saveCachedGames,
-  saveLocalPreferences,
-} from './src/services/storage';
-import { ACCOUNT_PALETTE, CHESS_COLORS } from './src/theme';
-import type {
-  ChessFilters,
-  ChessGame,
-  ChessPlatform,
-  ChessPreferences,
-  RatedFilter,
-  TabKey,
-  TrackedAccount,
-} from './src/types';
+  WebView,
+  type WebViewMessageEvent,
+  type WebViewNavigation,
+} from 'react-native-webview';
 
-function ChessStatsHubApp() {
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
-  const [accounts, setAccounts] = useState<TrackedAccount[]>([]);
-  const [liveGames, setLiveGames] = useState<ChessGame[]>([]);
-  const [sampleData, setSampleData] = useState<{
-    accounts: TrackedAccount[];
-    games: ChessGame[];
-  } | null>(null);
-  const [isSampleMode, setIsSampleMode] = useState(false);
+const APP_ORIGIN = 'https://chess-stats-hub.twistedmixes.workers.dev';
+const APP_URL = `${APP_ORIGIN}/?app=1`;
+const WEB_SESSION_STORAGE_KEY = 'chess_stats_hub_cloud_session_v1';
 
-  const [zenMode, setZenMode] = useState(false);
-  const [monthsToFetch, setMonthsToFetch] = useState(3);
-  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
-  const [syncing, setSyncing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+type WebTabKey = 'overview' | 'openings' | 'timetilt' | 'games' | 'analyzer';
 
-  const [filters, setFilters] = useState<ChessFilters>({
-    accountId: 'all',
-    timeClass: 'all',
-    dateRange: 'all',
-    color: 'all',
-    rated: 'rated',
+interface NativeUiState {
+  authenticated: boolean;
+  activeTab: WebTabKey;
+  zenMode: boolean;
+  syncing: boolean;
+  monthsToFetch: number;
+  userLabel: string;
+}
+
+function buildPreloadSessionScript(session: StoredAuthSession | null): string {
+  const sessionBlock = session
+    ? `localStorage.setItem(${JSON.stringify(WEB_SESSION_STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(session))});`
+    : '';
+  return `
+    (function() {
+      try {
+        document.documentElement.classList.add('native-app-mode');
+        ${sessionBlock}
+      } catch (e) {}
+    })();
+    true;
+  `;
+}
+
+const TABS: Array<{
+  key: WebTabKey;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}> = [
+  { key: 'overview', label: 'Overview', icon: 'stats-chart' },
+  { key: 'openings', label: 'Openings', icon: 'book' },
+  { key: 'timetilt', label: 'Time & Tilt', icon: 'timer' },
+  { key: 'games', label: 'Games', icon: 'list' },
+  { key: 'analyzer', label: 'Analyzer', icon: 'grid' },
+];
+
+const MONTH_OPTIONS = [
+  { value: 1, label: '1 mo' },
+  { value: 3, label: '3 mo' },
+  { value: 6, label: '6 mo' },
+  { value: 12, label: '12 mo' },
+  { value: 0, label: 'All time' },
+];
+
+function ChessStatsHubShell() {
+  const webViewRef = useRef<WebView<{}> | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [initialSession, setInitialSession] = useState<StoredAuthSession | null>(
+    null
+  );
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [webViewKey, setWebViewKey] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const [uiState, setUiState] = useState<NativeUiState>({
+    authenticated: false,
+    activeTab: 'overview',
+    zenMode: false,
+    syncing: false,
+    monthsToFetch: 3,
+    userLabel: '',
   });
 
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [selectedGame, setSelectedGame] = useState<ChessGame | null>(null);
-
-  // Cloud auth & sync state
-  const [session, setSession] = useState<StoredAuthSession | null>(null);
-  const [cloudStatus, setCloudStatus] = useState<
-    'idle' | 'syncing' | 'synced' | 'error'
-  >('idle');
-  const [cloudError, setCloudError] = useState<string | null>(null);
-
-  const accountsRef = useRef<TrackedAccount[]>([]);
-  accountsRef.current = accounts;
-  const liveGamesRef = useRef<ChessGame[]>([]);
-  liveGamesRef.current = liveGames;
-  const sessionRef = useRef<StoredAuthSession | null>(null);
-  sessionRef.current = session;
-  const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 3200);
-  }, []);
-
-  const buildPrefsSnapshot = useCallback(
-    (
-      nextAccounts: TrackedAccount[],
-      nextZen: boolean,
-      nextMonths: number,
-      nextRated: RatedFilter
-    ): ChessPreferences => ({
-      accounts: nextAccounts.map((a) => ({
-        id: a.id,
-        platform: a.platform,
-        username: a.username,
-        label: a.label,
-        color: a.color,
-        enabled: a.enabled,
-      })),
-      zenMode: nextZen,
-      monthsToFetch: nextMonths,
-      ratedFilter: nextRated,
-    }),
-    []
-  );
-
-  const persistPrefs = useCallback(
-    (
-      nextAccounts: TrackedAccount[],
-      nextZen: boolean,
-      nextMonths: number,
-      nextRated: RatedFilter,
-      skipCloud = false
-    ) => {
-      const payload = buildPrefsSnapshot(
-        nextAccounts,
-        nextZen,
-        nextMonths,
-        nextRated
-      );
-      void saveLocalPreferences(payload);
-      if (!skipCloud && sessionRef.current) {
-        if (cloudSaveTimerRef.current) {
-          clearTimeout(cloudSaveTimerRef.current);
-        }
-        cloudSaveTimerRef.current = setTimeout(async () => {
-          setCloudStatus('syncing');
-          try {
-            await uploadCloudBackup('chess-stats-hub', payload, 1);
-            setCloudStatus('synced');
-            setCloudError(null);
-          } catch (err) {
-            setCloudStatus('error');
-            setCloudError(
-              err instanceof Error ? err.message : 'Cloud backup failed'
-            );
-          }
-        }, 600);
-      }
-    },
-    [buildPrefsSnapshot]
-  );
-
-  const syncLiveAccounts = useCallback(
-    async (
-      targetAccounts?: TrackedAccount[],
-      options?: { forceFull?: boolean; monthsOverride?: number }
-    ) => {
-      const list = targetAccounts ?? accountsRef.current;
-      const enabled = list.filter((a) => a.enabled);
-      if (enabled.length === 0) return;
-
-      const forceFull = Boolean(options?.forceFull);
-      const reqMonths = options?.monthsOverride ?? monthsToFetch;
-
-      setSyncing(true);
-      setIsSampleMode(false);
-      const syncStartedAt = Date.now();
-
-      const updatedAccounts: TrackedAccount[] = list.map((a) =>
-        a.enabled
-          ? { ...a, status: 'loading', syncProgress: '', errorMsg: '' }
-          : a
-      );
-      setAccounts(updatedAccounts);
-
-      const gameMap = new Map<string, ChessGame>();
-      if (!forceFull) {
-        for (const g of liveGamesRef.current) gameMap.set(g.id, g);
-      } else {
-        const enabledIds = new Set(enabled.map((a) => a.id));
-        for (const g of liveGamesRef.current) {
-          if (!enabledIds.has(g.accountId)) gameMap.set(g.id, g);
-        }
-      }
-
-      let successCount = 0;
-      let addedCount = 0;
-
-      for (let i = 0; i < updatedAccounts.length; i++) {
-        const acc = updatedAccounts[i];
-        if (!acc.enabled) continue;
-
-        const prevWindow = acc.syncedMonthsWindow;
-        const windowCovered =
-          prevWindow === 0 ||
-          (reqMonths > 0 &&
-            prevWindow !== null &&
-            prevWindow !== undefined &&
-            reqMonths <= prevWindow);
-        const canDelta = !forceFull && Boolean(acc.lastSyncedMs) && windowCovered;
-        const sinceMs = canDelta ? acc.lastSyncedMs ?? null : null;
-
-        try {
-          const onProgress = (progress: string) => {
-            updatedAccounts[i] = { ...updatedAccounts[i], syncProgress: progress };
-            setAccounts([...updatedAccounts]);
-          };
-
-          const res =
-            acc.platform === 'chesscom'
-              ? await fetchChessComAccount(acc, reqMonths, sinceMs, onProgress)
-              : await fetchLichessAccount(acc, reqMonths, sinceMs, onProgress);
-
-          if (!canDelta) {
-            for (const [gid, gobj] of gameMap.entries()) {
-              if (gobj.accountId === acc.id) gameMap.delete(gid);
-            }
-          }
-
-          for (const g of res.games) {
-            if (!gameMap.has(g.id)) addedCount++;
-            gameMap.set(g.id, g);
-          }
-
-          const accGameCount = Array.from(gameMap.values()).filter(
-            (g) => g.accountId === acc.id
-          ).length;
-
-          updatedAccounts[i] = {
-            ...acc,
-            stats: res.stats,
-            lastSyncedMs: syncStartedAt,
-            syncedMonthsWindow: canDelta ? prevWindow : reqMonths,
-            gamesCount: accGameCount,
-            status: 'live',
-            syncProgress: '',
-            errorMsg: '',
-          };
-          successCount++;
-        } catch (err) {
-          updatedAccounts[i] = {
-            ...acc,
-            status: 'error',
-            syncProgress: '',
-            errorMsg:
-              err instanceof Error ? err.message : 'Unable to reach API',
-          };
-        }
-        setAccounts([...updatedAccounts]);
-      }
-
-      const sorted = Array.from(gameMap.values()).sort(
-        (a, b) => b.endTime - a.endTime
-      );
-      setLiveGames(sorted);
-      if (successCount > 0) {
-        setLastSyncedAt(syncStartedAt);
-        await saveCachedGames(sorted, updatedAccounts, syncStartedAt);
-        showToast(
-          addedCount > 0
-            ? `Synced ${addedCount} new game${addedCount === 1 ? '' : 's'}`
-            : `Up to date (${sorted.length} games)`
-        );
-      } else {
-        showToast('Could not reach Chess.com or Lichess right now');
-      }
-      setSyncing(false);
-    },
-    [monthsToFetch, showToast]
-  );
-
-  const pullOrPushCloud = useCallback(
-    async (
-      currentAccounts: TrackedAccount[],
-      currentZen: boolean,
-      currentMonths: number,
-      currentRated: RatedFilter
-    ) => {
-      setCloudStatus('syncing');
-      setCloudError(null);
-      try {
-        const remote = await fetchCloudBackup<ChessPreferences>(
-          'chess-stats-hub'
-        );
-        if (remote?.payload) {
-          const normalized = normalizePreferences(remote.payload);
-          if (normalized.accounts.length > 0) {
-            const hydrated = hydrateAccountsFromPrefs(normalized);
-            setAccounts(hydrated);
-            setZenMode(normalized.zenMode);
-            setMonthsToFetch(normalized.monthsToFetch);
-            setFilters((f) => ({ ...f, rated: normalized.ratedFilter }));
-            await saveLocalPreferences(normalized);
-            setCloudStatus('synced');
-            showToast(
-              `Loaded ${hydrated.length} tracked account${
-                hydrated.length === 1 ? '' : 's'
-              } from cloud`
-            );
-            void syncLiveAccounts(hydrated, {
-              monthsOverride: normalized.monthsToFetch,
-            });
-            return;
-          }
-        }
-        // Push local preferences if cloud is empty and we have local accounts
-        if (currentAccounts.length > 0) {
-          const payload = buildPrefsSnapshot(
-            currentAccounts,
-            currentZen,
-            currentMonths,
-            currentRated
-          );
-          await uploadCloudBackup('chess-stats-hub', payload, 1);
-        }
-        setCloudStatus('synced');
-      } catch (err) {
-        setCloudStatus('error');
-        setCloudError(
-          err instanceof Error ? err.message : 'Cloud sync failed'
-        );
-      }
-    },
-    [buildPrefsSnapshot, showToast, syncLiveAccounts]
-  );
-
-  // Initial load from AsyncStorage + restore Cognito session
   useEffect(() => {
     let active = true;
-    (async () => {
-      const [prefs, cached, savedSession] = await Promise.all([
-        loadLocalPreferences(),
-        loadCachedGames(),
-        loadAuthSession(),
-      ]);
-      if (!active) return;
-
-      const hydrated = hydrateAccountsFromPrefs(prefs);
-      if (cached) {
-        for (const acc of hydrated) {
-          const meta = cached.accountMeta?.[acc.id];
-          if (meta) {
-            acc.lastSyncedMs = meta.lastSyncedMs;
-            acc.syncedMonthsWindow = meta.syncedMonthsWindow;
-            acc.stats = meta.stats;
-            acc.gamesCount = cached.games.filter(
-              (g) => g.accountId === acc.id
-            ).length;
-            if (meta.lastSyncedMs) acc.status = 'live';
-          }
+    loadAuthSession()
+      .then((saved) => {
+        if (!active) return;
+        setInitialSession(saved);
+        if (saved) {
+          setUiState((prev) => ({
+            ...prev,
+            authenticated: true,
+            userLabel: saved.user.displayName || saved.user.email || '',
+          }));
         }
-        setLiveGames(cached.games);
-        setLastSyncedAt(cached.lastSyncedAt);
-      }
+        setHydrated(true);
+      })
+      .catch(() => {
+        if (active) setHydrated(true);
+      });
 
-      setAccounts(hydrated);
-      setZenMode(prefs.zenMode);
-      setMonthsToFetch(prefs.monthsToFetch);
-      setFilters((f) => ({ ...f, rated: prefs.ratedFilter }));
+    if (Updates.isEnabled) {
+      Updates.checkForUpdateAsync()
+        .then((res) => (res.isAvailable ? Updates.fetchUpdateAsync() : null))
+        .catch(() => {});
+    }
 
-      if (savedSession) {
-        setSession(savedSession);
-        sessionRef.current = savedSession;
-        void pullOrPushCloud(
-          hydrated,
-          prefs.zenMode,
-          prefs.monthsToFetch,
-          prefs.ratedFilter
-        );
-      }
-    })();
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSignInGoogle = useCallback(async () => {
-    setCloudStatus('syncing');
-    setCloudError(null);
-    try {
-      const nextSession = await signInWithGoogle('chess-stats-hub');
-      setSession(nextSession);
-      sessionRef.current = nextSession;
-      await pullOrPushCloud(
-        accountsRef.current,
-        zenMode,
-        monthsToFetch,
-        filters.rated
-      );
-    } catch (err) {
-      setCloudStatus('error');
-      setCloudError(
-        err instanceof Error ? err.message : 'Google sign-in failed'
-      );
-    }
-  }, [filters.rated, monthsToFetch, pullOrPushCloud, zenMode]);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (menuOpen) {
+        setMenuOpen(false);
+        return true;
+      }
+      if (canGoBack && webViewRef.current) {
+        webViewRef.current.goBack();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [canGoBack, menuOpen]);
 
-  const handleSignOutGoogle = useCallback(async () => {
-    await signOutCloud();
-    setSession(null);
-    sessionRef.current = null;
-    setCloudStatus('idle');
-    setCloudError(null);
-    showToast('Signed out');
-  }, [showToast]);
+  const preloadScript = useMemo(
+    () => buildPreloadSessionScript(initialSession),
+    [initialSession]
+  );
 
-  const handleAddAccount = useCallback(
-    (platform: ChessPlatform, username: string, label: string) => {
-      const id = `${platform}:${username.toLowerCase()}`;
-      if (accountsRef.current.some((a) => a.id === id)) {
-        showToast(`${username} is already tracked`);
+  const callBridge = useCallback((expression: string) => {
+    const js = `
+      (function() {
+        try {
+          if (window.__chessHubBridge) {
+            ${expression}
+          }
+        } catch (e) {}
+      })();
+      true;
+    `;
+    webViewRef.current?.injectJavaScript(js);
+  }, []);
+
+  const deliverNativeSession = useCallback(
+    (session: StoredAuthSession | null, errorMsg = '') => {
+      const js = `
+        (function() {
+          if (typeof window.__chessHubReceiveNativeSession === 'function') {
+            window.__chessHubReceiveNativeSession(${JSON.stringify(session)}, ${JSON.stringify(errorMsg)});
+          }
+        })();
+        true;
+      `;
+      webViewRef.current?.injectJavaScript(js);
+    },
+    []
+  );
+
+  const handleMessage = useCallback(
+    async (event: WebViewMessageEvent) => {
+      let msg: Record<string, unknown> | null = null;
+      try {
+        msg = JSON.parse(event.nativeEvent.data) as Record<string, unknown>;
+      } catch {
         return;
       }
-      const nextAcc: TrackedAccount = {
-        id,
-        platform,
-        username,
-        label,
-        color:
-          ACCOUNT_PALETTE[accountsRef.current.length % ACCOUNT_PALETTE.length],
-        enabled: true,
-        status: 'idle',
-      };
-      const nextList = [...accountsRef.current, nextAcc];
-      setAccounts(nextList);
-      setIsSampleMode(false);
-      persistPrefs(nextList, zenMode, monthsToFetch, filters.rated);
-      void syncLiveAccounts(nextList);
-    },
-    [filters.rated, monthsToFetch, persistPrefs, showToast, syncLiveAccounts, zenMode]
-  );
 
-  const handleToggleAccount = useCallback(
-    (id: string) => {
-      const nextList = accountsRef.current.map((a) =>
-        a.id === id ? { ...a, enabled: !a.enabled } : a
-      );
-      setAccounts(nextList);
-      persistPrefs(nextList, zenMode, monthsToFetch, filters.rated);
-    },
-    [filters.rated, monthsToFetch, persistPrefs, zenMode]
-  );
-
-  const handleRemoveAccount = useCallback(
-    (id: string) => {
-      const nextList = accountsRef.current.filter((a) => a.id !== id);
-      const nextGames = liveGamesRef.current.filter((g) => g.accountId !== id);
-      setAccounts(nextList);
-      setLiveGames(nextGames);
-      if (filters.accountId === id) {
-        setFilters((f) => ({ ...f, accountId: 'all' }));
+      if (msg?.type === 'UI_STATE') {
+        setUiState((prev) => ({
+          authenticated:
+            typeof msg?.authenticated === 'boolean'
+              ? msg.authenticated
+              : prev.authenticated,
+          activeTab:
+            typeof msg?.activeTab === 'string' &&
+            ['overview', 'openings', 'timetilt', 'games', 'analyzer'].includes(
+              msg.activeTab
+            )
+              ? (msg.activeTab as WebTabKey)
+              : prev.activeTab,
+          zenMode:
+            typeof msg?.zenMode === 'boolean' ? msg.zenMode : prev.zenMode,
+          syncing:
+            typeof msg?.syncing === 'boolean' ? msg.syncing : prev.syncing,
+          monthsToFetch:
+            typeof msg?.monthsToFetch === 'number'
+              ? msg.monthsToFetch
+              : prev.monthsToFetch,
+          userLabel:
+            typeof msg?.userLabel === 'string' ? msg.userLabel : prev.userLabel,
+        }));
+      } else if (msg?.type === 'GOOGLE_SIGN_IN') {
+        try {
+          const session = await signInWithGoogle('chess-stats-hub');
+          setInitialSession(session);
+          deliverNativeSession(session, '');
+        } catch (err) {
+          const errMsg =
+            err instanceof Error ? err.message : 'Google sign-in failed.';
+          deliverNativeSession(null, errMsg);
+        }
+      } else if (msg?.type === 'GOOGLE_SIGN_OUT') {
+        await signOutCloud();
+        setInitialSession(null);
+        setUiState((prev) => ({ ...prev, authenticated: false, userLabel: '' }));
       }
-      persistPrefs(nextList, zenMode, monthsToFetch, filters.rated);
-      void saveCachedGames(nextGames, nextList, lastSyncedAt);
     },
-    [filters.accountId, filters.rated, lastSyncedAt, monthsToFetch, persistPrefs, zenMode]
+    [deliverNativeSession]
   );
 
-  const handleToggleZen = useCallback(
-    (val: boolean) => {
-      setZenMode(val);
-      persistPrefs(accountsRef.current, val, monthsToFetch, filters.rated);
-    },
-    [filters.rated, monthsToFetch, persistPrefs]
-  );
-
-  const handleChangeMonths = useCallback(
-    (m: number) => {
-      setMonthsToFetch(m);
-      persistPrefs(accountsRef.current, zenMode, m, filters.rated);
-    },
-    [filters.rated, persistPrefs, zenMode]
-  );
-
-  const handleChangeRated = useCallback(
-    (r: RatedFilter) => {
-      setFilters((f) => ({ ...f, rated: r }));
-      persistPrefs(accountsRef.current, zenMode, monthsToFetch, r);
-    },
-    [monthsToFetch, persistPrefs, zenMode]
-  );
-
-  const handleLoadSample = useCallback(() => {
-    const preview = sampleData ?? buildSamplePreview();
-    setSampleData(preview);
-    setIsSampleMode(true);
-    setActiveTab('overview');
-    showToast('Loaded sample preview data');
-  }, [sampleData, showToast]);
-
-  const handleClearLocal = useCallback(() => {
-    const doClear = async () => {
-      await clearAllLocalChessData();
-      setAccounts([]);
-      setLiveGames([]);
-      setLastSyncedAt(null);
-      setIsSampleMode(false);
-      showToast('Local cache cleared');
-    };
-    if (Platform.OS === 'web') {
-      void doClear();
-    } else {
-      Alert.alert(
-        'Clear Local Cache?',
-        'This removes cached games and local settings on this device. Cloud-saved accounts stay safe in AWS.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Clear', style: 'destructive', onPress: () => void doClear() },
-        ]
-      );
+  const handleShouldStartLoad = useCallback((req: WebViewNavigation) => {
+    const url = req.url || '';
+    if (
+      url.startsWith(APP_ORIGIN) ||
+      url.startsWith('about:') ||
+      url.startsWith('blob:') ||
+      url.startsWith('data:')
+    ) {
+      return true;
     }
-  }, [showToast]);
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      Linking.openURL(url).catch(() => {});
+      return false;
+    }
+    return true;
+  }, []);
 
-  const displayedAccounts = isSampleMode
-    ? sampleData?.accounts ?? []
-    : accounts;
-  const sourceGames = isSampleMode ? sampleData?.games ?? [] : liveGames;
-
-  const filteredGames = useMemo(
-    () => filterGames(sourceGames, displayedAccounts, filters),
-    [sourceGames, displayedAccounts, filters]
-  );
-
-  const eloDeltaMap = useMemo(
-    () => buildEloDeltaMap(sourceGames),
-    [sourceGames]
-  );
-
-  const tabs: Array<{
-    key: TabKey;
-    label: string;
-    icon: keyof typeof Ionicons.glyphMap;
-  }> = [
-    { key: 'overview', label: 'Overview', icon: 'stats-chart' },
-    { key: 'openings', label: 'Openings', icon: 'book' },
-    { key: 'timetilt', label: 'Time & Tilt', icon: 'timer' },
-    { key: 'games', label: 'Games', icon: 'list' },
-    { key: 'accounts', label: 'Accounts', icon: 'person-circle' },
-  ];
+  const handleRetry = () => {
+    setLoadError(null);
+    setLoading(true);
+    setWebViewKey((k) => k + 1);
+  };
 
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <StatusBar style="light" />
-      <View style={styles.frame}>
-        {/* Top Bar */}
-        <View style={styles.header}>
+
+      {/* Native Top Bar (visible once signed in) */}
+      {hydrated && !loadError && uiState.authenticated && (
+        <View style={styles.topBar}>
           <View style={styles.brandRow}>
             <Image
               source={require('./assets/logo.png')}
-              style={styles.logo}
+              style={styles.topLogo}
             />
             <View>
               <Text style={styles.brandTitle}>Chess Stats Hub</Text>
-              <Text style={styles.brandSub}>
-                {filteredGames.length} game
-                {filteredGames.length === 1 ? '' : 's'} ·{' '}
-                {session ? 'Cloud Synced' : 'Local Mode'}
-              </Text>
+              {Boolean(uiState.userLabel) && (
+                <Text style={styles.brandSub} numberOfLines={1}>
+                  {uiState.userLabel}
+                </Text>
+              )}
             </View>
           </View>
 
-          <View style={styles.headerActions}>
+          <View style={styles.topActions}>
             <Pressable
-              onPress={() => handleToggleZen(!zenMode)}
-              style={[styles.iconBtn, zenMode && styles.iconBtnActive]}
+              onPress={() => callBridge('window.__chessHubBridge.toggleZen();')}
+              style={[
+                styles.iconBtn,
+                uiState.zenMode && styles.iconBtnActive,
+              ]}
               accessibilityLabel="Toggle Zen Mode"
             >
               <Ionicons
-                name={zenMode ? 'eye-off' : 'eye-outline'}
+                name={uiState.zenMode ? 'eye-off' : 'eye-outline'}
                 size={17}
-                color={zenMode ? CHESS_COLORS.emerald : CHESS_COLORS.textSecondary}
+                color={uiState.zenMode ? '#10B981' : '#CBD5E1'}
               />
             </Pressable>
 
             <Pressable
-              onPress={() => setAddModalOpen(true)}
+              onPress={() =>
+                callBridge('window.__chessHubBridge.openAddAccount();')
+              }
               style={styles.iconBtn}
-              accessibilityLabel="Add Account"
+              accessibilityLabel="Add Chess Account"
             >
-              <Ionicons
-                name="person-add-outline"
-                size={17}
-                color={CHESS_COLORS.textSecondary}
-              />
+              <Ionicons name="person-add-outline" size={17} color="#CBD5E1" />
             </Pressable>
 
             <Pressable
-              onPress={() => void syncLiveAccounts()}
-              disabled={syncing || accounts.length === 0}
-              style={[
-                styles.syncBtn,
-                (syncing || accounts.length === 0) && { opacity: 0.5 },
-              ]}
+              onPress={() => callBridge('window.__chessHubBridge.syncLive();')}
+              disabled={uiState.syncing}
+              style={[styles.syncBtn, uiState.syncing && { opacity: 0.7 }]}
             >
-              {syncing ? (
+              {uiState.syncing ? (
                 <ActivityIndicator size="small" color="#06120D" />
               ) : (
                 <Ionicons name="refresh" size={15} color="#06120D" />
               )}
               <Text style={styles.syncBtnText}>
-                {syncing ? 'Syncing' : 'Sync'}
+                {uiState.syncing ? 'Syncing' : 'Sync'}
               </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setMenuOpen(true)}
+              style={styles.iconBtn}
+              accessibilityLabel="More Options"
+            >
+              <Ionicons name="ellipsis-vertical" size={17} color="#CBD5E1" />
             </Pressable>
           </View>
         </View>
+      )}
 
-        {/* Active Screen */}
-        <View style={styles.body}>
-          {activeTab === 'overview' && (
-            <OverviewScreen
-              accounts={displayedAccounts}
-              games={filteredGames}
-              filters={filters}
-              zenMode={zenMode}
-              isSampleMode={isSampleMode}
-              onChangeFilters={(patch) =>
-                setFilters((prev) => ({ ...prev, ...patch }))
-              }
-              onOpenAddAccount={() => setAddModalOpen(true)}
-              onLoadSample={handleLoadSample}
-              onSyncLive={() => void syncLiveAccounts()}
-            />
-          )}
-          {activeTab === 'openings' && (
-            <OpeningsScreen games={filteredGames} />
-          )}
-          {activeTab === 'timetilt' && (
-            <TimeTiltScreen games={filteredGames} />
-          )}
-          {activeTab === 'games' && (
-            <GamesScreen
-              games={filteredGames}
-              eloDeltaMap={eloDeltaMap}
-              zenMode={zenMode}
-              onSelectGame={setSelectedGame}
-            />
-          )}
-          {activeTab === 'accounts' && (
-            <AccountsCloudScreen
-              session={session}
-              cloudStatus={cloudStatus}
-              cloudError={cloudError}
-              onSignInGoogle={() => void handleSignInGoogle()}
-              onSignOutGoogle={() => void handleSignOutGoogle()}
-              onSyncCloudNow={() =>
-                void pullOrPushCloud(
-                  accounts,
-                  zenMode,
-                  monthsToFetch,
-                  filters.rated
-                )
-              }
-              accounts={accounts}
-              syncing={syncing}
-              zenMode={zenMode}
-              monthsToFetch={monthsToFetch}
-              ratedFilter={filters.rated}
-              lastSyncedAt={lastSyncedAt}
-              onToggleZen={handleToggleZen}
-              onChangeMonths={handleChangeMonths}
-              onChangeRated={handleChangeRated}
-              onToggleAccount={handleToggleAccount}
-              onRemoveAccount={handleRemoveAccount}
-              onOpenAddAccount={() => setAddModalOpen(true)}
-              onSyncLive={() => void syncLiveAccounts()}
-              onFullResync={() =>
-                void syncLiveAccounts(undefined, { forceFull: true })
-              }
-              onLoadSample={handleLoadSample}
-              onClearLocal={handleClearLocal}
-            />
+      {/* Main WebView / Loading / Offline Surface */}
+      {!hydrated ? (
+        <View style={styles.center}>
+          <Image source={require('./assets/logo.png')} style={styles.logo} />
+          <ActivityIndicator
+            size="large"
+            color="#10B981"
+            style={{ marginTop: 18 }}
+          />
+        </View>
+      ) : loadError ? (
+        <View style={styles.center}>
+          <Image source={require('./assets/logo.png')} style={styles.logo} />
+          <Text style={styles.errTitle}>Unable to Connect</Text>
+          <Text style={styles.errSub}>{loadError}</Text>
+          <Pressable style={styles.retryBtn} onPress={handleRetry}>
+            <Ionicons name="refresh" size={16} color="#06120D" />
+            <Text style={styles.retryBtnText}>Try Again</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={styles.webWrap}>
+          <WebView<{}>
+            key={webViewKey}
+            ref={webViewRef}
+            source={{ uri: APP_URL }}
+            style={styles.webview}
+            injectedJavaScriptBeforeContentLoaded={preloadScript}
+            onMessage={(e) => void handleMessage(e)}
+            onShouldStartLoadWithRequest={handleShouldStartLoad}
+            onNavigationStateChange={(nav) => setCanGoBack(nav.canGoBack)}
+            onLoadStart={() => setLoading(true)}
+            onLoadEnd={() => setLoading(false)}
+            onError={(e) => {
+              setLoading(false);
+              setLoadError(
+                e.nativeEvent.description ||
+                  'Please check your internet connection and try again.'
+              );
+            }}
+            javaScriptEnabled
+            domStorageEnabled
+            allowFileAccess
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            pullToRefreshEnabled
+            allowsBackForwardNavigationGestures
+            setSupportMultipleWindows={false}
+          />
+          {loading && (
+            <View style={styles.loadingOverlay} pointerEvents="none">
+              <Image source={require('./assets/logo.png')} style={styles.logo} />
+              <ActivityIndicator
+                size="small"
+                color="#10B981"
+                style={{ marginTop: 14 }}
+              />
+            </View>
           )}
         </View>
+      )}
 
-        {/* Toast */}
-        {Boolean(toast) && (
-          <View style={styles.toast} pointerEvents="none">
-            <Text style={styles.toastText}>{toast}</Text>
-          </View>
-        )}
-
-        {/* Bottom Tab Bar */}
+      {/* Native Bottom Tab Bar (visible once signed in) */}
+      {hydrated && !loadError && uiState.authenticated && (
         <View style={styles.tabBar}>
-          {tabs.map((t) => {
-            const isActive = activeTab === t.key;
+          {TABS.map((t) => {
+            const active = uiState.activeTab === t.key;
             return (
               <Pressable
                 key={t.key}
-                onPress={() => setActiveTab(t.key)}
+                onPress={() => {
+                  setUiState((prev) => ({ ...prev, activeTab: t.key }));
+                  callBridge(
+                    `window.__chessHubBridge.switchTab(${JSON.stringify(t.key)});`
+                  );
+                }}
                 style={styles.tabItem}
               >
                 <Ionicons
                   name={t.icon}
                   size={20}
-                  color={isActive ? CHESS_COLORS.emerald : CHESS_COLORS.textMuted}
+                  color={active ? '#10B981' : '#8B9BB2'}
                 />
                 <Text
-                  style={[styles.tabLabel, isActive && styles.tabLabelActive]}
+                  style={[styles.tabLabel, active && styles.tabLabelActive]}
                 >
                   {t.label}
                 </Text>
@@ -717,20 +424,92 @@ function ChessStatsHubApp() {
             );
           })}
         </View>
-      </View>
+      )}
 
-      <AddAccountModal
-        visible={addModalOpen}
-        onClose={() => setAddModalOpen(false)}
-        onAdd={handleAddAccount}
-      />
+      {/* Native Options & Updates Sheet */}
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setMenuOpen(false)}
+        >
+          <Pressable style={styles.modalSheet} onPress={() => {}}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Settings &amp; Sync</Text>
+              <Pressable onPress={() => setMenuOpen(false)} hitSlop={10}>
+                <Ionicons name="close" size={22} color="#8B9BB2" />
+              </Pressable>
+            </View>
 
-      <GameDetailModal
-        game={selectedGame}
-        eloDelta={selectedGame ? eloDeltaMap.get(selectedGame.id) ?? 0 : 0}
-        zenMode={zenMode}
-        onClose={() => setSelectedGame(null)}
-      />
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.sectionLbl}>History Fetch Window</Text>
+              <View style={styles.pillRow}>
+                {MONTH_OPTIONS.map((opt) => {
+                  const active = uiState.monthsToFetch === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => {
+                        setUiState((prev) => ({
+                          ...prev,
+                          monthsToFetch: opt.value,
+                        }));
+                        callBridge(
+                          `window.__chessHubBridge.setMonths(${opt.value});`
+                        );
+                      }}
+                      style={[styles.pill, active && styles.pillActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.pillText,
+                          active && styles.pillTextActive,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.sheetActions}>
+                <Pressable
+                  style={styles.sheetBtn}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    callBridge('window.__chessHubBridge.fullResync();');
+                  }}
+                >
+                  <Ionicons name="reload" size={16} color="#CBD5E1" />
+                  <Text style={styles.sheetBtnText}>Full Resync</Text>
+                </Pressable>
+
+                <Pressable
+                  style={[styles.sheetBtn, styles.signOutBtn]}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    callBridge('window.__chessHubBridge.signOut();');
+                  }}
+                >
+                  <Ionicons name="log-out-outline" size={16} color="#FB7185" />
+                  <Text style={[styles.sheetBtnText, { color: '#FB7185' }]}>
+                    Sign Out
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={{ marginTop: 14 }}>
+                <AppUpdateCard accentColor="#10B981" />
+              </View>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -738,7 +517,7 @@ function ChessStatsHubApp() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <ChessStatsHubApp />
+      <ChessStatsHubShell />
     </SafeAreaProvider>
   );
 }
@@ -746,71 +525,68 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: CHESS_COLORS.bg,
+    backgroundColor: '#0B0F14',
   },
-  frame: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 960,
-    alignSelf: 'center',
-  },
-  header: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#0B0F14',
     borderBottomWidth: 1,
-    borderBottomColor: CHESS_COLORS.borderSubtle,
-    backgroundColor: CHESS_COLORS.bg,
+    borderBottomColor: '#1B2636',
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
+    flex: 1,
+    marginRight: 8,
   },
-  logo: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
+  topLogo: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: 'rgba(16, 185, 129, 0.35)',
   },
   brandTitle: {
-    color: CHESS_COLORS.text,
-    fontSize: 16,
+    color: '#F8FAFC',
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: -0.2,
   },
   brandSub: {
-    color: CHESS_COLORS.textMuted,
+    color: '#8B9BB2',
     fontSize: 11,
+    maxWidth: 150,
   },
-  headerActions: {
+  topActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
   },
   iconBtn: {
     width: 34,
     height: 34,
     borderRadius: 9,
-    backgroundColor: CHESS_COLORS.surface,
+    backgroundColor: '#111822',
     borderWidth: 1,
-    borderColor: CHESS_COLORS.border,
+    borderColor: '#243144',
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconBtnActive: {
-    borderColor: CHESS_COLORS.emerald,
-    backgroundColor: CHESS_COLORS.emeraldSoft,
+    borderColor: '#10B981',
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
   },
   syncBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: CHESS_COLORS.emerald,
-    paddingHorizontal: 11,
+    backgroundColor: '#10B981',
+    paddingHorizontal: 10,
     height: 34,
     borderRadius: 9,
   },
@@ -819,32 +595,72 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  body: {
+  webWrap: {
     flex: 1,
+    backgroundColor: '#0B0F14',
   },
-  toast: {
+  webview: {
+    flex: 1,
+    backgroundColor: '#0B0F14',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  loadingOverlay: {
     position: 'absolute',
-    bottom: 74,
-    alignSelf: 'center',
-    backgroundColor: CHESS_COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: CHESS_COLORS.emerald,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: '#0B0F14',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  toastText: {
-    color: CHESS_COLORS.text,
-    fontSize: 12,
-    fontWeight: '600',
+  logo: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+  },
+  errTitle: {
+    color: '#F8FAFC',
+    fontSize: 18,
+    fontWeight: '700',
+    marginTop: 16,
+  },
+  errSub: {
+    color: '#8B9BB2',
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 20,
+    maxWidth: 300,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#10B981',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 11,
+  },
+  retryBtnText: {
+    color: '#06120D',
+    fontSize: 14,
+    fontWeight: '700',
   },
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: CHESS_COLORS.borderSubtle,
-    backgroundColor: CHESS_COLORS.surface,
-    paddingTop: 8,
-    paddingBottom: 6,
+    borderTopColor: '#1B2636',
+    backgroundColor: '#111822',
+    paddingTop: 7,
+    paddingBottom: 5,
   },
   tabItem: {
     flex: 1,
@@ -853,12 +669,94 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   tabLabel: {
-    color: CHESS_COLORS.textMuted,
+    color: '#8B9BB2',
     fontSize: 10,
     fontWeight: '600',
   },
   tabLabelActive: {
-    color: CHESS_COLORS.emerald,
+    color: '#10B981',
+    fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 7, 12, 0.78)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#111822',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+    borderColor: '#243144',
+    padding: 18,
+    maxHeight: '82%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  modalTitle: {
+    color: '#F8FAFC',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  sectionLbl: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    marginBottom: 14,
+  },
+  pill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9,
+    backgroundColor: '#161F2C',
+    borderWidth: 1,
+    borderColor: '#243144',
+  },
+  pillActive: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderColor: '#10B981',
+  },
+  pillText: {
+    color: '#8B9BB2',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  pillTextActive: {
+    color: '#10B981',
+    fontWeight: '700',
+  },
+  sheetActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  sheetBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: '#161F2C',
+    borderWidth: 1,
+    borderColor: '#243144',
+    paddingVertical: 11,
+    borderRadius: 11,
+  },
+  signOutBtn: {
+    borderColor: 'rgba(251, 113, 133, 0.35)',
+  },
+  sheetBtnText: {
+    color: '#CBD5E1',
+    fontSize: 13,
     fontWeight: '700',
   },
 });

@@ -15,6 +15,7 @@ import {
 } from './state.js';
 import {
   fetchCloudBackup,
+  getCloudSession,
   initCloudAuth,
   onCloudStatusChange,
   onNativeSignIn,
@@ -64,6 +65,24 @@ import {
   pauseAnalyzerBackgroundWork
 } from './analyzer-ui.js';
 
+function notifyNativeUiState() {
+  if (typeof window === 'undefined' || !window.ReactNativeWebView) return;
+  const session = getCloudSession();
+  const gate = document.getElementById('auth-gate');
+  const authenticated = Boolean(session) && Boolean(gate?.classList.contains('hidden'));
+  window.ReactNativeWebView.postMessage(
+    JSON.stringify({
+      type: 'UI_STATE',
+      authenticated,
+      activeTab: state.settings.activeTab,
+      zenMode: Boolean(state.settings.zenMode),
+      syncing: Boolean(state.syncing),
+      monthsToFetch: state.settings.monthsToFetch,
+      userLabel: session?.user?.displayName || session?.user?.email || ''
+    })
+  );
+}
+
 function renderAll() {
   renderAccountsGrid();
   renderAccountFilterPills();
@@ -100,6 +119,8 @@ function renderAll() {
   else if (state.settings.activeTab === 'timetilt') renderTimeTiltTab(games);
   else if (state.settings.activeTab === 'games') renderGamesTab(games);
   else if (state.settings.activeTab === 'analyzer') renderAnalyzerTab();
+
+  notifyNativeUiState();
 }
 
 // Wire shared module callbacks
@@ -131,6 +152,7 @@ function setAuthGateVisible(showGate, errorText = '') {
       errEl.classList.add('hidden');
     }
   }
+  notifyNativeUiState();
 }
 
 function renderCloudAuthControl({ session, status, error }) {
@@ -608,3 +630,43 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   await enterAuthenticatedApp(auth.session, auth.justSignedIn);
 });
+
+if (typeof window !== 'undefined') {
+  window.__chessHubBridge = {
+    switchTab(tab) {
+      if (!['overview', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;
+      state.settings.activeTab = tab;
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    },
+    openAddAccount() {
+      document.getElementById('add-account-btn')?.click();
+    },
+    toggleZen() {
+      document.getElementById('zen-toggle-btn')?.click();
+      notifyNativeUiState();
+    },
+    syncLive() {
+      syncAllAccounts({ forceFull: false });
+      notifyNativeUiState();
+    },
+    fullResync() {
+      syncAllAccounts({ forceFull: true });
+      notifyNativeUiState();
+    },
+    setMonths(months) {
+      const sel = document.getElementById('months-select');
+      if (sel) {
+        sel.value = String(months);
+        sel.dispatchEvent(new Event('change'));
+      }
+      notifyNativeUiState();
+    },
+    async signOut() {
+      await signOutCloud();
+      await clearLocalUserData();
+      setAuthGateVisible(true);
+      showToast('Signed out — local data cleared', 'info');
+    }
+  };
+}

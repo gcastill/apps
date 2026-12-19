@@ -189,3 +189,14 @@ html, body {
 body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Native Expo hybrid shell mode (?app=1): hide desktop header & web tabs */
+html.native-app-mode #app-header,
+html.native-app-mode #web-tabs-row {
+  display: none !important;
+}
+
+html.native-app-mode #app-main {
+  padding-top: 0.75rem;
+  padding-bottom: 1.5rem;
+}

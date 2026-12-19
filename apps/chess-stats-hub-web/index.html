@@ -39,6 +39,11 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9/assets/chessground.brown.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9/assets/chessground.cburnett.css">
   <link rel="stylesheet" href="./src/styles.css">
+  <script>
+    if (new URLSearchParams(window.location.search).get('app') === '1' || window.ReactNativeWebView) {
+      document.documentElement.classList.add('native-app-mode');
+    }
+  </script>
 </head>
 <body class="min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
   <!-- Toast Container -->
@@ -164,7 +169,7 @@
     <!-- Global Filter Bar & Navigation Tabs -->
     <section class="glass-card rounded-2xl p-3.5 space-y-3">
       <!-- Tabs Row -->
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+      <div id="web-tabs-row" class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Analytics Views">
           <button type="button" role="tab" data-tab="overview" aria-selected="true" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
             <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
