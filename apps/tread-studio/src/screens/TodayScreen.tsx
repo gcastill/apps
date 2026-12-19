@@ -5,6 +5,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -16,6 +17,7 @@ import {
 } from '../data/generator';
 import { EVEREST_WORKOUT } from '../data/templates';
 import {
+  applyWarmupPreference,
   estimateWorkoutDistanceMiles,
   FOCUS_META,
   getHighIntensitySeconds,
@@ -30,6 +32,8 @@ import { COLORS, ZONE_STYLES } from '../theme';
 interface TodayScreenProps {
   profile: PaceProfile;
   history: CompletedTreadSession[];
+  includeWarmup: boolean;
+  onToggleWarmup: (val: boolean) => void;
   onStartWorkout: (workout: TreadWorkout) => void;
   onPreviewWorkout: (workout: TreadWorkout) => void;
   onSaveWorkout: (workout: TreadWorkout) => void;
@@ -48,6 +52,8 @@ const DURATION_OPTIONS: GeneratorDuration[] = [14, 23, 35, 45];
 export const TodayScreen: React.FC<TodayScreenProps> = ({
   profile,
   history,
+  includeWarmup,
+  onToggleWarmup,
   onStartWorkout,
   onPreviewWorkout,
   onSaveWorkout,
@@ -61,7 +67,8 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   });
   const [justSavedId, setJustSavedId] = useState<string | null>(null);
 
-  const dailyWorkout = generateDailyWorkout(focus, duration, seed);
+  const rawDailyWorkout = generateDailyWorkout(focus, duration, seed);
+  const dailyWorkout = applyWarmupPreference(rawDailyWorkout, includeWarmup);
   const estMiles = estimateWorkoutDistanceMiles(dailyWorkout, profile);
   const highIntensitySec = getHighIntensitySeconds(dailyWorkout);
   const peakIncline = getPeakIncline(dailyWorkout, profile);
@@ -80,13 +87,13 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
 
   const handleSaveGenerated = () => {
     onSaveWorkout({
-      ...dailyWorkout,
+      ...rawDailyWorkout,
       id: `saved-${Date.now()}`,
       isCustom: true,
       badge: 'Saved Mix',
       createdAt: new Date().toISOString(),
     });
-    setJustSavedId(dailyWorkout.id);
+    setJustSavedId(rawDailyWorkout.id);
   };
 
   return (
@@ -218,6 +225,31 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
           </View>
         </View>
 
+        {/* 5-Min Warm-up quick toggle */}
+        <View style={styles.warmupToggleRow}>
+          <View style={styles.warmupToggleLeft}>
+            <Ionicons
+              name="walk-outline"
+              size={16}
+              color={ZONE_STYLES.warmup.color}
+            />
+            <Text style={styles.warmupToggleLabel}>
+              5-Min Warm-up
+              <Text style={styles.warmupToggleHint}>
+                {includeWarmup
+                  ? ` · ${formatDurationHuman(dailyWorkout.totalDurationSec)} total`
+                  : ' · Off'}
+              </Text>
+            </Text>
+          </View>
+          <Switch
+            value={includeWarmup}
+            onValueChange={onToggleWarmup}
+            trackColor={{ false: COLORS.border, true: COLORS.accent }}
+            thumbColor={COLORS.white}
+          />
+        </View>
+
         {/* CTAs */}
         <Pressable
           style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.88 }]}
@@ -230,7 +262,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         <View style={styles.secondaryRow}>
           <Pressable
             style={styles.secondaryBtn}
-            onPress={() => onPreviewWorkout(dailyWorkout)}
+            onPress={() => onPreviewWorkout(rawDailyWorkout)}
           >
             <Ionicons name="list-outline" size={16} color={COLORS.textSecondary} />
             <Text style={styles.secondaryBtnText}>Preview Blocks</Text>
@@ -533,8 +565,35 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontWeight: '600',
   },
+  warmupToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  warmupToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  warmupToggleLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  warmupToggleHint: {
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
   primaryBtn: {
-    marginTop: 14,
+    marginTop: 12,
     backgroundColor: COLORS.accent,
     borderRadius: 16,
     paddingVertical: 15,

@@ -69,6 +69,7 @@ export const PACE_PRESETS: Record<RunnerMode, PaceProfile> = {
 export interface TreadCoachSettings extends CoachSettings {
   countdownEnabled: boolean; // 3-2-1 voice countdown before transitions
   speakTargetsEnabled: boolean; // Announce mph & incline % targets
+  includeFiveMinWarmup: boolean; // Prepend a 5-min warm-up before every workout
 }
 
 export interface TreadInterval extends BaseWorkoutInterval {
@@ -195,6 +196,53 @@ export function getPeakIncline(
     const target = resolveIntervalTarget(seg, profile);
     return Math.max(max, target.inclinePct);
   }, profile.flatIncline);
+}
+
+export const FIVE_MIN_WARMUP_SECONDS = 300;
+
+/**
+ * Normalizes a workout's leading warm-up according to the user's 5-min warm-up toggle.
+ * Strips any existing leading warm-up segments first so we never double up warm-ups.
+ */
+export function applyWarmupPreference(
+  workout: TreadWorkout,
+  includeFiveMinWarmup: boolean
+): TreadWorkout {
+  let firstNonWarmupIdx = 0;
+  while (
+    firstNonWarmupIdx < workout.intervals.length &&
+    workout.intervals[firstNonWarmupIdx].zone === 'warmup'
+  ) {
+    firstNonWarmupIdx += 1;
+  }
+
+  const coreIntervals = workout.intervals.slice(firstNonWarmupIdx);
+  // Guard against a custom workout that only has warm-up segments
+  const baseIntervals =
+    coreIntervals.length > 0 ? coreIntervals : workout.intervals;
+
+  const intervals: TreadInterval[] = includeFiveMinWarmup
+    ? [
+        {
+          id: `${workout.id}-warmup-5m`,
+          zone: 'warmup',
+          durationSec: FIVE_MIN_WARMUP_SECONDS,
+          incline: 1,
+          label: '5-Min Warm-up',
+          blockName: 'Warm-up · 5 min',
+          cueNote: 'Easy walk into a light jog to get loose',
+        },
+        ...baseIntervals,
+      ]
+    : baseIntervals;
+
+  const totalDurationSec = intervals.reduce((acc, s) => acc + s.durationSec, 0);
+
+  return {
+    ...workout,
+    intervals,
+    totalDurationSec,
+  };
 }
 
 export const FOCUS_META: Record<

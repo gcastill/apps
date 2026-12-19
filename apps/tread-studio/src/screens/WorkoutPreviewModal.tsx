@@ -6,12 +6,14 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TreadIntervalStrip } from '../components/TreadIntervalStrip';
 import {
+  applyWarmupPreference,
   estimateWorkoutDistanceMiles,
   FOCUS_META,
   getHighIntensitySeconds,
@@ -27,6 +29,8 @@ interface WorkoutPreviewModalProps {
   workout: TreadWorkout | null;
   profile: PaceProfile;
   history: CompletedTreadSession[];
+  includeWarmup: boolean;
+  onToggleWarmup: (val: boolean) => void;
   onClose: () => void;
   onStart: (workout: TreadWorkout) => void;
 }
@@ -35,18 +39,23 @@ export const WorkoutPreviewModal: React.FC<WorkoutPreviewModalProps> = ({
   workout,
   profile,
   history,
+  includeWarmup,
+  onToggleWarmup,
   onClose,
   onStart,
 }) => {
   const insets = useSafeAreaInsets();
   if (!workout) return null;
 
-  const focusMeta = FOCUS_META[workout.focus];
-  const estMiles = estimateWorkoutDistanceMiles(workout, profile);
-  const highIntensitySec = getHighIntensitySeconds(workout);
-  const peakInc = getPeakIncline(workout, profile);
+  const effectiveWorkout = applyWarmupPreference(workout, includeWarmup);
+  const focusMeta = FOCUS_META[effectiveWorkout.focus];
+  const estMiles = estimateWorkoutDistanceMiles(effectiveWorkout, profile);
+  const highIntensitySec = getHighIntensitySeconds(effectiveWorkout);
+  const peakInc = getPeakIncline(effectiveWorkout, profile);
 
-  const matchingSessions = history.filter((s) => s.workoutId === workout.id);
+  const matchingSessions = history.filter(
+    (s) => s.workoutId === effectiveWorkout.id
+  );
   const bestDistance = matchingSessions.reduce(
     (best, s) => Math.max(best, s.distanceMiles ?? 0),
     0
@@ -98,11 +107,38 @@ export const WorkoutPreviewModal: React.FC<WorkoutPreviewModalProps> = ({
             </View>
           ) : null}
 
+          {/* 5-Min Warm-up Toggle */}
+          <View style={styles.warmupRow}>
+            <View style={styles.warmupLeft}>
+              <View style={styles.warmupIconWrap}>
+                <Ionicons
+                  name="walk-outline"
+                  size={18}
+                  color={ZONE_STYLES.warmup.color}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.warmupTitle}>5-Min Warm-up</Text>
+                <Text style={styles.warmupSub}>
+                  {includeWarmup
+                    ? 'Prepends a 5m easy walk/jog at 1% incline'
+                    : 'Skipped · starts straight into Block 1'}
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={includeWarmup}
+              onValueChange={onToggleWarmup}
+              trackColor={{ false: COLORS.border, true: COLORS.accent }}
+              thumbColor={COLORS.white}
+            />
+          </View>
+
           {/* Stats row */}
           <View style={styles.statsRow}>
             <View style={styles.statCard}>
               <Text style={styles.statValue}>
-                {formatDurationHuman(workout.totalDurationSec)}
+                {formatDurationHuman(effectiveWorkout.totalDurationSec)}
               </Text>
               <Text style={styles.statLabel}>Total</Text>
             </View>
@@ -126,21 +162,23 @@ export const WorkoutPreviewModal: React.FC<WorkoutPreviewModalProps> = ({
 
           <View style={styles.stripWrap}>
             <TreadIntervalStrip
-              intervals={workout.intervals}
-              totalDurationSec={workout.totalDurationSec}
+              intervals={effectiveWorkout.intervals}
+              totalDurationSec={effectiveWorkout.totalDurationSec}
               height={12}
             />
           </View>
 
           <Text style={styles.sectionHeading}>
-            Interval Breakdown ({workout.intervals.length})
+            Interval Breakdown ({effectiveWorkout.intervals.length})
           </Text>
           <View style={styles.intervalsCard}>
-            {workout.intervals.map((seg, idx) => {
+            {effectiveWorkout.intervals.map((seg, idx) => {
               const zone = ZONE_STYLES[seg.zone];
               const target = resolveIntervalTarget(seg, profile);
               const prevBlock =
-                idx > 0 ? workout.intervals[idx - 1].blockName : undefined;
+                idx > 0
+                  ? effectiveWorkout.intervals[idx - 1].blockName
+                  : undefined;
               const showBlockHeader =
                 seg.blockName && seg.blockName !== prevBlock;
 
@@ -156,7 +194,7 @@ export const WorkoutPreviewModal: React.FC<WorkoutPreviewModalProps> = ({
                   <View
                     style={[
                       styles.intervalRow,
-                      idx < workout.intervals.length - 1 &&
+                      idx < effectiveWorkout.intervals.length - 1 &&
                         styles.intervalRowBorder,
                     ]}
                   >
@@ -200,7 +238,7 @@ export const WorkoutPreviewModal: React.FC<WorkoutPreviewModalProps> = ({
               styles.startBtn,
               pressed && { opacity: 0.88 },
             ]}
-            onPress={() => onStart(workout)}
+            onPress={() => onStart(effectiveWorkout)}
           >
             <Ionicons name="play" size={19} color={COLORS.white} />
             <Text style={styles.startBtnText}>Start Treadmill Workout</Text>
@@ -281,10 +319,47 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.warning,
   },
+  warmupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  warmupLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  warmupIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: ZONE_STYLES.warmup.softBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  warmupTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  warmupSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
   statsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 16,
+    marginTop: 12,
   },
   statCard: {
     flex: 1,

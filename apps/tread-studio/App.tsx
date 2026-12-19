@@ -6,11 +6,12 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
-import type {
-  CompletedTreadSession,
-  PaceProfile,
-  TreadCoachSettings,
-  TreadWorkout,
+import {
+  applyWarmupPreference,
+  type CompletedTreadSession,
+  type PaceProfile,
+  type TreadCoachSettings,
+  type TreadWorkout,
 } from './src/data/types';
 import { ActiveTreadScreen } from './src/screens/ActiveTreadScreen';
 import { BuilderScreen } from './src/screens/BuilderScreen';
@@ -109,10 +110,15 @@ function MainApp() {
     saveSessionHistory([]);
   }, []);
 
-  const handleStartWorkout = useCallback((workout: TreadWorkout) => {
-    setPreviewWorkout(null);
-    setActiveWorkout(workout);
-  }, []);
+  const handleStartWorkout = useCallback(
+    (workout: TreadWorkout, includeWarmupOverride?: boolean) => {
+      const useWarmup =
+        includeWarmupOverride ?? settings.includeFiveMinWarmup;
+      setPreviewWorkout(null);
+      setActiveWorkout(applyWarmupPreference(workout, useWarmup));
+    },
+    [settings.includeFiveMinWarmup]
+  );
 
   const handleSaveAndStart = useCallback(
     (workout: TreadWorkout) => {
@@ -143,6 +149,10 @@ function MainApp() {
           <TodayScreen
             profile={profile}
             history={history}
+            includeWarmup={settings.includeFiveMinWarmup}
+            onToggleWarmup={(val) =>
+              handleUpdateSettings({ includeFiveMinWarmup: val })
+            }
             onStartWorkout={handleStartWorkout}
             onPreviewWorkout={setPreviewWorkout}
             onSaveWorkout={handleSaveCustomWorkout}
@@ -235,6 +245,10 @@ function MainApp() {
         workout={previewWorkout}
         profile={profile}
         history={history}
+        includeWarmup={settings.includeFiveMinWarmup}
+        onToggleWarmup={(val) =>
+          handleUpdateSettings({ includeFiveMinWarmup: val })
+        }
         onClose={() => setPreviewWorkout(null)}
         onStart={handleStartWorkout}
       />

@@ -21,6 +21,7 @@ export const DEFAULT_TREAD_SETTINGS: TreadCoachSettings = {
   ...DEFAULT_COACH_SETTINGS,
   countdownEnabled: true,
   speakTargetsEnabled: true,
+  includeFiveMinWarmup: true,
 };
 
 export const DEFAULT_PACE_PROFILE: PaceProfile = PACE_PRESETS.jogger;

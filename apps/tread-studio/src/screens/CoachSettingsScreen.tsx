@@ -232,7 +232,24 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
 
       {/* Audio & Cue Controls */}
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Voice Coach &amp; Cues</Text>
+        <Text style={styles.sectionTitle}>Workout &amp; Voice Coach</Text>
+
+        <View style={[styles.row, styles.rowBorder]}>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>5-Min Warm-up</Text>
+            <Text style={styles.rowSub}>
+              Starts every treadmill workout with a 5-minute warm-up at 1% incline
+            </Text>
+          </View>
+          <Switch
+            value={settings.includeFiveMinWarmup}
+            onValueChange={(val) =>
+              onUpdateSettings({ includeFiveMinWarmup: val })
+            }
+            trackColor={{ false: COLORS.border, true: COLORS.accent }}
+            thumbColor={COLORS.white}
+          />
+        </View>
 
         <View style={[styles.row, styles.rowBorder]}>
           <View style={styles.rowText}>
