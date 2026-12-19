@@ -376,13 +376,13 @@ function bindEvents() {
   document.querySelectorAll('.hm-span-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.settings.heatmapSpan = Number(btn.getAttribute('data-hm-span')) || 26;
-      renderHeatmap(getFilteredGames());
+      renderHeatmap();
     });
   });
   document.querySelectorAll('.hm-mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.settings.heatmapMode = btn.getAttribute('data-hm-mode');
-      renderHeatmap(getFilteredGames());
+      renderHeatmap();
     });
   });
 

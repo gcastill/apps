@@ -212,13 +212,14 @@ export function renderOverview(games) {
   }
 
   renderWdlPeriodChart(games);
-  renderHeatmap(games);
+  renderHeatmap();
   renderColorChart(games);
   renderTerminationChart(games);
   renderPhaseInsights(games);
 }
 
-export function renderHeatmap(games) {
+export function renderHeatmap() {
+  const games = getFilteredGames({ ignoreDateRange: true });
   const container = document.getElementById('heatmap-grid-container');
   const legendEl = document.getElementById('heatmap-legend');
   const subEl = document.getElementById('heatmap-subtitle');

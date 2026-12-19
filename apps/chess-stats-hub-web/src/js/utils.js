@@ -162,11 +162,14 @@ export function buildEloDeltaMap(allGames) {
   return map;
 }
 
-export function getFilteredGames() {
+export function getFilteredGames({ ignoreDateRange = false } = {}) {
   const all = getActiveSourceGames();
   const now = Date.now();
   const rangeDays = { '7d': 7, '30d': 30, '90d': 90, '180d': 180 };
-  const cutoff = rangeDays[state.filters.dateRange] ? now - rangeDays[state.filters.dateRange] * 86400000 : 0;
+  const cutoff =
+    !ignoreDateRange && rangeDays[state.filters.dateRange]
+      ? now - rangeDays[state.filters.dateRange] * 86400000
+      : 0;
 
   return all.filter((g) => {
     if (state.filters.accountId !== 'all' && g.accountId !== state.filters.accountId) return false;
