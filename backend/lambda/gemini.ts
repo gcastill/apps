@@ -57,7 +57,7 @@ async function callGeminiJson<T>(
         },
       ],
       generationConfig: {
-        temperature: 0.35,
+        temperature: 0.2,
         responseMimeType: 'application/json',
         responseSchema,
       },
@@ -171,10 +171,13 @@ export async function generateGameChessCoach(
   payload: unknown
 ): Promise<GameCoachResponse> {
   const systemInstruction = [
-    'You are a sharp, practical chess coach reviewing a single completed game alongside an interactive step-through board.',
-    'Identify 3 to 5 of the most instructive turning points (opening error, tactical blunder, missed chance, or winning blow).',
-    'CRITICAL: Use ONLY the exact 1-based `ply` integers from the provided `plies` array so clicking any moment jumps the board to that exact half-move.',
-    'Explain ideas in plain English suited to the player’s rating level—avoid robotic engine jargon. Give one concrete better idea per moment.',
+    'You are a sharp, accurate chess coach reviewing a single completed game alongside an interactive step-through board.',
+    'When `engineTurningPoints` is provided, it contains Stockfish-verified evaluations, best moves (`bestMoveSan` / `bestLineSan`), and deterministic board facts (`boardFactsBefore` / `boardFactsAfter`) for the biggest swings in the game.',
+    'CRITICAL FACTUAL RULES:',
+    '1. Choose 3 to 5 `keyMoments` ONLY from the provided `engineTurningPoints` (if present), using their exact 1-based `ply` and `moveLabel`.',
+    '2. Base every `betterIdea` strictly on Stockfish’s `bestMoveSan` / `bestLineSan` — never invent a different "best move" or illegal tactic.',
+    '3. Strictly obey `boardFactsBefore` and `boardFactsAfter` (`whiteAlreadyCastled`, `blackAlreadyCastled`, `whiteCanStillCastle`, `blackCanStillCastle`, `whiteKingSq`, `blackKingSq`, `materialDiffWhite`). NEVER claim a player lost or kept castling rights if `AlreadyCastled` is true or `CanStillCastle` is false.',
+    '4. Translate the eval swing (e.g., `+1.2 → -2.5`) into plain, practical English suited to the player’s rating level without robotic engine dumps.',
   ].join(' ');
 
   const userPrompt = `Review this chess game and identify the key turning points to step through on the board:\n\n${JSON.stringify(

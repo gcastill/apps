@@ -279,7 +279,32 @@ export async function handler(
       });
     }
 
-    // POST /ai/chess-game — Gemini Per-Game Coach (persisted forever per gameId + daily cap)
+    // GET /ai/chess-game?gameId=... — Return persisted Stockfish-grounded per-game coaching (0 Gemini calls)
+    if (method === 'GET' && rawPath === '/ai/chess-game') {
+      const rawGameId = event.queryStringParameters?.gameId?.trim().slice(0, 120);
+      if (!rawGameId) {
+        return jsonResponse(400, { error: 'Missing gameId query parameter' });
+      }
+      const insightKey = `game:v2:${rawGameId}`;
+      const existing = await query<AiInsightRow>(
+        `SELECT insight_key, kind, model, payload, created_at
+         FROM ai_insights
+         WHERE user_id = $1 AND insight_key = $2`,
+        [user.userId, insightKey]
+      );
+      if (existing.rows.length === 0) {
+        return jsonResponse(200, { coaching: null, cached: false });
+      }
+      const row = existing.rows[0];
+      return jsonResponse(200, {
+        coaching: row.payload,
+        cached: true,
+        model: row.model,
+        createdAt: row.created_at,
+      });
+    }
+
+    // POST /ai/chess-game — Stockfish-Grounded Per-Game Coach (persisted forever per gameId + daily cap)
     if (method === 'POST' && rawPath === '/ai/chess-game') {
       const body = parseJsonBody<Record<string, unknown>>(event.body);
       if (!body) {
@@ -290,7 +315,7 @@ export async function handler(
         typeof body.gameId === 'string' && body.gameId.trim()
           ? body.gameId.trim().slice(0, 120)
           : null;
-      const insightKey = rawGameId ? `game:${rawGameId}` : null;
+      const insightKey = rawGameId ? `game:v2:${rawGameId}` : null;
 
       if (insightKey) {
         const existing = await query<AiInsightRow>(

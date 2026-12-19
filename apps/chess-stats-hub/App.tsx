@@ -36,7 +36,7 @@ const APP_ORIGIN = 'https://chess-stats-hub.twistedmixes.workers.dev';
 const APP_URL = `${APP_ORIGIN}/?app=1`;
 const WEB_SESSION_STORAGE_KEY = 'chess_stats_hub_cloud_session_v1';
 
-type WebTabKey = 'overview' | 'openings' | 'timetilt' | 'games' | 'analyzer';
+type WebTabKey = 'overview' | 'coach' | 'openings' | 'timetilt' | 'games' | 'analyzer';
 
 interface NativeUiState {
   authenticated: boolean;
@@ -200,7 +200,7 @@ function ChessStatsHubShell() {
               : prev.authenticated,
           activeTab:
             typeof msg?.activeTab === 'string' &&
-            ['overview', 'openings', 'timetilt', 'games', 'analyzer'].includes(
+            ['overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(
               msg.activeTab
             )
               ? (msg.activeTab as WebTabKey)
@@ -281,6 +281,23 @@ function ChessStatsHubShell() {
           </View>
 
           <View style={styles.topActions}>
+            <Pressable
+              onPress={() =>
+                callBridge("window.__chessHubBridge.switchTab('coach');")
+              }
+              style={[
+                styles.iconBtn,
+                uiState.activeTab === 'coach' && styles.iconBtnActive,
+              ]}
+              accessibilityLabel="Coach Insights"
+            >
+              <Ionicons
+                name="sparkles"
+                size={16}
+                color={uiState.activeTab === 'coach' ? '#10B981' : '#CBD5E1'}
+              />
+            </Pressable>
+
             <Pressable
               onPress={() => callBridge('window.__chessHubBridge.toggleZen();')}
               style={[

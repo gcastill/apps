@@ -175,6 +175,10 @@
             <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
             <span>Overview</span>
           </button>
+          <button type="button" role="tab" data-tab="coach" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>Coach</span>
+          </button>
           <button type="button" role="tab" data-tab="openings" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
             <i data-lucide="book-open" class="w-4 h-4"></i>
             <span>Openings</span>
@@ -245,30 +249,6 @@
 
     <!-- TAB 1: OVERVIEW -->
     <div id="tab-overview" class="space-y-5">
-      <!-- AI Weekly Coach Card (Gemini via AWS) -->
-      <section id="ai-weekly-card" class="glass-card rounded-2xl p-4 sm:p-5 space-y-3 border border-emerald-500/25">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <i data-lucide="sparkles" class="w-4 h-4"></i>
-            </div>
-            <div>
-              <h3 class="text-sm sm:text-base font-bold text-white leading-tight">AI Weekly Coach</h3>
-              <p class="text-xs text-slate-400">Powered by Gemini · Spot repeating tactical leaks &amp; jump straight to the board</p>
-            </div>
-          </div>
-          <button id="ai-weekly-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm cursor-pointer">
-            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-            <span>Generate Weekly Insights</span>
-          </button>
-        </div>
-        <div id="ai-weekly-body">
-          <p class="text-xs text-slate-400">
-            Click <span class="text-emerald-300 font-semibold">Generate Weekly Insights</span> to get a coaching briefing across your last 7 days with clickable jump links into the interactive Game Analyzer.
-          </p>
-        </div>
-      </section>
-
       <!-- KPI Cards (Clickable Drill-Down) -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <button id="kpi-card-total" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
@@ -451,6 +431,32 @@
           <canvas id="phase-chart"></canvas>
         </div>
       </div>
+    </div>
+
+    <!-- TAB 1B: AI COACH -->
+    <div id="tab-coach" class="hidden space-y-5">
+      <section id="ai-weekly-card" class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 border border-emerald-500/25">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-sm sm:text-base font-bold text-white leading-tight">Weekly Coach Briefing</h3>
+              <p class="text-xs text-slate-400">Spot repeating tactical leaks, clock habits &amp; jump straight to the board</p>
+            </div>
+          </div>
+          <button id="ai-weekly-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm cursor-pointer">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>Generate Weekly Insights</span>
+          </button>
+        </div>
+        <div id="ai-weekly-body">
+          <p class="text-xs text-slate-400">
+            Click <span class="text-emerald-300 font-semibold">Generate Weekly Insights</span> to get a coaching briefing across your last 7 days with clickable jump links into the interactive Game Analyzer.
+          </p>
+        </div>
+      </section>
     </div>
 
     <!-- TAB 2: OPENINGS -->
@@ -984,7 +990,7 @@
             </div>
             <div id="ai-game-body">
               <p class="text-xs text-slate-400">
-                Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Gemini breakdown with clickable turning points that jump this board straight to each critical move.
+                Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Stockfish-grounded breakdown with clickable turning points that jump this board straight to each critical move.
               </p>
             </div>
           </div>

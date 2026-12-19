@@ -102,7 +102,7 @@ function renderAll() {
     zenLabel.textContent = state.settings.zenMode ? 'Zen: On' : 'Zen Mode';
   }
 
-  const tabs = ['overview', 'openings', 'timetilt', 'games', 'analyzer'];
+  const tabs = ['overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'];
   tabs.forEach((t) => {
     const panel = document.getElementById(`tab-${t}`);
     if (panel) panel.classList.toggle('hidden', state.settings.activeTab !== t);
@@ -637,7 +637,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 if (typeof window !== 'undefined') {
   window.__chessHubBridge = {
     switchTab(tab) {
-      if (!['overview', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;
+      if (!['overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;
       state.settings.activeTab = tab;
       renderAll();
       window.scrollTo({ top: 0, behavior: 'instant' });

@@ -1,9 +1,10 @@
 // ============================================================================
-// AI Chess Coach (Gemini via AWS Backend) — Weekly Summary & Per-Game Board Coach
+// AI Chess Coach — Weekly Briefing & Stockfish-Grounded Per-Game Board Coach
 // ============================================================================
 
 import { state } from './state.js';
 import {
+  fetchSavedGameAiCoach,
   fetchSavedWeeklyAiCoach,
   requestGameAiCoach,
   requestWeeklyAiCoach
@@ -19,6 +20,8 @@ import {
 } from './utils.js';
 import { getGameTimeStats } from './time-stats.js';
 import { jumpToAnalyzerPly, openGameInAnalyzer } from './analyzer-ui.js';
+import { formatEvalScore, scanGameWithStockfish } from './engine.js';
+import { uciPvToSan } from './analyzer.js';
 
 let weeklyBusy = false;
 let gameBusy = false;
@@ -192,7 +195,6 @@ function formatCoachTimestamp(iso) {
 }
 
 function buildCoachMetaBar(res, isWeekly = false) {
-  const model = res?.model || 'gemini-3.5-flash-lite';
   const savedLabel = res?.cached ? 'Saved in Cloud' : 'Freshly generated';
   const badgeClass = res?.cached
     ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
@@ -208,7 +210,6 @@ function buildCoachMetaBar(res, isWeekly = false) {
     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="px-2 py-0.5 rounded-full border font-medium ${badgeClass}">${savedLabel}</span>
-        <span class="px-2 py-0.5 rounded-full border border-slate-700/80 bg-board-950/70 font-mono text-[10px] text-slate-300">${escapeHtml(model)}</span>
         ${createdStr ? `<span>${escapeHtml(createdStr)}</span>` : ''}
       </div>
       ${cooldownNote}
@@ -316,6 +317,144 @@ export async function loadSavedWeeklyCoach(onRenderAll) {
   }
 }
 
+const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
+function extractFenFacts(fen, whiteCastled, blackCastled) {
+  if (!fen || typeof fen !== 'string') return null;
+  const parts = fen.split(' ');
+  const board = parts[0] || '';
+  const castling = parts[2] || '-';
+  const ranks = board.split('/');
+  let whiteKingSq = null;
+  let blackKingSq = null;
+  let materialWhite = 0;
+
+  for (let r = 0; r < ranks.length; r++) {
+    let file = 0;
+    for (const ch of ranks[r]) {
+      if (ch >= '1' && ch <= '8') {
+        file += Number(ch);
+      } else {
+        const sq = `${String.fromCharCode(97 + file)}${8 - r}`;
+        const lower = ch.toLowerCase();
+        if (ch === 'K') whiteKingSq = sq;
+        else if (ch === 'k') blackKingSq = sq;
+        const val = PIECE_VAL[lower] || 0;
+        if (val) materialWhite += ch === lower ? -val : val;
+        file++;
+      }
+    }
+  }
+
+  return {
+    whiteKingSq,
+    blackKingSq,
+    whiteAlreadyCastled: Boolean(whiteCastled),
+    blackAlreadyCastled: Boolean(blackCastled),
+    whiteCanStillCastle: castling.includes('K') || castling.includes('Q'),
+    blackCanStillCastle: castling.includes('k') || castling.includes('q'),
+    materialDiffWhite: materialWhite
+  };
+}
+
+function evalToComparableCp(ev) {
+  if (!ev) return 0;
+  if (ev.mate !== null && ev.mate !== undefined) {
+    return ev.mate > 0 ? 1200 : -1200;
+  }
+  return Math.max(-1000, Math.min(1000, ev.scoreCp ?? 0));
+}
+
+async function enrichPayloadWithStockfish(payload, positions, onProgress) {
+  const maxPositions = Math.min(positions.length, 101); // up to 100 plies
+  const slice = positions.slice(0, maxPositions);
+  const fens = slice.map((p) => p.fen).filter(Boolean);
+  if (fens.length < 2) return payload;
+
+  const evals = await scanGameWithStockfish(fens, { depth: 10, onProgress });
+  if (!evals || evals.length !== fens.length) return payload;
+
+  let whiteCastled = false;
+  let blackCastled = false;
+  const moveDiagnostics = [];
+
+  for (let i = 1; i < slice.length; i++) {
+    const pos = slice[i];
+    const prevPos = slice[i - 1];
+    const san = pos.san || '';
+    const side = i % 2 === 1 ? 'white' : 'black';
+
+    const beforeFacts = extractFenFacts(prevPos.fen, whiteCastled, blackCastled);
+    if (san.startsWith('O-O')) {
+      if (side === 'white') whiteCastled = true;
+      else blackCastled = true;
+    }
+    const afterFacts = extractFenFacts(pos.fen, whiteCastled, blackCastled);
+
+    const evBefore = evals[i - 1];
+    const evAfter = evals[i];
+    const cpBefore = evalToComparableCp(evBefore);
+    const cpAfter = evalToComparableCp(evAfter);
+    // Positive cpLoss means the mover's position got worse
+    const cpLoss = side === 'white' ? cpBefore - cpAfter : cpAfter - cpBefore;
+    const bestPvSan = evBefore?.pv?.length ? uciPvToSan(prevPos.fen, evBefore.pv.slice(0, 5)) : [];
+    const bestMoveSan = bestPvSan[0] || null;
+    const playedWasBest = Boolean(bestMoveSan && san && bestMoveSan.replace(/[+#]/g, '') === san.replace(/[+#]/g, ''));
+
+    moveDiagnostics.push({
+      ply: i,
+      moveLabel: `${Math.floor((i - 1) / 2) + 1}${side === 'white' ? '.' : '...'} ${san}`,
+      side,
+      san,
+      evalBeforeWhite: formatEvalScore(evBefore.scoreCp, evBefore.mate),
+      evalAfterWhite: formatEvalScore(evAfter.scoreCp, evAfter.mate),
+      cpLoss: Math.max(0, Math.round(cpLoss)),
+      playedWasBest,
+      bestMoveSan,
+      bestLineSan: bestPvSan.join(' '),
+      fenBefore: prevPos.fen,
+      fenAfter: pos.fen,
+      boardFactsBefore: beforeFacts,
+      boardFactsAfter: afterFacts
+    });
+  }
+
+  // Pick top 8 engine-verified turning points (prioritizing player's mistakes + largest swings)
+  const playerColor = payload.playerColor === 'black' ? 'black' : 'white';
+  const scored = moveDiagnostics
+    .filter((m) => m.cpLoss >= 75 && !m.playedWasBest)
+    .map((m) => ({
+      ...m,
+      priority: m.cpLoss * (m.side === playerColor ? 1.25 : 1.0)
+    }))
+    .sort((a, b) => b.priority - a.priority)
+    .slice(0, 8)
+    .sort((a, b) => a.ply - b.ply)
+    .map(({ priority: _p, ...rest }) => rest);
+
+  const playerMoves = moveDiagnostics.filter((m) => m.side === playerColor);
+  const blunders = playerMoves.filter((m) => m.cpLoss >= 250).length;
+  const mistakes = playerMoves.filter((m) => m.cpLoss >= 120 && m.cpLoss < 250).length;
+  const avgCpLoss =
+    playerMoves.length > 0
+      ? Math.round(playerMoves.reduce((s, m) => s + m.cpLoss, 0) / playerMoves.length)
+      : 0;
+
+  return {
+    ...payload,
+    stockfishGrounded: true,
+    engineSummary: {
+      depth: 10,
+      playerAvgCpLoss: avgCpLoss,
+      playerBlunders: blunders,
+      playerMistakes: mistakes,
+      whiteCastledInGame: whiteCastled,
+      blackCastledInGame: blackCastled
+    },
+    engineTurningPoints: scored
+  };
+}
+
 function buildCurrentGamePayload() {
   const an = state.analyzer;
   if (!an.analysis || !Array.isArray(an.analysis.positions)) return null;
@@ -419,7 +558,7 @@ export function resetGameCoachPanel() {
   }
   body.innerHTML = `
     <p class="text-xs text-slate-400">
-      Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Gemini breakdown with clickable turning points that jump this board straight to each critical move.
+      Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Stockfish-grounded breakdown with clickable turning points that jump this board straight to each critical move.
     </p>
   `;
 }
@@ -444,7 +583,7 @@ export function bindAiCoachEvents(onRenderAll) {
     weeklyBtn.disabled = true;
     weeklyBtn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Analyzing...</span>`;
     if (body) {
-      body.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">Gemini is reviewing your recent games, openings, and clock pacing…</div>`;
+      body.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">Reviewing your recent games, openings, and clock pacing…</div>`;
     }
     refreshIcons();
 
@@ -482,15 +621,35 @@ export function bindAiCoachEvents(onRenderAll) {
     const body = document.getElementById('ai-game-body');
     const origHtml = gameBtn.innerHTML;
     gameBtn.disabled = true;
-    gameBtn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Coaching...</span>`;
+    gameBtn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Analyzing...</span>`;
     if (body) {
-      body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">Gemini is stepping through this game to find key turning points…</div>`;
+      body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">Checking saved coaching…</div>`;
     }
     refreshIcons();
 
     try {
-      const res = await requestGameAiCoach(payload);
       const cacheKey = state.analyzer.selectedGameId || state.analyzer.analysis?.meta?.title || '';
+      let res = null;
+      if (payload.gameId) {
+        const saved = await fetchSavedGameAiCoach(payload.gameId).catch(() => null);
+        if (saved?.coaching) {
+          res = saved;
+        }
+      }
+
+      if (!res) {
+        const positions = state.analyzer.analysis?.positions || [];
+        const enriched = await enrichPayloadWithStockfish(payload, positions, (done, total) => {
+          if (body) {
+            body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">Scanning game with Stockfish (${done}/${total})…</div>`;
+          }
+        });
+        if (body) {
+          body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">Writing Stockfish-grounded coaching breakdown…</div>`;
+        }
+        res = await requestGameAiCoach(enriched);
+      }
+
       if (cacheKey) gameCoachCache.set(cacheKey, res);
       renderGameCoachResult(res);
       if (res?.cached) {

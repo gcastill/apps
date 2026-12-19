@@ -239,3 +239,141 @@ export function evalToWhitePercent(scoreCp, mate) {
   const winProb = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * scoreCp)) - 1);
   return Math.max(4, Math.min(96, winProb));
 }
+
+function createSinglePvWorker(cdnIndex = 0) {
+  return new Promise((resolve, reject) => {
+    if (cdnIndex >= STOCKFISH_CDNS.length) {
+      reject(new Error('Stockfish engine unavailable'));
+      return;
+    }
+    const url = STOCKFISH_CDNS[cdnIndex];
+    const bootstrap = `
+      try {
+        importScripts('${url}');
+      } catch (err) {
+        self.postMessage('__SF_LOAD_ERROR__:' + (err && err.message ? err.message : String(err)));
+      }
+    `;
+    let worker = null;
+    let blobUrl = null;
+    let settled = false;
+
+    const cleanupAndRetry = () => {
+      if (settled) return;
+      settled = true;
+      try { worker?.terminate(); } catch {}
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      createSinglePvWorker(cdnIndex + 1).then(resolve, reject);
+    };
+
+    try {
+      const blob = new Blob([bootstrap], { type: 'application/javascript' });
+      blobUrl = URL.createObjectURL(blob);
+      worker = new Worker(blobUrl);
+
+      const timer = setTimeout(() => {
+        if (!settled) cleanupAndRetry();
+      }, 9000);
+
+      worker.onerror = () => {
+        clearTimeout(timer);
+        cleanupAndRetry();
+      };
+
+      worker.onmessage = (evt) => {
+        const line = typeof evt.data === 'string' ? evt.data.trim() : '';
+        if (!line) return;
+        if (line.startsWith('__SF_LOAD_ERROR__')) {
+          clearTimeout(timer);
+          cleanupAndRetry();
+          return;
+        }
+        if (line === 'uciok') {
+          worker.postMessage('setoption name MultiPV value 1');
+          worker.postMessage('isready');
+          return;
+        }
+        if (line === 'readyok') {
+          settled = true;
+          clearTimeout(timer);
+          resolve({ worker, blobUrl });
+        }
+      };
+
+      worker.postMessage('uci');
+    } catch {
+      cleanupAndRetry();
+    }
+  });
+}
+
+function evalSingleFenOnWorker(worker, fen, depth) {
+  return new Promise((resolve) => {
+    const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const sign = turn === 'b' ? -1 : 1;
+    let latest = { scoreCp: 0, mate: null, bestMoveUci: null, pv: [] };
+
+    const timer = setTimeout(() => {
+      worker.postMessage('stop');
+      resolve(latest);
+    }, 4500);
+
+    worker.onmessage = (evt) => {
+      const line = typeof evt.data === 'string' ? evt.data.trim() : '';
+      if (!line) return;
+      if (line.startsWith('info ') && line.includes(' score ') && line.includes(' pv ')) {
+        const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
+        const pvMatch = line.match(/\bpv\s+(.+)$/);
+        if (scoreMatch && pvMatch) {
+          const scoreType = scoreMatch[1];
+          const whiteVal = parseInt(scoreMatch[2], 10) * sign;
+          const pv = pvMatch[1].trim().split(/\s+/);
+          latest = {
+            scoreCp: scoreType === 'cp' ? whiteVal : null,
+            mate: scoreType === 'mate' ? whiteVal : null,
+            bestMoveUci: pv[0] || null,
+            pv
+          };
+        }
+      } else if (line.startsWith('bestmove')) {
+        clearTimeout(timer);
+        const bm = line.split(/\s+/)[1];
+        if (!latest.bestMoveUci && bm && bm !== '(none)') {
+          latest.bestMoveUci = bm;
+        }
+        resolve(latest);
+      }
+    };
+
+    worker.postMessage(`position fen ${fen}`);
+    worker.postMessage(`go depth ${depth}`);
+  });
+}
+
+/**
+ * Fast client-side Stockfish scan over a game's FEN positions (MultiPV=1).
+ * Returns an array of evaluations aligned 1:1 with `fens`, or null if unavailable.
+ */
+export async function scanGameWithStockfish(fens, { depth = 10, onProgress } = {}) {
+  if (!Array.isArray(fens) || fens.length === 0) return null;
+  let handle = null;
+  try {
+    handle = await createSinglePvWorker(0);
+    const results = [];
+    for (let i = 0; i < fens.length; i++) {
+      const ev = await evalSingleFenOnWorker(handle.worker, fens[i], depth);
+      results.push(ev);
+      if (typeof onProgress === 'function') {
+        onProgress(i + 1, fens.length);
+      }
+    }
+    return results;
+  } catch {
+    return null;
+  } finally {
+    if (handle) {
+      try { handle.worker.terminate(); } catch {}
+      if (handle.blobUrl) URL.revokeObjectURL(handle.blobUrl);
+    }
+  }
+}

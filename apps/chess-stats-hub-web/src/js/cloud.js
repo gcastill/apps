@@ -335,6 +335,13 @@ export async function requestWeeklyAiCoach(payload) {
   });
 }
 
+export async function fetchSavedGameAiCoach(gameId) {
+  if (!gameId) return null;
+  return authedApiFetch(`/ai/chess-game?gameId=${encodeURIComponent(gameId)}`, {
+    method: 'GET'
+  });
+}
+
 export async function requestGameAiCoach(payload) {
   return authedApiFetch('/ai/chess-game', {
     method: 'POST',
