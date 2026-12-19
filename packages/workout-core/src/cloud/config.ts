@@ -10,5 +10,6 @@ export const CLOUD_CONFIG = {
     c25k: 'c25k',
     'pushup-100': 'pushup100',
     'tread-studio': 'treadstudio',
-  } as Record<FitnessAppId, string>,
+    'chess-stats-hub': 'chessstatshub',
+  } as Record<CloudAppId, string>,
 } as const;

@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Chess Stats Hub",
+    "slug": "chess-stats-hub",
+    "scheme": "chessstatshub",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0F14",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gcastill.chessstatshub"
+    },
+    "android": {
+      "package": "com.gcastill.chessstatshub",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0F14",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-web-browser"
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/730f3739-e051-4945-8402-746c32125d06"
+    },
+    "owner": "twistedmixes",
+    "extra": {
+      "eas": {
+        "projectId": "730f3739-e051-4945-8402-746c32125d06"
+      }
+    }
+  }
+}

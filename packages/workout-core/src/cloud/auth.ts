@@ -3,7 +3,7 @@ import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-import { CLOUD_CONFIG, type FitnessAppId } from './config';
+import { CLOUD_CONFIG, type CloudAppId } from './config';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -124,7 +124,7 @@ export async function saveAuthSession(
 }
 
 export async function signInWithGoogle(
-  appId: FitnessAppId
+  appId: CloudAppId
 ): Promise<StoredAuthSession> {
   const isWeb = Platform.OS === 'web';
   const clientId = isWeb

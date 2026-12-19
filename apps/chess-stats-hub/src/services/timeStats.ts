@@ -1,8 +1,6 @@
-// ============================================================================
-// Game Clock & Time-Spent Analytics (Thinking vs. Waiting + Phase Pacing)
-// ============================================================================
+import type { GameTimeStats, PieceColor, TimeClass } from '../types';
 
-export function parseClockTokenToSec(str) {
+export function parseClockTokenToSec(str: string): number | null {
   if (!str || typeof str !== 'string') return null;
   const parts = str.trim().split(':').map(Number);
   if (parts.some((n) => !Number.isFinite(n))) return null;
@@ -12,8 +10,14 @@ export function parseClockTokenToSec(str) {
   return null;
 }
 
-export function parseTimeControlSec(tcRaw) {
-  if (!tcRaw || typeof tcRaw !== 'string') return { initialSec: null, incSec: 0, isDaily: false };
+export function parseTimeControlSec(tcRaw: string | undefined): {
+  initialSec: number | null;
+  incSec: number;
+  isDaily: boolean;
+} {
+  if (!tcRaw || typeof tcRaw !== 'string') {
+    return { initialSec: null, incSec: 0, isDaily: false };
+  }
   const s = tcRaw.trim();
   if (s.includes('/') || s === '-' || s.toLowerCase() === 'daily') {
     return { initialSec: null, incSec: 0, isDaily: true };
@@ -22,13 +26,20 @@ export function parseTimeControlSec(tcRaw) {
   if (!m) return { initialSec: null, incSec: 0, isDaily: false };
   const initialSec = parseInt(m[1], 10);
   const incSec = m[2] ? parseInt(m[2], 10) : 0;
-  if (!Number.isFinite(initialSec) || initialSec <= 0) return { initialSec: null, incSec: 0, isDaily: false };
+  if (!Number.isFinite(initialSec) || initialSec <= 0) {
+    return { initialSec: null, incSec: 0, isDaily: false };
+  }
   if (initialSec >= 86400) return { initialSec, incSec, isDaily: true };
   return { initialSec, incSec, isDaily: false };
 }
 
-export function extractTimeStatsFromClocks(clocksSec, initialSec, incSec, myColor) {
-  if (!Array.isArray(clocksSec) || clocksSec.length < 2 || !initialSec || initialSec <= 0) {
+export function extractTimeStatsFromClocks(
+  clocksSec: number[],
+  initialSec: number,
+  incSec: number,
+  myColor: PieceColor
+): GameTimeStats | null {
+  if (!Array.isArray(clocksSec) || clocksSec.length < 2 || initialSec <= 0) {
     return null;
   }
 
@@ -39,25 +50,27 @@ export function extractTimeStatsFromClocks(clocksSec, initialSec, incSec, myColo
   let myMoves = 0;
   let oppMoves = 0;
 
-  const myPhaseSec = [0, 0, 0];
-  const myPhaseMoves = [0, 0, 0];
-  const oppPhaseSec = [0, 0, 0];
-  const oppPhaseMoves = [0, 0, 0];
+  const myPhaseSec: [number, number, number] = [0, 0, 0];
+  const myPhaseMoves: [number, number, number] = [0, 0, 0];
+  const oppPhaseSec: [number, number, number] = [0, 0, 0];
+  const oppPhaseMoves: [number, number, number] = [0, 0, 0];
   const maxSaneMoveSec = initialSec + incSec * 2 + 120;
 
   for (let i = 0; i < clocksSec.length; i++) {
     const curr = clocksSec[i];
-    if (curr === null || !Number.isFinite(curr) || curr < 0) continue;
+    if (!Number.isFinite(curr) || curr < 0) continue;
 
     const isWhitePly = i % 2 === 0;
     const moveNum = Math.floor(i / 2) + 1;
-    const phaseIdx = moveNum <= 10 ? 0 : moveNum <= 30 ? 1 : 2;
+    const phaseIdx: 0 | 1 | 2 = moveNum <= 10 ? 0 : moveNum <= 30 ? 1 : 2;
     const prev = isWhitePly ? prevW : prevB;
 
-    let spent;
+    let spent: number;
     if (i < 2) {
-      // On move 1, some platforms add increment after the move while others don't start clock until move 1
-      spent = curr > initialSec ? Math.max(0, initialSec + incSec - curr) : Math.max(0, initialSec - curr);
+      spent =
+        curr > initialSec
+          ? Math.max(0, initialSec + incSec - curr)
+          : Math.max(0, initialSec - curr);
     } else {
       spent = Math.max(0, prev + incSec - curr);
     }
@@ -92,17 +105,24 @@ export function extractTimeStatsFromClocks(clocksSec, initialSec, incSec, myColo
     myMoves,
     oppMoves,
     phases: {
-      mySec: myPhaseSec.map((v) => Math.round(v * 10) / 10),
+      mySec: [
+        Math.round(myPhaseSec[0] * 10) / 10,
+        Math.round(myPhaseSec[1] * 10) / 10,
+        Math.round(myPhaseSec[2] * 10) / 10,
+      ],
       myMoves: myPhaseMoves,
-      oppSec: oppPhaseSec.map((v) => Math.round(v * 10) / 10),
-      oppMoves: oppPhaseMoves
-    }
+      oppSec: [
+        Math.round(oppPhaseSec[0] * 10) / 10,
+        Math.round(oppPhaseSec[1] * 10) / 10,
+        Math.round(oppPhaseSec[2] * 10) / 10,
+      ],
+      oppMoves: oppPhaseMoves,
+    },
   };
 }
 
-function parsePgnWallClockSec(pgn) {
-  if (!pgn || typeof pgn !== 'string') return null;
-  const getTag = (tag) => {
+function parsePgnWallClockSec(pgn: string): number | null {
+  const getTag = (tag: string): string => {
     const m = pgn.match(new RegExp(`\\[${tag}\\s+"([^"]+)"\\]`));
     return m ? m[1] : '';
   };
@@ -118,23 +138,34 @@ function parsePgnWallClockSec(pgn) {
   return sec >= 0 && sec <= 14400 ? Math.round(sec) : null;
 }
 
-export function parsePgnTimeStats(pgn, timeControl, myColor, timeClass) {
-  if (timeClass === 'daily' || !pgn || typeof pgn !== 'string') return null;
-
+export function parsePgnTimeStats(
+  pgn: string | undefined,
+  timeControl: string | undefined,
+  myColor: PieceColor,
+  timeClass: TimeClass
+): GameTimeStats | null {
+  if (timeClass === 'daily' || !pgn) return null;
   const tcHeaderMatch = pgn.match(/\[TimeControl\s+"([^"]+)"\]/);
-  const tcParsed = parseTimeControlSec(tcHeaderMatch ? tcHeaderMatch[1] : timeControl);
+  const tcParsed = parseTimeControlSec(
+    tcHeaderMatch ? tcHeaderMatch[1] : timeControl
+  );
   if (tcParsed.isDaily) return null;
 
-  const clocksSec = [];
+  const clocksSec: number[] = [];
   const clkRe = /\[%clk\s+([0-9:.]+)\]/g;
-  let m;
+  let m: RegExpExecArray | null;
   while ((m = clkRe.exec(pgn)) !== null) {
     const sec = parseClockTokenToSec(m[1]);
     if (sec !== null) clocksSec.push(sec);
   }
 
   if (clocksSec.length >= 2 && tcParsed.initialSec) {
-    const stats = extractTimeStatsFromClocks(clocksSec, tcParsed.initialSec, tcParsed.incSec, myColor);
+    const stats = extractTimeStatsFromClocks(
+      clocksSec,
+      tcParsed.initialSec,
+      tcParsed.incSec,
+      myColor
+    );
     if (stats) return stats;
   }
 
@@ -147,18 +178,37 @@ export function parsePgnTimeStats(pgn, timeControl, myColor, timeClass) {
       totalSec: wallSec,
       myMoves: 0,
       oppMoves: 0,
-      phases: null
+      phases: null,
     };
   }
   return null;
 }
 
-export function parseLichessTimeStats(g, myColor, timeClass) {
+export function parseLichessTimeStats(
+  g: {
+    clocks?: number[];
+    clock?: { initial?: number; increment?: number };
+    createdAt?: number;
+    lastMoveAt?: number;
+  },
+  myColor: PieceColor,
+  timeClass: TimeClass
+): GameTimeStats | null {
   if (timeClass === 'daily' || !g) return null;
 
-  if (Array.isArray(g.clocks) && g.clocks.length >= 2 && g.clock && g.clock.initial > 0) {
+  if (
+    Array.isArray(g.clocks) &&
+    g.clocks.length >= 2 &&
+    g.clock &&
+    (g.clock.initial ?? 0) > 0
+  ) {
     const clocksSec = g.clocks.map((cs) => Number(cs) / 100);
-    const stats = extractTimeStatsFromClocks(clocksSec, Number(g.clock.initial), Number(g.clock.increment) || 0, myColor);
+    const stats = extractTimeStatsFromClocks(
+      clocksSec,
+      Number(g.clock.initial),
+      Number(g.clock.increment) || 0,
+      myColor
+    );
     if (stats) return stats;
   }
 
@@ -172,23 +222,14 @@ export function parseLichessTimeStats(g, myColor, timeClass) {
         totalSec: sec,
         myMoves: 0,
         oppMoves: 0,
-        phases: null
+        phases: null,
       };
     }
   }
   return null;
 }
 
-// Lazily computes & caches timeStats for older already-synced Chess.com/PGN games
-export function getGameTimeStats(game) {
-  if (!game || game.timeClass === 'daily') return null;
-  if (game.timeStats !== undefined) return game.timeStats;
-  const computed = parsePgnTimeStats(game.pgn, game.timeControl, game.color, game.timeClass);
-  game.timeStats = computed;
-  return computed;
-}
-
-export function formatDuration(totalSec) {
+export function formatDuration(totalSec: number): string {
   if (!Number.isFinite(totalSec) || totalSec <= 0) return '0s';
   const s = Math.round(totalSec);
   const hours = Math.floor(s / 3600);
@@ -199,7 +240,7 @@ export function formatDuration(totalSec) {
   return `${secs}s`;
 }
 
-export function formatMoveSeconds(sec) {
+export function formatMoveSeconds(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '—';
   if (sec >= 60) {
     const m = Math.floor(sec / 60);

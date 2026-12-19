@@ -1,10 +1,37 @@
 {
   "name": "chess-stats-hub",
   "version": "1.0.0",
-  "private": true,
-  "description": "Cross-account Chess.com & Lichess analytics dashboard with move-by-move board control analyzer.",
+  "main": "index.ts",
+  "dependencies": {
+    "@expo/metro-runtime": "~58.0.19",
+    "@expo/vector-icons": "^15.0.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@running/workout-core": "*",
+    "expo": "~58.1.4",
+    "expo-auth-session": "~58.0.20",
+    "expo-crypto": "~58.0.9",
+    "expo-secure-store": "~58.0.4",
+    "expo-status-bar": "~58.0.6",
+    "expo-updates": "~58.0.24",
+    "expo-web-browser": "~58.1.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-svg": "15.16.0",
+    "react-native-web": "~0.21.4"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
   "scripts": {
-    "dev": "npx --yes serve -l 8000 .",
-    "start": "python3 -m http.server 8000"
-  }
+    "start": "expo start --port 8084",
+    "android": "expo start --android --port 8084",
+    "ios": "expo start --ios --port 8084",
+    "web": "expo start --web --port 8084",
+    "export:web": "expo export --platform web",
+    "typecheck": "tsc --noEmit"
+  },
+  "private": true
 }
