@@ -4,6 +4,7 @@ node_modules/
 # AWS CDK backend and web-only apps (not part of mobile app builds)
 backend/
 apps/cast-receiver/
+apps/chess-stats-hub-web/
 
 # Expo
 .expo/

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Chess Stats Hub</title>
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/logo.png">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            board: {
+              950: '#0b0f14',
+              900: '#111822',
+              850: '#161f2c'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="./src/styles.css">
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200 flex flex-col">
+  <header class="border-b border-slate-800/80 bg-board-950/90 backdrop-blur-md">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
+      <a href="./index.html" class="flex items-center gap-3 group">
+        <img src="./assets/logo-120.png" alt="Chess Stats Hub logo" class="w-9 h-9 rounded-xl border border-emerald-500/30 shadow-lg shadow-emerald-950/50 object-cover select-none">
+        <div>
+          <div class="text-base font-bold tracking-tight text-white group-hover:text-emerald-300 transition leading-tight">Chess Stats Hub</div>
+          <div class="text-xs text-slate-400">Privacy Policy</div>
+        </div>
+      </a>
+      <a href="./index.html" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700/70 bg-board-900 text-slate-300 hover:text-white hover:border-slate-600 transition">
+        ← Back to App
+      </a>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8">
+    <article class="glass-card rounded-2xl p-6 sm:p-8 space-y-6 text-sm text-slate-300 leading-relaxed">
+      <div class="space-y-1 border-b border-slate-800 pb-4">
+        <h1 class="text-xl sm:text-2xl font-bold text-white">Privacy Policy</h1>
+        <p class="text-xs text-slate-400">Effective Date: December 17, 2026</p>
+      </div>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">Overview</h2>
+        <p>
+          Chess Stats Hub is a private, personal web application for reviewing and analyzing chess games. It does not collect, store on external servers, sell, or share personal user data with third parties.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">Data Handling &amp; Local Storage</h2>
+        <p>
+          All chess analytics run entirely in your browser. The app retrieves only publicly available game history from the public Chess.com and Lichess APIs for the usernames you choose to view. Preferences and cached game history are stored solely on your own device using browser storage (<code class="text-emerald-300">localStorage</code> and <code class="text-emerald-300">IndexedDB</code>), and can be cleared at any time from your browser settings.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">Authentication</h2>
+        <p>
+          Where sign-in (such as Google Sign-In via Cloudflare Access) is enabled to restrict access to this private application, authentication information is used strictly to verify authorized access. Chess Stats Hub does not store your Google account data, access any other Google services, or share identity information with any third party.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">Contact</h2>
+        <p>
+          If you have any questions about this privacy policy, you can reach the owner at
+          <a href="mailto:twistedmixes@gmail.com" class="text-emerald-400 hover:text-emerald-300 underline underline-offset-2">twistedmixes@gmail.com</a>.
+        </p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="max-w-3xl w-full mx-auto px-4 sm:px-6 py-5 text-center text-xs text-slate-500">
+    Chess Stats Hub · Private Personal Application
+  </footer>
+</body>
+</html>
