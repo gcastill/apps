@@ -179,7 +179,8 @@ export async function generateGameChessCoach(
     '2. Base every `betterIdea` strictly on Stockfish’s `bestMoveSan` / `bestLineSan`, and ALWAYS explain in clear plain English WHY that move is better (what it defends, attacks, develops, or prevents) instead of writing raw chess notation. Never output bare move sequences in `betterIdea`.',
     '3. Copy Stockfish’s exact `bestLineSan` string verbatim into `betterLineSan` for each turning point so the user can click "Explore this line" to watch it play out on the board.',
     '4. Strictly obey `boardFactsBefore` and `boardFactsAfter` (`whiteAlreadyCastled`, `blackAlreadyCastled`, `whiteCanStillCastle`, `blackCanStillCastle`, `whiteKingSq`, `blackKingSq`, `materialDiffWhite`). NEVER claim a player lost or kept castling rights if `AlreadyCastled` is true or `CanStillCastle` is false.',
-    '5. Translate the eval swing (e.g., `+1.2 → -2.5`) into plain, practical English suited to the player’s rating level without robotic engine dumps.',
+    '5. Ignore sound opening book moves (such as 1. d4 vs 1. e4 or moves within `engineSummary.bookPlies`). Never nitpick opening repertoire choice; focus on real post-book tactical or positional turning points.',
+    '6. Translate the eval swing (e.g., `+1.2 → -2.5`) into plain, practical English suited to the player’s rating level without robotic engine dumps.',
   ].join(' ');
 
   const userPrompt = `Review this chess game and identify the key turning points to step through on the board:\n\n${JSON.stringify(

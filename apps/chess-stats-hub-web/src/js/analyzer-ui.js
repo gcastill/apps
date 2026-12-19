@@ -29,6 +29,7 @@ import {
   evalToWhitePercent,
   scanGameWithStockfish
 } from './engine.js';
+import { getBookPlyDepth } from './opening-book.js';
 
 const CAPTURED_GLYPHS = {
   w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
@@ -48,6 +49,7 @@ let exploreLineCursor = 0; // number of variation moves currently applied (0..ex
 let reviewBusy = false;
 
 const GRADE_META = {
+  book: { symbol: '📖', label: 'Book', badgeCls: 'text-amber-300/85', pillCls: 'bg-amber-500/10 text-amber-300 border-amber-500/25' },
   best: { symbol: '★', label: 'Best', badgeCls: 'text-emerald-400', pillCls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
   good: { symbol: '✓', label: 'Good', badgeCls: 'text-slate-400', pillCls: 'bg-slate-700/40 text-slate-300 border-slate-700' },
   inaccuracy: { symbol: '?!', label: 'Inaccuracy', badgeCls: 'text-sky-400 font-bold', pillCls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' },
@@ -56,7 +58,7 @@ const GRADE_META = {
   blunder: { symbol: '??', label: 'Blunder', badgeCls: 'text-rose-400 font-bold', pillCls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
 };
 
-export function classifyMoveFromEval({ side, cpBeforeWhite, cpAfterWhite, mateBefore, mateAfter, playedWasBest }) {
+export function classifyMoveFromEval({ side, cpBeforeWhite, cpAfterWhite, mateBefore, mateAfter, playedWasBest, isBook = false }) {
   const sign = side === 'white' ? 1 : -1;
   const beforeMover =
     mateBefore !== null && mateBefore !== undefined
@@ -68,6 +70,7 @@ export function classifyMoveFromEval({ side, cpBeforeWhite, cpAfterWhite, mateBe
       : Math.max(-1000, Math.min(1000, (cpAfterWhite ?? 0) * sign));
   const cpLoss = Math.max(0, Math.round(beforeMover - afterMover));
 
+  if (isBook && cpLoss <= 90) return { grade: 'book', cpLoss, ...GRADE_META.book };
   if (playedWasBest || cpLoss <= 15) return { grade: 'best', cpLoss, ...GRADE_META.best };
   if (cpLoss <= 55) return { grade: 'good', cpLoss, ...GRADE_META.good };
   // Missed a clear winning blow/mate without dropping into a losing position
@@ -654,7 +657,9 @@ function renderPlayerBars(pos) {
 function applyBoardThemeClass() {
   const wrap = document.getElementById('analyzer-board-shell');
   if (!wrap) return;
-  const theme = state.analyzer.boardTheme || 'slate';
+  const preferred = state.analyzer.boardTheme || 'slate';
+  // Classic tournament green & white automatically when square-control overlays are turned off
+  const theme = state.analyzer.overlay === 'off' && preferred === 'slate' ? 'green' : preferred;
   wrap.classList.remove('theme-slate', 'theme-brown', 'theme-green');
   wrap.classList.add(`theme-${theme}`);
 }
@@ -1021,11 +1026,12 @@ function renderReviewSummary() {
     el.innerHTML = '';
     return;
   }
-  const counts = { best: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 };
+  const counts = { book: 0, best: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 };
   for (const e of entries) {
     if (e.grade in counts) counts[e.grade]++;
   }
   const pills = [
+    ['book', 'Book'],
     ['best', 'Best'],
     ['inaccuracy', 'Inacc.'],
     ['mistake', 'Mistakes'],
@@ -1102,6 +1108,7 @@ async function runMoveListReview() {
       showToast('Stockfish engine unavailable right now', 'error');
       return;
     }
+    const bookDepth = getBookPlyDepth(positions);
     const diagnostics = [];
     for (let i = 1; i < positions.length; i++) {
       const pos = positions[i];
@@ -1122,7 +1129,8 @@ async function runMoveListReview() {
         cpAfterWhite: evAfter.scoreCp,
         mateBefore: evBefore.mate,
         mateAfter: evAfter.mate,
-        playedWasBest
+        playedWasBest,
+        isBook: i <= bookDepth
       });
       diagnostics.push({
         ply: i,

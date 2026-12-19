@@ -29,6 +29,7 @@ import {
 } from './analyzer-ui.js';
 import { formatEvalScore, scanGameWithStockfish } from './engine.js';
 import { uciPvToSan } from './analyzer.js';
+import { getBookPlyDepth } from './opening-book.js';
 
 let weeklyBusy = false;
 let gameBusy = false;
@@ -381,6 +382,7 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
   const evals = await scanGameWithStockfish(fens, { depth: 10, onProgress });
   if (!evals || evals.length !== fens.length) return payload;
 
+  const bookDepth = getBookPlyDepth(slice);
   let whiteCastled = false;
   let blackCastled = false;
   const moveDiagnostics = [];
@@ -416,7 +418,8 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
       cpAfterWhite: evAfter.scoreCp,
       mateBefore: evBefore.mate,
       mateAfter: evAfter.mate,
-      playedWasBest
+      playedWasBest,
+      isBook: i <= bookDepth
     });
 
     moveDiagnostics.push({
@@ -437,10 +440,10 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
     });
   }
 
-  // Pick top 8 engine-verified turning points (prioritizing player's mistakes + largest swings)
+  // Pick top 8 engine-verified turning points (ignoring book moves & sound opening choices like 1. d4 vs 1. e4)
   const playerColor = payload.playerColor === 'black' ? 'black' : 'white';
   const scored = moveDiagnostics
-    .filter((m) => m.cpLoss >= 75 && !m.playedWasBest)
+    .filter((m) => m.grade !== 'book' && !(m.ply <= 4 && m.cpLoss < 120) && m.cpLoss >= 75 && !m.playedWasBest)
     .map((m) => ({
       ...m,
       priority: m.cpLoss * (m.side === playerColor ? 1.25 : 1.0)
@@ -494,6 +497,7 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
     stockfishGrounded: true,
     engineSummary: {
       depth: 14,
+      bookPlies: bookDepth,
       playerAvgCpLoss: avgCpLoss,
       playerBlunders: blunders,
       playerMistakes: mistakes,
