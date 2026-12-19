@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCloudSync } from '@running/workout-core';
+import { AuthGateScreen, useCloudSync } from '@running/workout-core';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -284,6 +284,24 @@ function MainApp() {
     saveDailyLogs({});
     saveCompletedPlanDays({});
   }, []);
+
+  if (!cloudSync.authChecked || !cloudSync.session) {
+    return (
+      <View style={[styles.root, { paddingTop: insets.top }]}>
+        <StatusBar style="light" />
+        <AuthGateScreen
+          appName="Pushup 100"
+          subtitle="6-Week Progressive Strength Trainer"
+          iconName="barbell"
+          accentColor={COLORS.accent}
+          checking={!cloudSync.authChecked}
+          signingIn={cloudSync.status === 'syncing'}
+          errorMessage={cloudSync.errorMessage}
+          onSignIn={() => void cloudSync.signIn()}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>

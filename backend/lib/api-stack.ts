@@ -39,6 +39,7 @@ export class AppsApiStack extends cdk.Stack {
       logGroup: apiLogGroup,
       environment: {
         DSQL_ENDPOINT: props.clusterEndpoint,
+        ALLOWED_EMAILS_PARAM: '/gcastill-apps/allowed-emails',
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
       },
       bundling: {
@@ -50,11 +51,23 @@ export class AppsApiStack extends cdk.Stack {
       },
     });
 
-    // Least-privilege IAM access to connect to the Aurora DSQL cluster
+    // Least-privilege IAM access to connect to the Aurora DSQL cluster & read email allowlist
     apiHandler.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ['dsql:DbConnectAdmin'],
         resources: [props.clusterArn],
+      })
+    );
+    apiHandler.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          cdk.Stack.of(this).formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: 'gcastill-apps/allowed-emails',
+          }),
+        ],
       })
     );
 

@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
   AppUpdateCard,
-  CloudSyncCard,
   type CloudSyncController,
 } from '@running/workout-core';
 import React from 'react';
@@ -78,9 +77,6 @@ export const CoachScreen: React.FC<CoachScreenProps> = ({
           Dial in your daily target, rest timer, and form style
         </Text>
       </View>
-
-      {/* Cloud Backup & Cross-App Streak */}
-      <CloudSyncCard sync={cloudSync} accentColor={COLORS.accent} />
 
       {/* Daily Goal & Rest */}
       <View style={styles.card}>

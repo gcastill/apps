@@ -29,6 +29,7 @@ export interface UseCloudSyncOptions<T> {
 }
 
 export interface CloudSyncController<T> {
+  authChecked: boolean;
   session: StoredAuthSession | null;
   streak: UnifiedStreakSummary | null;
   status: CloudSyncStatus;
@@ -52,6 +53,7 @@ export function useCloudSync<T>({
   hasLocalData,
   onRestore,
 }: UseCloudSyncOptions<T>): CloudSyncController<T> {
+  const [authChecked, setAuthChecked] = useState(false);
   const [session, setSession] = useState<StoredAuthSession | null>(null);
   const [streak, setStreak] = useState<UnifiedStreakSummary | null>(null);
   const [status, setStatus] = useState<CloudSyncStatus>('idle');
@@ -102,12 +104,20 @@ export function useCloudSync<T>({
         }
         setStatus('synced');
       } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Unable to reach cloud backup.';
+        // If user was removed from SSM allowlist (403), sign out to re-gate
+        if (msg.includes('(403)')) {
+          await signOutCloud();
+          setSession(null);
+          setStreak(null);
+          setStatus('error');
+          setErrorMessage('Access is restricted to authorized accounts.');
+          return;
+        }
         // Keep session intact if offline — just surface soft error
         setStatus('error');
-        setErrorMessage(
-          err instanceof Error ? err.message : 'Unable to reach cloud backup.'
-        );
-        // Keep activeSession reference used cleanly
+        setErrorMessage(msg);
         if (!activeSession.user.userId) setSession(null);
       }
     },
@@ -119,12 +129,16 @@ export function useCloudSync<T>({
     if (!localReady || initialHydrateRanRef.current) return;
     initialHydrateRanRef.current = true;
 
-    loadAuthSession().then((loaded) => {
-      if (loaded) {
-        setSession(loaded);
-        syncWithCloudOnSession(loaded);
-      }
-    });
+    loadAuthSession()
+      .then((loaded) => {
+        if (loaded) {
+          setSession(loaded);
+          syncWithCloudOnSession(loaded);
+        }
+      })
+      .finally(() => {
+        setAuthChecked(true);
+      });
   }, [localReady, syncWithCloudOnSession]);
 
   const signIn = useCallback(async () => {
@@ -261,6 +275,7 @@ export function useCloudSync<T>({
   );
 
   return {
+    authChecked,
     session,
     streak,
     status,

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCloudSync } from '@running/workout-core';
+import { AuthGateScreen, useCloudSync } from '@running/workout-core';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -195,6 +195,24 @@ function MainApp() {
       .reduce((max, s) => Math.max(max, s.distanceMiles ?? 0), 0);
     return best > 0 ? best : undefined;
   }, [activeWorkout, history]);
+
+  if (!cloudSync.authChecked || !cloudSync.session) {
+    return (
+      <View style={[styles.root, { paddingTop: insets.top }]}>
+        <StatusBar style="light" />
+        <AuthGateScreen
+          appName="Tread Studio"
+          subtitle="HIIT Treadmill Coaching & TV Board"
+          iconName="flame"
+          accentColor={COLORS.accent}
+          checking={!cloudSync.authChecked}
+          signingIn={cloudSync.status === 'syncing'}
+          errorMessage={cloudSync.errorMessage}
+          onSignIn={() => void cloudSync.signIn()}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>

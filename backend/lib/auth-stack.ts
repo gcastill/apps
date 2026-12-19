@@ -1,5 +1,10 @@
+import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 
 export interface AuthStackProps extends cdk.StackProps {
@@ -34,6 +39,53 @@ export class AppsAuthStack extends cdk.Stack {
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
+
+    // Enforce SSM email allowlist (/gcastill-apps/allowed-emails) on every sign-up & login
+    const allowedEmailsParamArn = cdk.Stack.of(this).formatArn({
+      service: 'ssm',
+      resource: 'parameter',
+      resourceName: 'gcastill-apps/allowed-emails',
+    });
+
+    const authGateLogGroup = new logs.LogGroup(this, 'AuthGateLogGroup', {
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const authGateFn = new nodejs.NodejsFunction(this, 'AuthGateLambda', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      entry: path.join(__dirname, '..', 'lambda', 'pre-auth.ts'),
+      handler: 'handler',
+      memorySize: 256,
+      timeout: cdk.Duration.seconds(5),
+      logGroup: authGateLogGroup,
+      environment: {
+        ALLOWED_EMAILS_PARAM: '/gcastill-apps/allowed-emails',
+      },
+      bundling: {
+        minify: true,
+        sourceMap: true,
+        target: 'node22',
+      },
+    });
+
+    authGateFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [allowedEmailsParamArn],
+      })
+    );
+
+    this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, authGateFn);
+    this.userPool.addTrigger(
+      cognito.UserPoolOperation.PRE_AUTHENTICATION,
+      authGateFn
+    );
+    this.userPool.addTrigger(
+      cognito.UserPoolOperation.PRE_TOKEN_GENERATION,
+      authGateFn
+    );
 
     const domain = this.userPool.addDomain('ManagedLoginDomain', {
       cognitoDomain: {

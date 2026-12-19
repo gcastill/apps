@@ -2,6 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyResultV2,
 } from 'aws-lambda';
+import { isEmailAllowed } from './allowlist';
 import { query } from './db';
 import {
   computeUnifiedStreak,
@@ -135,6 +136,17 @@ export async function handler(
   const user = getAuthUser(event);
   if (!user) {
     return jsonResponse(401, { error: 'Unauthorized' });
+  }
+
+  try {
+    if (!(await isEmailAllowed(user.email))) {
+      return jsonResponse(403, {
+        error: 'Access is restricted to authorized accounts.',
+      });
+    }
+  } catch (err) {
+    console.error('Allowlist lookup failed:', err);
+    return jsonResponse(503, { error: 'Authorization check unavailable' });
   }
 
   const todayIso =

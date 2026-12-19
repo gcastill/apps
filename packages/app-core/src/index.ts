@@ -24,3 +24,7 @@ export {
   type FitnessAppId,
 } from './cloud/config';
 export { AppUpdateCard, type AppUpdateCardProps } from './ui/AppUpdateCard';
+export {
+  AuthGateScreen,
+  type AuthGateScreenProps,
+} from './ui/AuthGateScreen';

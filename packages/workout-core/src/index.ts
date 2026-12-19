@@ -11,6 +11,7 @@ export {
 } from './audio/coachAudio';
 export {
   AppUpdateCard,
+  AuthGateScreen,
   CLOUD_CONFIG,
   fetchCloudBackup,
   fetchCloudMe,
@@ -24,6 +25,7 @@ export {
   updateCloudRestDays,
   uploadCloudBackup,
   type AppUpdateCardProps,
+  type AuthGateScreenProps,
   type AuthUserProfile,
   type CloudAppId,
   type CloudBackupRecord,

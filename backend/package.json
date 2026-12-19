@@ -10,6 +10,7 @@
     "init-db": "tsx scripts/init-db.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-ssm": "^3.1194.0",
     "@aws-sdk/dsql-signer": "^3.900.0",
     "aws-cdk-lib": "^2.230.0",
     "constructs": "^10.4.2",

@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
   AppUpdateCard,
-  CloudSyncCard,
   formatDurationHuman,
   type CloudSyncController,
 } from '@running/workout-core';
@@ -99,9 +98,6 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
           Set your Base, Push, All-Out speeds and audio cues
         </Text>
       </View>
-
-      {/* Cloud Backup & Cross-App Streak */}
-      <CloudSyncCard sync={cloudSync} accentColor={COLORS.accent} />
 
       {/* Runner Mode & Paces */}
       <View style={styles.card}>
