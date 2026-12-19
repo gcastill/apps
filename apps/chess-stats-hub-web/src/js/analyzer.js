@@ -561,6 +561,39 @@ export function analyzeFenPosition(fen, lastFrom = null, lastTo = null, label = 
   };
 }
 
+export function applySanLineOnFen(fen, sanLineText, maxPlies = 6) {
+  if (!fen || !sanLineText || typeof sanLineText !== 'string') return [];
+  const tokens = sanLineText
+    .replace(/\d+\.(\.\.)?/g, ' ')
+    .replace(/[!?]+/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, maxPlies);
+  const steps = [];
+  try {
+    const chess = new Chess(fen);
+    for (const tok of tokens) {
+      let moved = null;
+      try {
+        moved = chess.move(tok);
+      } catch {
+        moved = null;
+      }
+      if (!moved) break;
+      steps.push({
+        san: moved.san,
+        from: moved.from,
+        to: moved.to,
+        fen: chess.fen()
+      });
+    }
+  } catch {
+    return steps;
+  }
+  return steps;
+}
+
 export function uciPvToSan(fen, uciMoves, maxPlies = 8) {
   if (!fen || !Array.isArray(uciMoves) || uciMoves.length === 0) return '';
   try {

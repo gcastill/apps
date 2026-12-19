@@ -285,7 +285,7 @@ export async function handler(
       if (!rawGameId) {
         return jsonResponse(400, { error: 'Missing gameId query parameter' });
       }
-      const insightKey = `game:v2:${rawGameId}`;
+      const insightKey = `game:v3:${rawGameId}`;
       const existing = await query<AiInsightRow>(
         `SELECT insight_key, kind, model, payload, created_at
          FROM ai_insights
@@ -315,7 +315,7 @@ export async function handler(
         typeof body.gameId === 'string' && body.gameId.trim()
           ? body.gameId.trim().slice(0, 120)
           : null;
-      const insightKey = rawGameId ? `game:v2:${rawGameId}` : null;
+      const insightKey = rawGameId ? `game:v3:${rawGameId}` : null;
 
       if (insightKey) {
         const existing = await query<AiInsightRow>(

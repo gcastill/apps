@@ -109,6 +109,7 @@ export interface GameCoachResponse {
     title: string;
     explanation: string;
     betterIdea: string;
+    betterLineSan?: string;
   }>;
   takeaway: string;
 }
@@ -175,9 +176,10 @@ export async function generateGameChessCoach(
     'When `engineTurningPoints` is provided, it contains Stockfish-verified evaluations, best moves (`bestMoveSan` / `bestLineSan`), and deterministic board facts (`boardFactsBefore` / `boardFactsAfter`) for the biggest swings in the game.',
     'CRITICAL FACTUAL RULES:',
     '1. Choose 3 to 5 `keyMoments` ONLY from the provided `engineTurningPoints` (if present), using their exact 1-based `ply` and `moveLabel`.',
-    '2. Base every `betterIdea` strictly on Stockfish’s `bestMoveSan` / `bestLineSan` — never invent a different "best move" or illegal tactic.',
-    '3. Strictly obey `boardFactsBefore` and `boardFactsAfter` (`whiteAlreadyCastled`, `blackAlreadyCastled`, `whiteCanStillCastle`, `blackCanStillCastle`, `whiteKingSq`, `blackKingSq`, `materialDiffWhite`). NEVER claim a player lost or kept castling rights if `AlreadyCastled` is true or `CanStillCastle` is false.',
-    '4. Translate the eval swing (e.g., `+1.2 → -2.5`) into plain, practical English suited to the player’s rating level without robotic engine dumps.',
+    '2. Base every `betterIdea` strictly on Stockfish’s `bestMoveSan` / `bestLineSan`, and ALWAYS explain in clear plain English WHY that move is better (what it defends, attacks, develops, or prevents) instead of writing raw chess notation. Never output bare move sequences in `betterIdea`.',
+    '3. Copy Stockfish’s exact `bestLineSan` string verbatim into `betterLineSan` for each turning point so the user can click "Explore this line" to watch it play out on the board.',
+    '4. Strictly obey `boardFactsBefore` and `boardFactsAfter` (`whiteAlreadyCastled`, `blackAlreadyCastled`, `whiteCanStillCastle`, `blackCanStillCastle`, `whiteKingSq`, `blackKingSq`, `materialDiffWhite`). NEVER claim a player lost or kept castling rights if `AlreadyCastled` is true or `CanStillCastle` is false.',
+    '5. Translate the eval swing (e.g., `+1.2 → -2.5`) into plain, practical English suited to the player’s rating level without robotic engine dumps.',
   ].join(' ');
 
   const userPrompt = `Review this chess game and identify the key turning points to step through on the board:\n\n${JSON.stringify(
@@ -209,6 +211,7 @@ export async function generateGameChessCoach(
             title: { type: 'STRING' },
             explanation: { type: 'STRING' },
             betterIdea: { type: 'STRING' },
+            betterLineSan: { type: 'STRING' },
           },
           required: [
             'ply',
@@ -217,6 +220,7 @@ export async function generateGameChessCoach(
             'title',
             'explanation',
             'betterIdea',
+            'betterLineSan',
           ],
         },
       },

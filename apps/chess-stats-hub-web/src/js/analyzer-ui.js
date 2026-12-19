@@ -18,6 +18,7 @@ import {
   SAMPLE_PGNS,
   analyzePgn,
   analyzeFenPosition,
+  applySanLineOnFen,
   getLegalDests,
   tryMoveOnFen,
   uciPvToSan
@@ -35,6 +36,19 @@ let hoverSq = null;
 let pinnedSq = null;
 let chartCacheKey = '';
 let boardPointerBound = false;
+let replayStepTimer = null;
+let exploreLineTimer = null;
+
+function cancelCoachPlaybackTimers() {
+  if (replayStepTimer) {
+    clearTimeout(replayStepTimer);
+    replayStepTimer = null;
+  }
+  if (exploreLineTimer) {
+    clearInterval(exploreLineTimer);
+    exploreLineTimer = null;
+  }
+}
 
 function getEngine() {
   if (!engine) {
@@ -771,6 +785,7 @@ function syncAfterPlyChange() {
 export function stepAnalyzerPly(delta) {
   const an = state.analyzer;
   if (!an.analysis) return;
+  cancelCoachPlaybackTimers();
   clearExploreModeSilent();
   an.ply = Math.max(0, Math.min(an.analysis.totalPlies, an.ply + delta));
   syncAfterPlyChange();
@@ -779,6 +794,7 @@ export function stepAnalyzerPly(delta) {
 export function jumpToAnalyzerPly(targetPly) {
   const an = state.analyzer;
   if (!an.analysis) return;
+  cancelCoachPlaybackTimers();
   stopAnalyzerPlayback();
   clearExploreModeSilent();
   const clamped = Math.max(0, Math.min(an.analysis.totalPlies, Number(targetPly) || 0));
@@ -786,7 +802,89 @@ export function jumpToAnalyzerPly(targetPly) {
   syncAfterPlyChange();
 }
 
+/**
+ * Jumps to the position right BEFORE `targetPly`, pauses briefly so the user sees
+ * the decision position, then animates the move being played (like hitting Next).
+ */
+export function replayAnalyzerPly(targetPly) {
+  const an = state.analyzer;
+  if (!an.analysis) return;
+  cancelCoachPlaybackTimers();
+  stopAnalyzerPlayback();
+  clearExploreModeSilent();
+
+  const clamped = Math.max(0, Math.min(an.analysis.totalPlies, Number(targetPly) || 0));
+  if (clamped <= 0) {
+    an.ply = 0;
+    syncAfterPlyChange();
+    return;
+  }
+
+  an.ply = clamped - 1;
+  syncAfterPlyChange();
+
+  replayStepTimer = setTimeout(() => {
+    replayStepTimer = null;
+    if (!state.analyzer.analysis) return;
+    state.analyzer.ply = clamped;
+    syncAfterPlyChange();
+  }, 480);
+}
+
+/**
+ * Jumps to `beforePly` (the position before the turning-point move) and plays out
+ * a suggested SAN continuation in Variation/Explore mode so the user can watch it
+ * unfold and click "Back to Game" anytime to snap back.
+ */
+export function exploreLineFromPly(beforePly, sanLineText) {
+  const an = state.analyzer;
+  if (!an.analysis) return;
+  cancelCoachPlaybackTimers();
+  stopAnalyzerPlayback();
+  clearExploreModeSilent();
+
+  const clamped = Math.max(0, Math.min(an.analysis.totalPlies, Number(beforePly) || 0));
+  an.ply = clamped;
+  syncAfterPlyChange();
+
+  const basePos = an.analysis.positions[clamped];
+  if (!basePos) return;
+  const steps = applySanLineOnFen(basePos.fen, sanLineText, 6);
+  if (steps.length === 0) {
+    showToast('Could not replay that variation on this position', 'info');
+    return;
+  }
+
+  let idx = 0;
+  const playNextStep = () => {
+    if (idx >= steps.length) {
+      if (exploreLineTimer) {
+        clearInterval(exploreLineTimer);
+        exploreLineTimer = null;
+      }
+      return;
+    }
+    const step = steps[idx++];
+    an.exploreMoves.push(step);
+    an.exploreFen = step.fen;
+    pinnedSq = null;
+    renderExploreBanner();
+    renderAnalyzerBoard();
+    triggerEngineForPosition();
+  };
+
+  // Play the first suggested move after a short beat so the user sees the starting board
+  replayStepTimer = setTimeout(() => {
+    replayStepTimer = null;
+    playNextStep();
+    if (steps.length > 1) {
+      exploreLineTimer = setInterval(playNextStep, 780);
+    }
+  }, 320);
+}
+
 export function stopAnalyzerPlayback() {
+  cancelCoachPlaybackTimers();
   if (state.analyzer.playTimer) {
     clearInterval(state.analyzer.playTimer);
     state.analyzer.playTimer = null;
@@ -848,8 +946,12 @@ export function openGameInAnalyzer(game, onAfterOpen, targetPly = 0) {
       ? { white: game.username, black: game.oppName, whiteElo: game.myRating || '', blackElo: game.oppRating || '' }
       : { white: game.oppName, black: game.username, whiteElo: game.oppRating || '', blackElo: game.myRating || '' };
 
-  loadPgnIntoAnalyzer(game.pgn, title, meta, game.color === 'black', playersMeta, targetPly);
+  const startPly = targetPly > 0 ? Math.max(0, Number(targetPly) - 1) : 0;
+  loadPgnIntoAnalyzer(game.pgn, title, meta, game.color === 'black', playersMeta, startPly);
   if (typeof onAfterOpen === 'function') onAfterOpen();
+  if (targetPly > 0) {
+    replayAnalyzerPly(targetPly);
+  }
 }
 
 export function populateAnalyzerGameSelect() {

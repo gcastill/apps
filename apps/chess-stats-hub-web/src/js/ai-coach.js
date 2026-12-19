@@ -19,7 +19,11 @@ import {
   showToast
 } from './utils.js';
 import { getGameTimeStats } from './time-stats.js';
-import { jumpToAnalyzerPly, openGameInAnalyzer } from './analyzer-ui.js';
+import {
+  exploreLineFromPly,
+  openGameInAnalyzer,
+  replayAnalyzerPly
+} from './analyzer-ui.js';
 import { formatEvalScore, scanGameWithStockfish } from './engine.js';
 import { uciPvToSan } from './analyzer.js';
 
@@ -503,9 +507,18 @@ function renderGameCoachResult(res) {
   };
 
   const momentsHtml = (coaching.keyMoments || [])
-    .map(
-      (m, idx) => `
-      <button type="button" data-ai-ply="${Number(m.ply) || 0}" data-ai-moment-idx="${idx}" class="w-full text-left rounded-xl border border-slate-800 hover:border-emerald-500/50 bg-board-950/75 hover:bg-board-900 p-3 transition cursor-pointer space-y-1">
+    .map((m, idx) => {
+      const ply = Number(m.ply) || 0;
+      const lineSan = typeof m.betterLineSan === 'string' ? m.betterLineSan.trim() : '';
+      const exploreBtn = lineSan
+        ? `<button type="button" data-ai-explore-ply="${Math.max(0, ply - 1)}" data-ai-explore-line="${escapeHtml(lineSan)}" class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition cursor-pointer">
+            <i data-lucide="git-branch" class="w-3 h-3"></i>
+            <span>Explore this line</span>
+          </button>`
+        : '';
+
+      return `
+      <div data-ai-ply="${ply}" data-ai-moment-idx="${idx}" role="button" tabindex="0" class="w-full text-left rounded-xl border border-slate-800 hover:border-emerald-500/50 bg-board-950/75 hover:bg-board-900 p-3 transition cursor-pointer space-y-1">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <span class="px-1.5 py-0.5 rounded font-mono text-[11px] font-bold bg-emerald-500/15 text-emerald-300 shrink-0">${escapeHtml(m.moveLabel)}</span>
@@ -514,9 +527,10 @@ function renderGameCoachResult(res) {
           <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase shrink-0 ${tagStyle[m.tag] || tagStyle.turning_point}">${escapeHtml(String(m.tag || '').replace('_', ' '))}</span>
         </div>
         <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(m.explanation)}</p>
-        <p class="text-[11px] text-emerald-300 font-medium">Better idea: ${escapeHtml(m.betterIdea)}</p>
-      </button>`
-    )
+        <p class="text-[11px] text-emerald-300 font-medium leading-relaxed">Better idea: ${escapeHtml(m.betterIdea)}</p>
+        ${exploreBtn}
+      </div>`;
+    })
     .join('');
 
   body.innerHTML = `
@@ -527,7 +541,7 @@ function renderGameCoachResult(res) {
         <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(coaching.openingReview)}</p>
       </div>
       <div class="space-y-2">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Click any turning point to jump the board</div>
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Click any turning point to watch the move replay on the board</div>
         ${momentsHtml}
       </div>
       <div class="rounded-xl bg-emerald-950/30 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">
@@ -536,14 +550,38 @@ function renderGameCoachResult(res) {
     </div>
   `;
 
-  body.querySelectorAll('[data-ai-ply]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const ply = Number(btn.getAttribute('data-ai-ply'));
+  body.querySelectorAll('[data-ai-ply]').forEach((card) => {
+    const activateCard = () => {
+      const ply = Number(card.getAttribute('data-ai-ply'));
       body.querySelectorAll('[data-ai-ply]').forEach((b) => {
-        b.classList.toggle('border-emerald-500', b === btn);
-        b.classList.toggle('bg-emerald-950/20', b === btn);
+        b.classList.toggle('border-emerald-500', b === card);
+        b.classList.toggle('bg-emerald-950/20', b === card);
       });
-      jumpToAnalyzerPly(ply);
+      replayAnalyzerPly(ply);
+    };
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-ai-explore-line]')) return;
+      activateCard();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activateCard();
+      }
+    });
+  });
+
+  body.querySelectorAll('[data-ai-explore-line]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const beforePly = Number(btn.getAttribute('data-ai-explore-ply'));
+      const lineSan = btn.getAttribute('data-ai-explore-line') || '';
+      const parentCard = btn.closest('[data-ai-ply]');
+      body.querySelectorAll('[data-ai-ply]').forEach((b) => {
+        b.classList.toggle('border-amber-500/70', b === parentCard);
+        b.classList.remove('border-emerald-500', 'bg-emerald-950/20');
+      });
+      exploreLineFromPly(beforePly, lineSan);
     });
   });
 
