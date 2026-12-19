@@ -397,8 +397,10 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
     const cpAfter = evalToComparableCp(evAfter);
     // Positive cpLoss means the mover's position got worse
     const cpLoss = side === 'white' ? cpBefore - cpAfter : cpAfter - cpBefore;
-    const bestPvSan = evBefore?.pv?.length ? uciPvToSan(prevPos.fen, evBefore.pv.slice(0, 5)) : [];
-    const bestMoveSan = bestPvSan[0] || null;
+    const bestLineSan = evBefore?.pv?.length ? uciPvToSan(prevPos.fen, evBefore.pv, 5) : '';
+    const bestMoveSan = bestLineSan
+      ? bestLineSan.replace(/^\d+\.(\.\.)?\s*/, '').split(/\s+/)[0] || null
+      : null;
     const playedWasBest = Boolean(bestMoveSan && san && bestMoveSan.replace(/[+#]/g, '') === san.replace(/[+#]/g, ''));
 
     moveDiagnostics.push({
@@ -411,7 +413,7 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
       cpLoss: Math.max(0, Math.round(cpLoss)),
       playedWasBest,
       bestMoveSan,
-      bestLineSan: bestPvSan.join(' '),
+      bestLineSan,
       fenBefore: prevPos.fen,
       fenAfter: pos.fen,
       boardFactsBefore: beforeFacts,
