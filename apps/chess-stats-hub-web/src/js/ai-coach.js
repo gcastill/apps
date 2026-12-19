@@ -24,7 +24,8 @@ import {
   classifyMoveFromEval,
   exploreLineFromPly,
   openGameInAnalyzer,
-  replayAnalyzerPly
+  replayAnalyzerPly,
+  setAnalyzerCoachMoments
 } from './analyzer-ui.js';
 import { formatEvalScore, scanGameWithStockfish } from './engine.js';
 import { uciPvToSan } from './analyzer.js';
@@ -537,6 +538,7 @@ function buildCurrentGamePayload() {
 function renderGameCoachResult(res) {
   const coaching = res?.coaching || res;
   if (!coaching) return;
+  setAnalyzerCoachMoments(coaching.keyMoments || []);
   const body = document.getElementById('ai-game-body');
   if (!body) return;
 
@@ -638,6 +640,7 @@ export function resetGameCoachPanel() {
     renderGameCoachResult(gameCoachCache.get(cacheKey));
     return;
   }
+  setAnalyzerCoachMoments([]);
   body.innerHTML = `
     <p class="text-xs text-slate-400">
       Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Stockfish-grounded breakdown with clickable turning points that jump this board straight to each critical move.

@@ -104,7 +104,130 @@ export function applyGameReviewDiagnostics(diagnostics) {
   state.analyzer.reviewByPly = map;
   renderReviewSummary();
   renderBestLineBar();
+  renderBoardCoachStrip();
   renderAnalyzerMoveList();
+}
+
+export function setAnalyzerCoachMoments(moments) {
+  state.analyzer.coachMoments = Array.isArray(moments)
+    ? [...moments].sort((a, b) => (Number(a?.ply) || 0) - (Number(b?.ply) || 0))
+    : [];
+  renderBoardCoachStrip();
+}
+
+function renderBoardCoachStrip() {
+  const el = document.getElementById('an-board-coach-strip');
+  if (!el) return;
+  const an = state.analyzer;
+  const moments = Array.isArray(an.coachMoments) ? an.coachMoments : [];
+  const rev = !an.exploreFen ? an.reviewByPly?.[an.ply] : null;
+
+  // Match exact ply, OR if user clicked "Explore this line" from beforePly = m.ply - 1
+  const exactIdx = moments.findIndex((m) => Number(m.ply) === an.ply);
+  const exploreIdx =
+    exactIdx === -1 && an.exploreFen
+      ? moments.findIndex((m) => Number(m.ply) - 1 === an.ply)
+      : -1;
+  const activeIdx = exactIdx !== -1 ? exactIdx : exploreIdx;
+
+  const tagStyle = {
+    blunder: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+    mistake: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    inaccuracy: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+    turning_point: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+    brilliant: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+  };
+
+  if (activeIdx !== -1) {
+    const m = moments[activeIdx];
+    const ply = Number(m.ply) || 0;
+    const lineSan = typeof m.betterLineSan === 'string' ? m.betterLineSan.trim() : '';
+    const hasPrev = activeIdx > 0;
+    const hasNext = activeIdx < moments.length - 1;
+
+    el.className = 'rounded-xl border border-emerald-500/35 bg-board-950/90 p-3 space-y-1.5';
+    el.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="px-1.5 py-0.5 rounded font-mono text-[11px] font-bold bg-emerald-500/15 text-emerald-300 shrink-0">${escapeHtml(m.moveLabel)}</span>
+          <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase shrink-0 ${tagStyle[m.tag] || tagStyle.turning_point}">${escapeHtml(String(m.tag || '').replace('_', ' '))}</span>
+          <span class="text-xs font-bold text-white truncate">${escapeHtml(m.title)}</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" data-strip-jump="${hasPrev ? Number(moments[activeIdx - 1].ply) : ''}" ${hasPrev ? '' : 'disabled'} class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:bg-slate-800 cursor-pointer ${hasPrev ? '' : 'opacity-35'}">←</button>
+          <span class="text-[10px] font-mono text-slate-400 px-0.5">${activeIdx + 1}/${moments.length}</span>
+          <button type="button" data-strip-jump="${hasNext ? Number(moments[activeIdx + 1].ply) : ''}" ${hasNext ? '' : 'disabled'} class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:bg-slate-800 cursor-pointer ${hasNext ? '' : 'opacity-35'}">→</button>
+        </div>
+      </div>
+      <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(m.explanation)}</p>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <p class="text-[11px] text-emerald-300 font-medium leading-relaxed flex-1 min-w-[180px]">Better idea: ${escapeHtml(m.betterIdea)}</p>
+        ${
+          lineSan
+            ? `<button type="button" data-strip-explore-ply="${Math.max(0, ply - 1)}" data-strip-explore-line="${escapeHtml(lineSan)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition cursor-pointer shrink-0">
+                <i data-lucide="git-branch" class="w-3 h-3"></i>
+                <span>Explore line</span>
+              </button>`
+            : ''
+        }
+      </div>
+    `;
+  } else if (rev && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(rev.grade) && rev.bestLineSan) {
+    el.className = 'rounded-xl border border-slate-700/80 bg-board-950/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2';
+    el.innerHTML = `
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${rev.pillCls}">${rev.symbol} ${escapeHtml(rev.label)}</span>
+          <span class="text-xs text-slate-200 font-semibold">${escapeHtml(rev.moveLabel)}</span>
+          ${rev.evalBeforeWhite && rev.evalAfterWhite ? `<span class="text-[11px] font-mono text-slate-400">(${escapeHtml(rev.evalBeforeWhite)} → ${escapeHtml(rev.evalAfterWhite)})</span>` : ''}
+        </div>
+        <div class="text-[11px] font-mono text-emerald-300 truncate">Best: ${escapeHtml(rev.bestLineSan)}</div>
+      </div>
+      <button type="button" data-strip-explore-ply="${Math.max(0, rev.ply - 1)}" data-strip-explore-line="${escapeHtml(rev.bestLineSan)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition cursor-pointer shrink-0">
+        <i data-lucide="git-branch" class="w-3 h-3"></i>
+        <span>Explore best</span>
+      </button>
+    `;
+  } else if (moments.length > 0) {
+    const nextMoment = moments.find((m) => Number(m.ply) > an.ply) || moments[0];
+    const prevMoment = [...moments].reverse().find((m) => Number(m.ply) < an.ply) || null;
+    el.className = 'rounded-xl border border-slate-800 bg-board-950/70 px-3 py-2 flex items-center justify-between gap-2 text-xs';
+    el.innerHTML = `
+      <div class="flex items-center gap-1.5 text-slate-300 min-w-0">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+        <span class="truncate">${moments.length} coached turning points</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        ${
+          prevMoment
+            ? `<button type="button" data-strip-jump="${Number(prevMoment.ply)}" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:bg-slate-800 cursor-pointer">← ${escapeHtml(prevMoment.moveLabel)}</button>`
+            : ''
+        }
+        <button type="button" data-strip-jump="${Number(nextMoment.ply)}" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 cursor-pointer">Next: ${escapeHtml(nextMoment.moveLabel)} →</button>
+      </div>
+    `;
+  } else {
+    el.className = 'hidden';
+    el.innerHTML = '';
+    return;
+  }
+
+  el.querySelectorAll('[data-strip-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = Number(btn.getAttribute('data-strip-jump'));
+      if (target > 0) replayAnalyzerPly(target);
+    });
+  });
+
+  el.querySelectorAll('[data-strip-explore-line]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const beforePly = Number(btn.getAttribute('data-strip-explore-ply'));
+      const lineSan = btn.getAttribute('data-strip-explore-line') || '';
+      exploreLineFromPly(beforePly, lineSan);
+    });
+  });
+
+  refreshIcons();
 }
 
 function cancelCoachPlaybackTimers() {
@@ -246,6 +369,7 @@ function handleUserBoardMove(orig, dest) {
   renderAnalyzerBoard();
   renderAnalyzerMoveList();
   renderBestLineBar();
+  renderBoardCoachStrip();
   triggerEngineForPosition();
 }
 
@@ -263,6 +387,7 @@ export function clearExploreMode() {
   renderAnalyzerBoard();
   renderAnalyzerMoveList();
   renderBestLineBar();
+  renderBoardCoachStrip();
   triggerEngineForPosition();
 }
 
@@ -278,6 +403,7 @@ function setExploreLineCursor(nextCursor) {
   renderAnalyzerBoard();
   renderAnalyzerMoveList();
   renderBestLineBar();
+  renderBoardCoachStrip();
   triggerEngineForPosition();
 }
 
@@ -1125,6 +1251,7 @@ function syncAfterPlyChange() {
   renderAnalyzerChart(false);
   renderAnalyzerMoveList();
   renderBestLineBar();
+  renderBoardCoachStrip();
   triggerEngineForPosition();
 }
 
@@ -1260,6 +1387,7 @@ export function loadPgnIntoAnalyzer(pgnText, title, metaTxt, flipForBlack = fals
   state.analyzer.flipped = Boolean(flipForBlack);
   state.analyzer.lastEval = null;
   state.analyzer.reviewByPly = {};
+  state.analyzer.coachMoments = [];
   chartCacheKey = '';
   window.dispatchEvent(new CustomEvent('chesshub:analyzer-game-changed'));
   renderAnalyzerTab();
@@ -1366,6 +1494,7 @@ export function renderAnalyzerTab() {
   renderExploreBanner();
   renderReviewSummary();
   renderBestLineBar();
+  renderBoardCoachStrip();
   renderAnalyzerBoard();
   renderEvalBar(state.analyzer.lastEval);
   renderEngineLines(state.analyzer.lastEval);
