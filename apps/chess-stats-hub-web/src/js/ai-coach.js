@@ -20,6 +20,8 @@ import {
 } from './utils.js';
 import { getGameTimeStats } from './time-stats.js';
 import {
+  applyGameReviewDiagnostics,
+  classifyMoveFromEval,
   exploreLineFromPly,
   openGameInAnalyzer,
   replayAnalyzerPly
@@ -407,14 +409,23 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
       : null;
     const playedWasBest = Boolean(bestMoveSan && san && bestMoveSan.replace(/[+#]/g, '') === san.replace(/[+#]/g, ''));
 
+    const cls = classifyMoveFromEval({
+      side,
+      cpBeforeWhite: evBefore.scoreCp,
+      cpAfterWhite: evAfter.scoreCp,
+      mateBefore: evBefore.mate,
+      mateAfter: evAfter.mate,
+      playedWasBest
+    });
+
     moveDiagnostics.push({
       ply: i,
       moveLabel: `${Math.floor((i - 1) / 2) + 1}${side === 'white' ? '.' : '...'} ${san}`,
       side,
       san,
+      ...cls,
       evalBeforeWhite: formatEvalScore(evBefore.scoreCp, evBefore.mate),
       evalAfterWhite: formatEvalScore(evAfter.scoreCp, evAfter.mate),
-      cpLoss: Math.max(0, Math.round(cpLoss)),
       playedWasBest,
       bestMoveSan,
       bestLineSan,
@@ -465,6 +476,9 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
       }
     }
   }
+
+  // Populate Move List classifications & best lines automatically from the same Stockfish scan
+  applyGameReviewDiagnostics(moveDiagnostics);
 
   const playerMoves = moveDiagnostics.filter((m) => m.side === playerColor);
   const blunders = playerMoves.filter((m) => m.cpLoss >= 250).length;

@@ -23,7 +23,12 @@ import {
   tryMoveOnFen,
   uciPvToSan
 } from './analyzer.js';
-import { StockfishEngine, formatEvalScore, evalToWhitePercent } from './engine.js';
+import {
+  StockfishEngine,
+  formatEvalScore,
+  evalToWhitePercent,
+  scanGameWithStockfish
+} from './engine.js';
 
 const CAPTURED_GLYPHS = {
   w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
@@ -38,8 +43,69 @@ let chartCacheKey = '';
 let boardPointerBound = false;
 let replayStepTimer = null;
 let exploreLineTimer = null;
-let exploreLineSteps = []; // full planned Stockfish continuation when exploring a suggested line
-let exploreLineCursor = 0; // number of moves currently applied (0..exploreLineSteps.length)
+let exploreLineSteps = []; // full variation steps (user-played or Stockfish line)
+let exploreLineCursor = 0; // number of variation moves currently applied (0..exploreLineSteps.length)
+let reviewBusy = false;
+
+const GRADE_META = {
+  best: { symbol: '★', label: 'Best', badgeCls: 'text-emerald-400', pillCls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+  good: { symbol: '✓', label: 'Good', badgeCls: 'text-slate-400', pillCls: 'bg-slate-700/40 text-slate-300 border-slate-700' },
+  inaccuracy: { symbol: '?!', label: 'Inaccuracy', badgeCls: 'text-sky-400 font-bold', pillCls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' },
+  mistake: { symbol: '?', label: 'Mistake', badgeCls: 'text-amber-400 font-bold', pillCls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' },
+  miss: { symbol: '✕', label: 'Miss', badgeCls: 'text-violet-400 font-bold', pillCls: 'bg-violet-500/15 text-violet-300 border-violet-500/35' },
+  blunder: { symbol: '??', label: 'Blunder', badgeCls: 'text-rose-400 font-bold', pillCls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
+};
+
+export function classifyMoveFromEval({ side, cpBeforeWhite, cpAfterWhite, mateBefore, mateAfter, playedWasBest }) {
+  const sign = side === 'white' ? 1 : -1;
+  const beforeMover =
+    mateBefore !== null && mateBefore !== undefined
+      ? mateBefore * sign > 0 ? 1200 : -1200
+      : Math.max(-1000, Math.min(1000, (cpBeforeWhite ?? 0) * sign));
+  const afterMover =
+    mateAfter !== null && mateAfter !== undefined
+      ? mateAfter * sign > 0 ? 1200 : -1200
+      : Math.max(-1000, Math.min(1000, (cpAfterWhite ?? 0) * sign));
+  const cpLoss = Math.max(0, Math.round(beforeMover - afterMover));
+
+  if (playedWasBest || cpLoss <= 15) return { grade: 'best', cpLoss, ...GRADE_META.best };
+  if (cpLoss <= 55) return { grade: 'good', cpLoss, ...GRADE_META.good };
+  // Missed a clear winning blow/mate without dropping into a losing position
+  if (beforeMover >= 250 && cpLoss >= 150 && afterMover >= -50) {
+    return { grade: 'miss', cpLoss, ...GRADE_META.miss };
+  }
+  if (cpLoss > 220 || (mateAfter !== null && mateAfter !== undefined && mateAfter * sign < 0 && !(mateBefore !== null && mateBefore !== undefined && mateBefore * sign < 0))) {
+    return { grade: 'blunder', cpLoss, ...GRADE_META.blunder };
+  }
+  if (cpLoss > 115) return { grade: 'mistake', cpLoss, ...GRADE_META.mistake };
+  return { grade: 'inaccuracy', cpLoss, ...GRADE_META.inaccuracy };
+}
+
+export function applyGameReviewDiagnostics(diagnostics) {
+  if (!Array.isArray(diagnostics)) return;
+  const map = {};
+  for (const d of diagnostics) {
+    if (!d || typeof d.ply !== 'number') continue;
+    map[d.ply] = {
+      ply: d.ply,
+      moveLabel: d.moveLabel || '',
+      grade: d.grade,
+      symbol: d.symbol,
+      label: d.label,
+      badgeCls: d.badgeCls,
+      pillCls: d.pillCls,
+      cpLoss: d.cpLoss ?? 0,
+      evalBeforeWhite: d.evalBeforeWhite || '',
+      evalAfterWhite: d.evalAfterWhite || '',
+      bestMoveSan: d.bestMoveSan || null,
+      bestLineSan: d.bestLineSan || ''
+    };
+  }
+  state.analyzer.reviewByPly = map;
+  renderReviewSummary();
+  renderBestLineBar();
+  renderAnalyzerMoveList();
+}
 
 function cancelCoachPlaybackTimers() {
   if (replayStepTimer) {
@@ -168,14 +234,18 @@ function handleUserBoardMove(orig, dest) {
     return;
   }
 
-  // User dragged their own move — switch to free variation from current point
-  exploreLineSteps = [];
-  exploreLineCursor = 0;
-  an.exploreFen = moved.fen;
-  an.exploreMoves.push({ san: moved.san, from: moved.from, to: moved.to, fen: moved.fen });
+  // Append user's move into unified variation steps (truncating any undone tail so ← / → works seamlessly)
+  const step = { san: moved.san, from: moved.from, to: moved.to, fen: moved.fen };
+  exploreLineSteps = exploreLineSteps.slice(0, exploreLineCursor);
+  exploreLineSteps.push(step);
+  exploreLineCursor = exploreLineSteps.length;
+  an.exploreMoves = exploreLineSteps.slice(0, exploreLineCursor);
+  an.exploreFen = step.fen;
   pinnedSq = null;
   renderExploreBanner();
   renderAnalyzerBoard();
+  renderAnalyzerMoveList();
+  renderBestLineBar();
   triggerEngineForPosition();
 }
 
@@ -191,6 +261,8 @@ export function clearExploreMode() {
   pinnedSq = null;
   renderExploreBanner();
   renderAnalyzerBoard();
+  renderAnalyzerMoveList();
+  renderBestLineBar();
   triggerEngineForPosition();
 }
 
@@ -204,6 +276,8 @@ function setExploreLineCursor(nextCursor) {
   pinnedSq = null;
   renderExploreBanner();
   renderAnalyzerBoard();
+  renderAnalyzerMoveList();
+  renderBestLineBar();
   triggerEngineForPosition();
 }
 
@@ -620,7 +694,7 @@ function renderEngineLines(evalData) {
       const firstUci = ln.bestMoveUci || '';
 
       return `
-        <button type="button" data-engine-move="${escapeHtml(firstUci)}" class="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-800/70 transition cursor-pointer group ${idx === 0 ? 'bg-slate-800/35' : ''}" title="Click to play this move on the board">
+        <button type="button" data-engine-line="${escapeHtml(sanLine)}" class="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-800/70 transition cursor-pointer group ${idx === 0 ? 'bg-slate-800/35' : ''}" title="Click to explore this engine line step-by-step on the board">
           <span class="px-1.5 py-0.5 rounded text-[11px] font-bold font-mono shrink-0 min-w-[46px] text-center ${badgeCls}">${escapeHtml(scoreStr)}</span>
           <span class="text-xs font-mono text-slate-300 group-hover:text-white truncate">${escapeHtml(sanLine)}</span>
         </button>
@@ -628,11 +702,18 @@ function renderEngineLines(evalData) {
     })
     .join('');
 
-  container.querySelectorAll('[data-engine-move]').forEach((btn) => {
+  container.querySelectorAll('[data-engine-line]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const uci = btn.getAttribute('data-engine-move');
-      if (!uci || uci.length < 4) return;
-      handleUserBoardMove(uci.slice(0, 2), uci.slice(2, 4));
+      const sanLine = btn.getAttribute('data-engine-line') || '';
+      if (!sanLine) return;
+      const pos = getCurrentPosition();
+      if (!pos) return;
+      const steps = applySanLineOnFen(pos.fen, sanLine, 6);
+      if (steps.length === 0) return;
+      stopAnalyzerPlayback();
+      const prefix = exploreLineSteps.slice(0, exploreLineCursor);
+      exploreLineSteps = [...prefix, ...steps];
+      setExploreLineCursor(prefix.length + 1);
     });
   });
 }
@@ -804,13 +885,185 @@ function clearExploreModeSilent() {
   renderExploreBanner();
 }
 
+function renderReviewSummary() {
+  const el = document.getElementById('an-review-summary');
+  if (!el) return;
+  const revMap = state.analyzer.reviewByPly || {};
+  const entries = Object.values(revMap);
+  if (entries.length === 0) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  const counts = { best: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 };
+  for (const e of entries) {
+    if (e.grade in counts) counts[e.grade]++;
+  }
+  const pills = [
+    ['best', 'Best'],
+    ['inaccuracy', 'Inacc.'],
+    ['mistake', 'Mistakes'],
+    ['miss', 'Misses'],
+    ['blunder', 'Blunders']
+  ]
+    .filter(([k]) => counts[k] > 0)
+    .map(([k, lbl]) => {
+      const meta = GRADE_META[k];
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-medium ${meta.pillCls}"><span>${meta.symbol}</span><span>${counts[k]} ${lbl}</span></span>`;
+    });
+  el.innerHTML = pills.join('');
+  el.classList.toggle('hidden', pills.length === 0);
+}
+
+function renderBestLineBar() {
+  const el = document.getElementById('an-best-line-bar');
+  if (!el) return;
+  const an = state.analyzer;
+  const rev = !an.exploreFen ? an.reviewByPly?.[an.ply] : null;
+  if (!rev || !['inaccuracy', 'mistake', 'miss', 'blunder'].includes(rev.grade) || !rev.bestLineSan) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  el.classList.remove('hidden');
+  el.innerHTML = `
+    <div class="min-w-0 flex-1 space-y-0.5">
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${rev.pillCls}">${rev.symbol} ${escapeHtml(rev.label)}</span>
+        <span class="text-slate-300 font-semibold">${escapeHtml(rev.moveLabel)}</span>
+        ${rev.evalBeforeWhite && rev.evalAfterWhite ? `<span class="text-[11px] font-mono text-slate-400">(${escapeHtml(rev.evalBeforeWhite)} → ${escapeHtml(rev.evalAfterWhite)})</span>` : ''}
+      </div>
+      <div class="text-[11px] font-mono text-emerald-300 truncate">Best: ${escapeHtml(rev.bestLineSan)}</div>
+    </div>
+    <button type="button" id="an-best-line-explore-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition cursor-pointer shrink-0">
+      <i data-lucide="git-branch" class="w-3 h-3"></i>
+      <span>Explore best line</span>
+    </button>
+  `;
+  el.querySelector('#an-best-line-explore-btn')?.addEventListener('click', () => {
+    exploreLineFromPly(Math.max(0, rev.ply - 1), rev.bestLineSan);
+  });
+  refreshIcons();
+}
+
+async function runMoveListReview() {
+  if (reviewBusy) return;
+  const an = state.analyzer;
+  if (!an.analysis || !Array.isArray(an.analysis.positions) || an.analysis.positions.length < 2) {
+    showToast('Load a game first to review moves', 'info');
+    return;
+  }
+  const btn = document.getElementById('an-review-moves-btn');
+  const origHtml = btn ? btn.innerHTML : '';
+  reviewBusy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Reviewing…</span>`;
+    refreshIcons();
+  }
+  try {
+    const positions = an.analysis.positions.slice(0, 101);
+    const fens = positions.map((p) => p.fen);
+    const evals = await scanGameWithStockfish(fens, {
+      depth: 10,
+      onProgress: (done, total) => {
+        if (btn) {
+          btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Review ${done}/${total}</span>`;
+        }
+      }
+    });
+    if (!evals || evals.length !== fens.length) {
+      showToast('Stockfish engine unavailable right now', 'error');
+      return;
+    }
+    const diagnostics = [];
+    for (let i = 1; i < positions.length; i++) {
+      const pos = positions[i];
+      const prevPos = positions[i - 1];
+      const side = i % 2 === 1 ? 'white' : 'black';
+      const evBefore = evals[i - 1];
+      const evAfter = evals[i];
+      const bestLineSan = evBefore?.pv?.length ? uciPvToSan(prevPos.fen, evBefore.pv, 6) : '';
+      const bestMoveSan = bestLineSan
+        ? bestLineSan.replace(/^\d+\.(\.\.)?\s*/, '').split(/\s+/)[0] || null
+        : null;
+      const playedWasBest = Boolean(
+        bestMoveSan && pos.san && bestMoveSan.replace(/[+#]/g, '') === pos.san.replace(/[+#]/g, '')
+      );
+      const cls = classifyMoveFromEval({
+        side,
+        cpBeforeWhite: evBefore.scoreCp,
+        cpAfterWhite: evAfter.scoreCp,
+        mateBefore: evBefore.mate,
+        mateAfter: evAfter.mate,
+        playedWasBest
+      });
+      diagnostics.push({
+        ply: i,
+        moveLabel: pos.moveLabel || `${Math.floor((i - 1) / 2) + 1}${side === 'white' ? '.' : '...'} ${pos.san}`,
+        ...cls,
+        evalBeforeWhite: formatEvalScore(evBefore.scoreCp, evBefore.mate),
+        evalAfterWhite: formatEvalScore(evAfter.scoreCp, evAfter.mate),
+        bestMoveSan,
+        bestLineSan
+      });
+    }
+    applyGameReviewDiagnostics(diagnostics);
+    showToast('Move review complete — click any flagged move to explore the best line', 'success');
+  } finally {
+    reviewBusy = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+      refreshIcons();
+    }
+  }
+}
+
 export function renderAnalyzerMoveList() {
   const el = document.getElementById('analyzer-moves-list');
   const an = state.analyzer;
   if (!el || !an.analysis) return;
 
   const positions = an.analysis.positions;
+  const revMap = an.reviewByPly || {};
   const rows = [];
+
+  const buildInlineVariationRow = () => {
+    if (exploreLineSteps.length === 0) return '';
+    const pills = exploreLineSteps
+      .map((m, idx) => {
+        const isCurrent = idx + 1 === exploreLineCursor;
+        const isPlayed = idx + 1 < exploreLineCursor;
+        const cls = isCurrent
+          ? 'bg-amber-500 text-slate-950 font-bold'
+          : isPlayed
+            ? 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+            : 'bg-slate-900/80 text-slate-400 hover:text-amber-200';
+        return `<button type="button" data-ml-explore-step="${idx + 1}" class="px-1.5 py-0.5 rounded font-mono text-[11px] transition cursor-pointer ${cls}">${escapeHtml(m.san)}</button>`;
+      })
+      .join('');
+    return `
+      <div class="ml-3 my-1 pl-2.5 py-1.5 pr-2 rounded-lg border-l-2 border-amber-500 bg-amber-950/25 flex flex-wrap items-center gap-1 text-[11px]">
+        <span class="text-amber-400 font-semibold mr-1">↳ Line:</span>
+        ${pills}
+        <button type="button" data-ml-explore-back="1" class="ml-auto text-[10px] text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer">Back</button>
+      </div>
+    `;
+  };
+
+  if (exploreLineSteps.length > 0 && an.ply === 0) {
+    rows.push(buildInlineVariationRow());
+  }
+
+  const renderMoveBtn = (pos, isActive) => {
+    const rev = revMap[pos.ply];
+    const badge =
+      rev && rev.grade !== 'good'
+        ? `<span class="text-[10px] ml-1 shrink-0 ${rev.badgeCls}" title="${escapeHtml(rev.label)}">${rev.symbol}</span>`
+        : '';
+    return `<button type="button" data-an-ply="${pos.ply}" class="flex items-center justify-between gap-1 text-left px-2 py-1 rounded font-mono transition cursor-pointer ${isActive ? 'bg-emerald-500/25 text-emerald-200 font-semibold ring-1 ring-emerald-500/40' : 'text-slate-200 hover:bg-slate-800/80'}"><span class="truncate">${escapeHtml(pos.san)}</span>${badge}</button>`;
+  };
 
   for (let i = 1; i < positions.length; i += 2) {
     const wPos = positions[i];
@@ -823,14 +1076,14 @@ export function renderAnalyzerMoveList() {
     rows.push(`
       <div class="grid grid-cols-[36px_1fr_1fr] items-center text-xs rounded-md hover:bg-slate-800/30">
         <span class="text-[11px] font-mono text-slate-500 text-right pr-2 select-none">${moveNum}.</span>
-        <button type="button" data-an-ply="${wPos.ply}" class="text-left px-2 py-1 rounded font-mono transition cursor-pointer ${wActive ? 'bg-emerald-500/25 text-emerald-200 font-semibold ring-1 ring-emerald-500/40' : 'text-slate-200 hover:bg-slate-800/80'}">${escapeHtml(wPos.san)}</button>
-        ${
-          bPos
-            ? `<button type="button" data-an-ply="${bPos.ply}" class="text-left px-2 py-1 rounded font-mono transition cursor-pointer ${bActive ? 'bg-emerald-500/25 text-emerald-200 font-semibold ring-1 ring-emerald-500/40' : 'text-slate-200 hover:bg-slate-800/80'}">${escapeHtml(bPos.san)}</button>`
-            : `<span></span>`
-        }
+        ${renderMoveBtn(wPos, wActive)}
+        ${bPos ? renderMoveBtn(bPos, bActive) : `<span></span>`}
       </div>
     `);
+
+    if (exploreLineSteps.length > 0 && (an.ply === wPos.ply || (bPos && an.ply === bPos.ply))) {
+      rows.push(buildInlineVariationRow());
+    }
   }
 
   el.innerHTML =
@@ -847,6 +1100,16 @@ export function renderAnalyzerMoveList() {
     });
   });
 
+  el.querySelectorAll('[data-ml-explore-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setExploreLineCursor(Number(btn.getAttribute('data-ml-explore-step')));
+    });
+  });
+
+  el.querySelector('[data-ml-explore-back]')?.addEventListener('click', () => {
+    clearExploreMode();
+  });
+
   // Scroll active move smoothly inside the move-list container only
   const activeBtn = el.querySelector(`[data-an-ply="${an.ply}"]`);
   if (activeBtn) {
@@ -861,6 +1124,7 @@ function syncAfterPlyChange() {
   renderAnalyzerBoard();
   renderAnalyzerChart(false);
   renderAnalyzerMoveList();
+  renderBestLineBar();
   triggerEngineForPosition();
 }
 
@@ -995,6 +1259,7 @@ export function loadPgnIntoAnalyzer(pgnText, title, metaTxt, flipForBlack = fals
   state.analyzer.ply = Math.max(0, Math.min(analysis.totalPlies, Number(targetPly) || 0));
   state.analyzer.flipped = Boolean(flipForBlack);
   state.analyzer.lastEval = null;
+  state.analyzer.reviewByPly = {};
   chartCacheKey = '';
   window.dispatchEvent(new CustomEvent('chesshub:analyzer-game-changed'));
   renderAnalyzerTab();
@@ -1099,6 +1364,8 @@ export function renderAnalyzerTab() {
   }
 
   renderExploreBanner();
+  renderReviewSummary();
+  renderBestLineBar();
   renderAnalyzerBoard();
   renderEvalBar(state.analyzer.lastEval);
   renderEngineLines(state.analyzer.lastEval);
@@ -1138,6 +1405,7 @@ export function bindAnalyzerEvents(onRenderAll) {
   document.getElementById('an-explore-prev-btn')?.addEventListener('click', () => stepExploreLine(-1));
   document.getElementById('an-explore-next-btn')?.addEventListener('click', () => stepExploreLine(1));
   document.getElementById('an-explore-reset-btn')?.addEventListener('click', clearExploreMode);
+  document.getElementById('an-review-moves-btn')?.addEventListener('click', runMoveListReview);
 
   document.querySelectorAll('.an-overlay-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
