@@ -2,7 +2,8 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 const GEMINI_KEY_PARAM =
   process.env.GEMINI_API_KEY_PARAM || '/gcastill-apps/gemini-api-key';
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+export const GEMINI_MODEL =
+  process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const KEY_CACHE_TTL_MS = 5 * 60_000;
 
 const ssm = new SSMClient({});

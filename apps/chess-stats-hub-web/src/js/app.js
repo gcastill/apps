@@ -64,7 +64,7 @@ import {
   bindAnalyzerEvents,
   pauseAnalyzerBackgroundWork
 } from './analyzer-ui.js';
-import { bindAiCoachEvents } from './ai-coach.js';
+import { bindAiCoachEvents, loadSavedWeeklyCoach } from './ai-coach.js';
 
 function notifyNativeUiState() {
   if (typeof window === 'undefined' || !window.ReactNativeWebView) return;
@@ -589,6 +589,7 @@ async function enterAuthenticatedApp(session, justSignedIn = false) {
   await loadPersistedGames();
   renderAll();
   refreshIcons();
+  loadSavedWeeklyCoach(renderAll);
   if (state.accounts.length > 0) {
     syncAllAccounts({ forceFull: false });
   }

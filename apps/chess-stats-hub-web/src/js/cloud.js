@@ -322,20 +322,24 @@ export function scheduleCloudSave(payload) {
   }, 600);
 }
 
+export async function fetchSavedWeeklyAiCoach() {
+  return authedApiFetch('/ai/chess-weekly', {
+    method: 'GET'
+  });
+}
+
 export async function requestWeeklyAiCoach(payload) {
-  const res = await authedApiFetch('/ai/chess-weekly', {
+  return authedApiFetch('/ai/chess-weekly', {
     method: 'POST',
     body: JSON.stringify(payload)
   });
-  return res.coaching;
 }
 
 export async function requestGameAiCoach(payload) {
-  const res = await authedApiFetch('/ai/chess-game', {
+  return authedApiFetch('/ai/chess-game', {
     method: 'POST',
     body: JSON.stringify(payload)
   });
-  return res.coaching;
 }
 
 export async function signOutCloud() {

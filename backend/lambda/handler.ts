@@ -5,9 +5,21 @@ import type {
 import { isEmailAllowed } from './allowlist';
 import { query } from './db';
 import {
+  GEMINI_MODEL,
   generateGameChessCoach,
   generateWeeklyChessCoach,
 } from './gemini';
+
+const WEEKLY_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 1 fresh weekly insight per 24h per user
+const MAX_NEW_GAME_COACH_PER_24H = 15; // prevents spam while allowing normal study sessions
+
+interface AiInsightRow {
+  insight_key: string;
+  kind: string;
+  model: string;
+  payload: unknown;
+  created_at: string;
+}
 import {
   computeUnifiedStreak,
   DEFAULT_REST_DAYS,
@@ -186,24 +198,156 @@ export async function handler(
       return jsonResponse(200, { restDays, streak });
     }
 
-    // POST /ai/chess-weekly — Gemini Weekly Chess Coaching Briefing
+    // GET /ai/chess-weekly — Load persisted Weekly AI Coach insight (zero Gemini calls)
+    if (method === 'GET' && rawPath === '/ai/chess-weekly') {
+      const res = await query<AiInsightRow>(
+        `SELECT insight_key, kind, model, payload, created_at
+         FROM ai_insights
+         WHERE user_id = $1 AND insight_key = 'weekly:latest'`,
+        [user.userId]
+      );
+      if (res.rows.length === 0) {
+        return jsonResponse(200, { coaching: null, cached: false });
+      }
+      const row = res.rows[0];
+      const createdMs = Date.parse(row.created_at);
+      return jsonResponse(200, {
+        coaching: row.payload,
+        cached: true,
+        model: row.model,
+        createdAt: row.created_at,
+        nextRefreshAt: Number.isFinite(createdMs)
+          ? new Date(createdMs + WEEKLY_COOLDOWN_MS).toISOString()
+          : null,
+      });
+    }
+
+    // POST /ai/chess-weekly — Gemini Weekly Coaching (cached in DSQL, 24h cooldown)
     if (method === 'POST' && rawPath === '/ai/chess-weekly') {
       const body = parseJsonBody<Record<string, unknown>>(event.body);
       if (!body) {
         return jsonResponse(400, { error: 'Invalid JSON request body' });
       }
+
+      const existing = await query<AiInsightRow>(
+        `SELECT insight_key, kind, model, payload, created_at
+         FROM ai_insights
+         WHERE user_id = $1 AND insight_key = 'weekly:latest'`,
+        [user.userId]
+      );
+      if (existing.rows.length > 0) {
+        const row = existing.rows[0];
+        const createdMs = Date.parse(row.created_at);
+        if (
+          Number.isFinite(createdMs) &&
+          Date.now() - createdMs < WEEKLY_COOLDOWN_MS
+        ) {
+          return jsonResponse(200, {
+            coaching: row.payload,
+            cached: true,
+            cooldownActive: true,
+            model: row.model,
+            createdAt: row.created_at,
+            nextRefreshAt: new Date(
+              createdMs + WEEKLY_COOLDOWN_MS
+            ).toISOString(),
+          });
+        }
+      }
+
       const coaching = await generateWeeklyChessCoach(body);
-      return jsonResponse(200, { coaching });
+      await upsertUser(user);
+      const saved = await query<{ created_at: string }>(
+        `INSERT INTO ai_insights (user_id, insight_key, kind, model, payload, created_at)
+         VALUES ($1, 'weekly:latest', 'chess_weekly', $2, $3::jsonb, NOW())
+         ON CONFLICT (user_id, insight_key) DO UPDATE SET
+           model = EXCLUDED.model,
+           payload = EXCLUDED.payload,
+           created_at = NOW()
+         RETURNING created_at`,
+        [user.userId, GEMINI_MODEL, JSON.stringify(coaching)]
+      );
+      const createdAt = saved.rows[0]?.created_at ?? new Date().toISOString();
+      return jsonResponse(200, {
+        coaching,
+        cached: false,
+        model: GEMINI_MODEL,
+        createdAt,
+        nextRefreshAt: new Date(
+          Date.parse(createdAt) + WEEKLY_COOLDOWN_MS
+        ).toISOString(),
+      });
     }
 
-    // POST /ai/chess-game — Gemini Per-Game Interactive Board Coach
+    // POST /ai/chess-game — Gemini Per-Game Coach (persisted forever per gameId + daily cap)
     if (method === 'POST' && rawPath === '/ai/chess-game') {
       const body = parseJsonBody<Record<string, unknown>>(event.body);
       if (!body) {
         return jsonResponse(400, { error: 'Invalid JSON request body' });
       }
+
+      const rawGameId =
+        typeof body.gameId === 'string' && body.gameId.trim()
+          ? body.gameId.trim().slice(0, 120)
+          : null;
+      const insightKey = rawGameId ? `game:${rawGameId}` : null;
+
+      if (insightKey) {
+        const existing = await query<AiInsightRow>(
+          `SELECT insight_key, kind, model, payload, created_at
+           FROM ai_insights
+           WHERE user_id = $1 AND insight_key = $2`,
+          [user.userId, insightKey]
+        );
+        if (existing.rows.length > 0) {
+          const row = existing.rows[0];
+          return jsonResponse(200, {
+            coaching: row.payload,
+            cached: true,
+            model: row.model,
+            createdAt: row.created_at,
+          });
+        }
+      }
+
+      // Enforce daily cap on brand-new game generations
+      const recentCountRes = await query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt
+         FROM ai_insights
+         WHERE user_id = $1
+           AND kind = 'chess_game'
+           AND created_at >= NOW() - INTERVAL '24 hours'`,
+        [user.userId]
+      );
+      const recentCount = Number(recentCountRes.rows[0]?.cnt ?? 0);
+      if (recentCount >= MAX_NEW_GAME_COACH_PER_24H) {
+        return jsonResponse(429, {
+          error: `Daily AI game coaching limit reached (${MAX_NEW_GAME_COACH_PER_24H}/day). Already-coached games remain available anytime.`,
+        });
+      }
+
       const coaching = await generateGameChessCoach(body);
-      return jsonResponse(200, { coaching });
+      let createdAt = new Date().toISOString();
+      if (insightKey) {
+        await upsertUser(user);
+        const saved = await query<{ created_at: string }>(
+          `INSERT INTO ai_insights (user_id, insight_key, kind, model, payload, created_at)
+           VALUES ($1, $2, 'chess_game', $3, $4::jsonb, NOW())
+           ON CONFLICT (user_id, insight_key) DO UPDATE SET
+             model = EXCLUDED.model,
+             payload = EXCLUDED.payload,
+             created_at = NOW()
+           RETURNING created_at`,
+          [user.userId, insightKey, GEMINI_MODEL, JSON.stringify(coaching)]
+        );
+        createdAt = saved.rows[0]?.created_at ?? createdAt;
+      }
+      return jsonResponse(200, {
+        coaching,
+        cached: false,
+        model: GEMINI_MODEL,
+        createdAt,
+      });
     }
 
     // GET /backups/{appId} or PUT /backups/{appId}

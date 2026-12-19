@@ -3,7 +3,11 @@
 // ============================================================================
 
 import { state } from './state.js';
-import { requestGameAiCoach, requestWeeklyAiCoach } from './cloud.js';
+import {
+  fetchSavedWeeklyAiCoach,
+  requestGameAiCoach,
+  requestWeeklyAiCoach
+} from './cloud.js';
 import {
   computeSummary,
   escapeHtml,
@@ -175,7 +179,46 @@ function buildWeeklyPayload() {
   };
 }
 
-function renderWeeklyCoachResult(coaching, onRenderAll) {
+function formatCoachTimestamp(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+function buildCoachMetaBar(res, isWeekly = false) {
+  const model = res?.model || 'gemini-3.5-flash-lite';
+  const savedLabel = res?.cached ? 'Saved in Cloud' : 'Freshly generated';
+  const badgeClass = res?.cached
+    ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+  const createdStr = formatCoachTimestamp(res?.createdAt);
+  const nextRefreshMs = res?.nextRefreshAt ? new Date(res.nextRefreshAt).getTime() : 0;
+  const cooldownNote =
+    isWeekly && nextRefreshMs > Date.now()
+      ? `<span class="text-slate-400">Next refresh: ${escapeHtml(formatCoachTimestamp(res.nextRefreshAt))}</span>`
+      : '';
+
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="px-2 py-0.5 rounded-full border font-medium ${badgeClass}">${savedLabel}</span>
+        <span class="px-2 py-0.5 rounded-full border border-slate-700/80 bg-board-950/70 font-mono text-[10px] text-slate-300">${escapeHtml(model)}</span>
+        ${createdStr ? `<span>${escapeHtml(createdStr)}</span>` : ''}
+      </div>
+      ${cooldownNote}
+    </div>
+  `;
+}
+
+function renderWeeklyCoachResult(res, onRenderAll) {
+  const coaching = res?.coaching || res;
+  if (!coaching) return;
   const body = document.getElementById('ai-weekly-body');
   if (!body) return;
 
@@ -227,6 +270,7 @@ function renderWeeklyCoachResult(coaching, onRenderAll) {
 
   body.innerHTML = `
     <div class="space-y-4">
+      ${buildCoachMetaBar(res, true)}
       <div class="rounded-xl bg-board-950/70 border border-slate-800 p-3.5">
         <div class="text-sm sm:text-base font-bold text-white">${escapeHtml(coaching.headline)}</div>
         <p class="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">${escapeHtml(coaching.summary)}</p>
@@ -261,6 +305,17 @@ function renderWeeklyCoachResult(coaching, onRenderAll) {
   refreshIcons();
 }
 
+export async function loadSavedWeeklyCoach(onRenderAll) {
+  try {
+    const res = await fetchSavedWeeklyAiCoach();
+    if (res?.coaching) {
+      renderWeeklyCoachResult(res, onRenderAll);
+    }
+  } catch {
+    // Ignore when offline or no saved summary yet
+  }
+}
+
 function buildCurrentGamePayload() {
   const an = state.analyzer;
   if (!an.analysis || !Array.isArray(an.analysis.positions)) return null;
@@ -275,6 +330,7 @@ function buildCurrentGamePayload() {
 
   const ts = matchedGame ? getGameTimeStats(matchedGame) : null;
   return {
+    gameId: matchedGame?.id || an.selectedGameId || '',
     title: an.analysis.meta?.title || 'Chess Game',
     meta: an.analysis.meta?.metaTxt || '',
     playerColor: matchedGame?.color || (an.flipped ? 'black' : 'white'),
@@ -291,7 +347,9 @@ function buildCurrentGamePayload() {
   };
 }
 
-function renderGameCoachResult(coaching) {
+function renderGameCoachResult(res) {
+  const coaching = res?.coaching || res;
+  if (!coaching) return;
   const body = document.getElementById('ai-game-body');
   if (!body) return;
 
@@ -322,6 +380,7 @@ function renderGameCoachResult(coaching) {
 
   body.innerHTML = `
     <div class="space-y-3">
+      ${buildCoachMetaBar(res, false)}
       <div class="rounded-xl bg-board-950/70 border border-slate-800 p-3 space-y-1">
         <div class="text-xs font-bold text-white">${escapeHtml(coaching.verdict)}</div>
         <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(coaching.openingReview)}</p>
@@ -391,8 +450,11 @@ export function bindAiCoachEvents(onRenderAll) {
 
     try {
       const payload = buildWeeklyPayload();
-      const coaching = await requestWeeklyAiCoach(payload);
-      renderWeeklyCoachResult(coaching, onRenderAll);
+      const res = await requestWeeklyAiCoach(payload);
+      renderWeeklyCoachResult(res, onRenderAll);
+      if (res?.cooldownActive) {
+        showToast('Showing your saved weekly summary (refreshes every 24h)', 'info');
+      }
     } catch (err) {
       const msg = err?.message || 'Unable to generate AI weekly summary';
       if (body) {
@@ -427,10 +489,13 @@ export function bindAiCoachEvents(onRenderAll) {
     refreshIcons();
 
     try {
-      const coaching = await requestGameAiCoach(payload);
+      const res = await requestGameAiCoach(payload);
       const cacheKey = state.analyzer.selectedGameId || state.analyzer.analysis?.meta?.title || '';
-      if (cacheKey) gameCoachCache.set(cacheKey, coaching);
-      renderGameCoachResult(coaching);
+      if (cacheKey) gameCoachCache.set(cacheKey, res);
+      renderGameCoachResult(res);
+      if (res?.cached) {
+        showToast('Loaded saved AI breakdown for this game', 'info');
+      }
     } catch (err) {
       const msg = err?.message || 'Unable to coach this game right now';
       if (body) {

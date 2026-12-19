@@ -38,3 +38,13 @@ CREATE TABLE IF NOT EXISTS workout_sessions (
 
 CREATE INDEX ASYNC IF NOT EXISTS idx_workout_sessions_user_date
   ON workout_sessions (user_id, local_date);
+
+CREATE TABLE IF NOT EXISTS ai_insights (
+  user_id TEXT NOT NULL,
+  insight_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  model TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, insight_key)
+);
