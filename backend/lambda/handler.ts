@@ -5,6 +5,10 @@ import type {
 import { isEmailAllowed } from './allowlist';
 import { query } from './db';
 import {
+  generateGameChessCoach,
+  generateWeeklyChessCoach,
+} from './gemini';
+import {
   computeUnifiedStreak,
   DEFAULT_REST_DAYS,
   sanitizeRestDays,
@@ -180,6 +184,26 @@ export async function handler(
       );
       const streak = await getStreakForUser(user.userId, todayIso);
       return jsonResponse(200, { restDays, streak });
+    }
+
+    // POST /ai/chess-weekly — Gemini Weekly Chess Coaching Briefing
+    if (method === 'POST' && rawPath === '/ai/chess-weekly') {
+      const body = parseJsonBody<Record<string, unknown>>(event.body);
+      if (!body) {
+        return jsonResponse(400, { error: 'Invalid JSON request body' });
+      }
+      const coaching = await generateWeeklyChessCoach(body);
+      return jsonResponse(200, { coaching });
+    }
+
+    // POST /ai/chess-game — Gemini Per-Game Interactive Board Coach
+    if (method === 'POST' && rawPath === '/ai/chess-game') {
+      const body = parseJsonBody<Record<string, unknown>>(event.body);
+      if (!body) {
+        return jsonResponse(400, { error: 'Invalid JSON request body' });
+      }
+      const coaching = await generateGameChessCoach(body);
+      return jsonResponse(200, { coaching });
     }
 
     // GET /backups/{appId} or PUT /backups/{appId}

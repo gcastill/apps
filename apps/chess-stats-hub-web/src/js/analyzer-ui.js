@@ -776,6 +776,16 @@ export function stepAnalyzerPly(delta) {
   syncAfterPlyChange();
 }
 
+export function jumpToAnalyzerPly(targetPly) {
+  const an = state.analyzer;
+  if (!an.analysis) return;
+  stopAnalyzerPlayback();
+  clearExploreModeSilent();
+  const clamped = Math.max(0, Math.min(an.analysis.totalPlies, Number(targetPly) || 0));
+  an.ply = clamped;
+  syncAfterPlyChange();
+}
+
 export function stopAnalyzerPlayback() {
   if (state.analyzer.playTimer) {
     clearInterval(state.analyzer.playTimer);
@@ -807,7 +817,7 @@ export function toggleAnalyzerPlayback() {
   }, 850);
 }
 
-export function loadPgnIntoAnalyzer(pgnText, title, metaTxt, flipForBlack = false, extraMeta = {}) {
+export function loadPgnIntoAnalyzer(pgnText, title, metaTxt, flipForBlack = false, extraMeta = {}, targetPly = 0) {
   stopAnalyzerPlayback();
   clearExploreModeSilent();
   const analysis = analyzePgn(pgnText, { title, metaTxt, ...extraMeta });
@@ -816,14 +826,15 @@ export function loadPgnIntoAnalyzer(pgnText, title, metaTxt, flipForBlack = fals
     return;
   }
   state.analyzer.analysis = analysis;
-  state.analyzer.ply = 0;
+  state.analyzer.ply = Math.max(0, Math.min(analysis.totalPlies, Number(targetPly) || 0));
   state.analyzer.flipped = Boolean(flipForBlack);
   state.analyzer.lastEval = null;
   chartCacheKey = '';
+  window.dispatchEvent(new CustomEvent('chesshub:analyzer-game-changed'));
   renderAnalyzerTab();
 }
 
-export function openGameInAnalyzer(game, onAfterOpen) {
+export function openGameInAnalyzer(game, onAfterOpen, targetPly = 0) {
   if (!game || !game.pgn) {
     showToast('Move notation not cached for this game — click Full Resync to backfill', 'info');
     return;
@@ -837,7 +848,7 @@ export function openGameInAnalyzer(game, onAfterOpen) {
       ? { white: game.username, black: game.oppName, whiteElo: game.myRating || '', blackElo: game.oppRating || '' }
       : { white: game.oppName, black: game.username, whiteElo: game.oppRating || '', blackElo: game.myRating || '' };
 
-  loadPgnIntoAnalyzer(game.pgn, title, meta, game.color === 'black', playersMeta);
+  loadPgnIntoAnalyzer(game.pgn, title, meta, game.color === 'black', playersMeta, targetPly);
   if (typeof onAfterOpen === 'function') onAfterOpen();
 }
 

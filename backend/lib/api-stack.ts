@@ -35,11 +35,12 @@ export class AppsApiStack extends cdk.Stack {
       entry: path.join(__dirname, '..', 'lambda', 'handler.ts'),
       handler: 'handler',
       memorySize: 512,
-      timeout: cdk.Duration.seconds(15),
+      timeout: cdk.Duration.seconds(30),
       logGroup: apiLogGroup,
       environment: {
         DSQL_ENDPOINT: props.clusterEndpoint,
         ALLOWED_EMAILS_PARAM: '/gcastill-apps/allowed-emails',
+        GEMINI_API_KEY_PARAM: '/gcastill-apps/gemini-api-key',
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
       },
       bundling: {
@@ -66,6 +67,11 @@ export class AppsApiStack extends cdk.Stack {
             service: 'ssm',
             resource: 'parameter',
             resourceName: 'gcastill-apps/allowed-emails',
+          }),
+          cdk.Stack.of(this).formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: 'gcastill-apps/gemini-api-key',
           }),
         ],
       })
@@ -125,6 +131,14 @@ export class AppsApiStack extends cdk.Stack {
       {
         path: '/workouts/{id}',
         methods: [apigwv2.HttpMethod.DELETE],
+      },
+      {
+        path: '/ai/chess-weekly',
+        methods: [apigwv2.HttpMethod.POST],
+      },
+      {
+        path: '/ai/chess-game',
+        methods: [apigwv2.HttpMethod.POST],
       },
     ];
 

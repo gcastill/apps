@@ -1,0 +1,229 @@
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+
+const GEMINI_KEY_PARAM =
+  process.env.GEMINI_API_KEY_PARAM || '/gcastill-apps/gemini-api-key';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const KEY_CACHE_TTL_MS = 5 * 60_000;
+
+const ssm = new SSMClient({});
+let cachedKey: string | null = null;
+let keyExpiresAt = 0;
+
+async function getGeminiApiKey(): Promise<string> {
+  const now = Date.now();
+  if (cachedKey && now < keyExpiresAt) {
+    return cachedKey;
+  }
+  const res = await ssm.send(
+    new GetParameterCommand({
+      Name: GEMINI_KEY_PARAM,
+      WithDecryption: true,
+    })
+  );
+  const val = res.Parameter?.Value?.trim();
+  if (!val) {
+    throw new Error('Gemini API key is not configured in SSM.');
+  }
+  cachedKey = val;
+  keyExpiresAt = now + KEY_CACHE_TTL_MS;
+  return cachedKey;
+}
+
+async function callGeminiJson<T>(
+  systemInstruction: string,
+  userPrompt: string,
+  responseSchema: Record<string, unknown>
+): Promise<T> {
+  const apiKey = await getGeminiApiKey();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    GEMINI_MODEL
+  )}:generateContent`;
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: systemInstruction }],
+      },
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: userPrompt }],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.35,
+        responseMimeType: 'application/json',
+        responseSchema,
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `Gemini API error (${res.status}): ${errText.slice(0, 200)}`
+    );
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new Error('Gemini returned an empty coaching response.');
+  }
+  return JSON.parse(text) as T;
+}
+
+export interface WeeklyCoachResponse {
+  headline: string;
+  summary: string;
+  patterns: Array<{
+    title: string;
+    severity: 'high' | 'medium' | 'strength';
+    explanation: string;
+    fix: string;
+    gameId?: string;
+    ply?: number;
+    moveLabel?: string;
+  }>;
+  clockAndMental: string;
+  studyPlan: string[];
+}
+
+export interface GameCoachResponse {
+  verdict: string;
+  openingReview: string;
+  keyMoments: Array<{
+    ply: number;
+    moveLabel: string;
+    tag: 'blunder' | 'mistake' | 'inaccuracy' | 'turning_point' | 'brilliant';
+    title: string;
+    explanation: string;
+    betterIdea: string;
+  }>;
+  takeaway: string;
+}
+
+export async function generateWeeklyChessCoach(
+  payload: unknown
+): Promise<WeeklyCoachResponse> {
+  const systemInstruction = [
+    'You are a sharp, encouraging chess coach analyzing a player’s real recent Chess.com and Lichess games.',
+    'Be concrete and specific—reference actual openings, opponents, clock habits, and exact moves from the provided games.',
+    'Whenever you cite a mistake or turning point from notableGames, ALWAYS include its exact `gameId`, exact 1-based `ply` from that game’s `plies` list, and `moveLabel` (e.g. "9... Nxd5") so the user can click to jump straight to that position on the interactive board.',
+    'Never invent moves or gameIds that are not in the input data. Keep every field crisp and scannable.',
+  ].join(' ');
+
+  const userPrompt = `Analyze this player's recent chess performance and notable games, and produce a structured coaching briefing:\n\n${JSON.stringify(
+    payload
+  )}`;
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      headline: { type: 'STRING' },
+      summary: { type: 'STRING' },
+      patterns: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            severity: {
+              type: 'STRING',
+              enum: ['high', 'medium', 'strength'],
+            },
+            explanation: { type: 'STRING' },
+            fix: { type: 'STRING' },
+            gameId: { type: 'STRING' },
+            ply: { type: 'INTEGER' },
+            moveLabel: { type: 'STRING' },
+          },
+          required: ['title', 'severity', 'explanation', 'fix'],
+        },
+      },
+      clockAndMental: { type: 'STRING' },
+      studyPlan: {
+        type: 'ARRAY',
+        items: { type: 'STRING' },
+      },
+    },
+    required: ['headline', 'summary', 'patterns', 'clockAndMental', 'studyPlan'],
+  };
+
+  return callGeminiJson<WeeklyCoachResponse>(
+    systemInstruction,
+    userPrompt,
+    schema
+  );
+}
+
+export async function generateGameChessCoach(
+  payload: unknown
+): Promise<GameCoachResponse> {
+  const systemInstruction = [
+    'You are a sharp, practical chess coach reviewing a single completed game alongside an interactive step-through board.',
+    'Identify 3 to 5 of the most instructive turning points (opening error, tactical blunder, missed chance, or winning blow).',
+    'CRITICAL: Use ONLY the exact 1-based `ply` integers from the provided `plies` array so clicking any moment jumps the board to that exact half-move.',
+    'Explain ideas in plain English suited to the player’s rating level—avoid robotic engine jargon. Give one concrete better idea per moment.',
+  ].join(' ');
+
+  const userPrompt = `Review this chess game and identify the key turning points to step through on the board:\n\n${JSON.stringify(
+    payload
+  )}`;
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      verdict: { type: 'STRING' },
+      openingReview: { type: 'STRING' },
+      keyMoments: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            ply: { type: 'INTEGER' },
+            moveLabel: { type: 'STRING' },
+            tag: {
+              type: 'STRING',
+              enum: [
+                'blunder',
+                'mistake',
+                'inaccuracy',
+                'turning_point',
+                'brilliant',
+              ],
+            },
+            title: { type: 'STRING' },
+            explanation: { type: 'STRING' },
+            betterIdea: { type: 'STRING' },
+          },
+          required: [
+            'ply',
+            'moveLabel',
+            'tag',
+            'title',
+            'explanation',
+            'betterIdea',
+          ],
+        },
+      },
+      takeaway: { type: 'STRING' },
+    },
+    required: ['verdict', 'openingReview', 'keyMoments', 'takeaway'],
+  };
+
+  return callGeminiJson<GameCoachResponse>(
+    systemInstruction,
+    userPrompt,
+    schema
+  );
+}

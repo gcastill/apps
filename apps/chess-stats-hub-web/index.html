@@ -245,6 +245,30 @@
 
     <!-- TAB 1: OVERVIEW -->
     <div id="tab-overview" class="space-y-5">
+      <!-- AI Weekly Coach Card (Gemini via AWS) -->
+      <section id="ai-weekly-card" class="glass-card rounded-2xl p-4 sm:p-5 space-y-3 border border-emerald-500/25">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-sm sm:text-base font-bold text-white leading-tight">AI Weekly Coach</h3>
+              <p class="text-xs text-slate-400">Powered by Gemini · Spot repeating tactical leaks &amp; jump straight to the board</p>
+            </div>
+          </div>
+          <button id="ai-weekly-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm cursor-pointer">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>Generate Weekly Insights</span>
+          </button>
+        </div>
+        <div id="ai-weekly-body">
+          <p class="text-xs text-slate-400">
+            Click <span class="text-emerald-300 font-semibold">Generate Weekly Insights</span> to get a coaching briefing across your last 7 days with clickable jump links into the interactive Game Analyzer.
+          </p>
+        </div>
+      </section>
+
       <!-- KPI Cards (Clickable Drill-Down) -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <button id="kpi-card-total" type="button" class="glass-card interactive-card rounded-2xl p-4 text-left group">
@@ -944,8 +968,27 @@
           </div>
         </div>
 
-        <!-- Right Column: Engine Lines + 2-Column Move Table + Control KPIs & Graph -->
+        <!-- Right Column: AI Game Coach + Engine Lines + 2-Column Move Table + Control KPIs & Graph -->
         <div class="lg:col-span-6 space-y-4">
+          <!-- AI Per-Game Coach Panel -->
+          <div id="ai-game-card" class="glass-card rounded-2xl p-4 space-y-3 border border-emerald-500/25">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-emerald-400"></i>
+                <h4 class="text-xs sm:text-sm font-semibold text-white">AI Game Coach</h4>
+              </div>
+              <button id="ai-game-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>Coach This Game</span>
+              </button>
+            </div>
+            <div id="ai-game-body">
+              <p class="text-xs text-slate-400">
+                Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Gemini breakdown with clickable turning points that jump this board straight to each critical move.
+              </p>
+            </div>
+          </div>
+
           <!-- Stockfish Engine Analysis Panel -->
           <div id="an-engine-panel" class="glass-card rounded-2xl p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2">

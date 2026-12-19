@@ -64,6 +64,7 @@ import {
   bindAnalyzerEvents,
   pauseAnalyzerBackgroundWork
 } from './analyzer-ui.js';
+import { bindAiCoachEvents } from './ai-coach.js';
 
 function notifyNativeUiState() {
   if (typeof window === 'undefined' || !window.ReactNativeWebView) return;
@@ -214,6 +215,7 @@ function syncFormControlsFromState() {
 function bindEvents() {
   bindWdlZoomEvents();
   bindAnalyzerEvents(renderAll);
+  bindAiCoachEvents(renderAll);
 
   // Tabs
   document.querySelectorAll('.tab-btn').forEach((btn) => {
