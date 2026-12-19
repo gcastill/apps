@@ -45,7 +45,16 @@
         }
       ],
       "expo-secure-store",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "react-native-google-cast",
+        {
+          "receiverAppId": "CC1AD845",
+          "expandedController": false,
+          "iosSuspendSessionsWhenBackgrounded": false,
+          "iosStartDiscoveryAfterFirstTapOnCastButton": true
+        }
+      ]
     ],
     "extra": {
       "eas": {

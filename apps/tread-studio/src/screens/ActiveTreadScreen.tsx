@@ -5,7 +5,7 @@ import {
   formatDurationHuman,
   useWorkoutTimer,
 } from '@running/workout-core';
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -35,6 +35,7 @@ import {
   announceTreadHalfway,
   announceTreadInterval,
 } from '../services/treadAudio';
+import { TreadCastButton, useTreadCast } from '../services/treadCast';
 import { COLORS, ZONE_STYLES } from '../theme';
 
 interface ActiveTreadScreenProps {
@@ -98,6 +99,78 @@ const ActiveTreadContent: React.FC<{
   const nextTarget = timer.nextInterval
     ? resolveIntervalTarget(timer.nextInterval, profile)
     : null;
+
+  const cast = useTreadCast();
+  const castSegments = useMemo(
+    () =>
+      workout.intervals.map((seg) => ({
+        zone: seg.zone,
+        durationSec: seg.durationSec,
+      })),
+    [workout.intervals]
+  );
+
+  // Stream live 1-second updates to Chromecast TV board while connected
+  useEffect(() => {
+    if (!cast.hasChannel) return;
+    if (timer.isFinished) {
+      const estMiles = estimateWorkoutDistanceMiles(workout, profile);
+      cast.sendComplete({
+        type: 'complete',
+        workoutTitle: workout.title,
+        totalDurationSec: workout.totalDurationSec,
+        estDistanceLabel: `~${estMiles.toFixed(1)} mi`,
+      });
+      return;
+    }
+    cast.sendTick({
+      type: 'tick',
+      workoutTitle: workout.title,
+      blockName: timer.currentInterval.blockName,
+      zone: timer.currentInterval.zone,
+      intervalLabel: timer.currentInterval.label,
+      cueNote: timer.currentInterval.cueNote,
+      intervalIndex: timer.currentIndex,
+      intervalCount: workout.intervals.length,
+      intervalRemainingSec: timer.intervalRemainingSec,
+      totalRemainingSec: timer.totalRemainingSec,
+      totalDurationSec: workout.totalDurationSec,
+      isPaused: !timer.isRunning,
+      speedMph: target.speedMph,
+      inclinePct: target.inclinePct,
+      next:
+        timer.nextInterval && nextTarget
+          ? {
+              label: timer.nextInterval.label,
+              speedMph: nextTarget.speedMph,
+              inclinePct: nextTarget.inclinePct,
+              durationSec: timer.nextInterval.durationSec,
+            }
+          : null,
+      segments: castSegments,
+    });
+  }, [
+    cast,
+    castSegments,
+    nextTarget,
+    profile,
+    target.inclinePct,
+    target.speedMph,
+    timer.currentIndex,
+    timer.currentInterval,
+    timer.intervalRemainingSec,
+    timer.isFinished,
+    timer.isRunning,
+    timer.nextInterval,
+    timer.totalRemainingSec,
+    workout,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      cast.sendIdle();
+    };
+  }, [cast.sendIdle]);
 
   const ringSize = Math.min(Math.round(width * 0.64), Math.round(height * 0.31), 252);
 
@@ -276,6 +349,7 @@ const ActiveTreadContent: React.FC<{
         </View>
 
         <View style={styles.topRightActions}>
+          <TreadCastButton size={18} />
           <Pressable
             style={[
               styles.iconPillBtn,

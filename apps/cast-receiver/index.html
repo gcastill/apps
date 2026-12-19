@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tread Studio · TV Board</title>
+  <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+  <style>
+    :root {
+      --bg: #080c15;
+      --surface: #121826;
+      --surface-elevated: #1a2234;
+      --border: rgba(255, 255, 255, 0.1);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --zone-color: #ff6b1a;
+      --zone-soft: rgba(255, 107, 26, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .board {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      padding: 3.4vh 4vw;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 0%, var(--zone-soft), transparent 72%),
+        var(--bg);
+      transition: background 0.35s ease;
+    }
+
+    .board.countdown-pulse {
+      box-shadow: inset 0 0 90px var(--zone-soft);
+    }
+
+    /* Idle / Complete overlay states */
+    .state-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 2vh;
+    }
+
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 22px;
+      border-radius: 999px;
+      background: rgba(255, 107, 26, 0.16);
+      border: 1px solid rgba(255, 107, 26, 0.45);
+      color: #ff6b1a;
+      font-size: 1.9vh;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .state-title {
+      font-size: 6.4vh;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+
+    .state-sub {
+      font-size: 2.8vh;
+      color: var(--text-secondary);
+      max-width: 54vw;
+      line-height: 1.4;
+    }
+
+    .complete-stats {
+      display: flex;
+      gap: 3vw;
+      margin-top: 2.5vh;
+    }
+
+    .complete-stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 2.4vh 3.6vw;
+      min-width: 18vw;
+    }
+
+    .complete-stat-val {
+      font-size: 5vh;
+      font-weight: 900;
+      color: var(--zone-color);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .complete-stat-lbl {
+      font-size: 1.9vh;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-top: 0.6vh;
+    }
+
+    /* Active workout layout */
+    .hidden {
+      display: none !important;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2vw;
+    }
+
+    .top-left {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6vh;
+    }
+
+    .eyebrow-row {
+      display: flex;
+      align-items: center;
+      gap: 1.2vw;
+    }
+
+    .studio-tag {
+      font-size: 1.8vh;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      color: #ff6b1a;
+      text-transform: uppercase;
+    }
+
+    .block-pill {
+      padding: 0.5vh 1.2vw;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      font-size: 1.7vh;
+      font-weight: 700;
+      color: var(--text-secondary);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .workout-title {
+      font-size: 3.6vh;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 2.2vw;
+    }
+
+    .meta-box {
+      text-align: right;
+    }
+
+    .meta-label {
+      font-size: 1.5vh;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .meta-value {
+      font-size: 3.3vh;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .paused-badge {
+      padding: 0.9vh 1.6vw;
+      border-radius: 12px;
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      color: #fbbf24;
+      font-size: 2.1vh;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    /* Main center stage */
+    .stage {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 3vw;
+      align-items: center;
+      margin: 2.5vh 0;
+    }
+
+    .timer-panel {
+      background: var(--surface);
+      border: 2px solid var(--zone-color);
+      border-radius: 32px;
+      padding: 4vh 3.5vw;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 60px var(--zone-soft);
+      transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .zone-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 1vh 2vw;
+      border-radius: 999px;
+      background: var(--zone-soft);
+      color: var(--zone-color);
+      font-size: 2.6vh;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .zone-dot {
+      width: 1.4vh;
+      height: 1.4vh;
+      border-radius: 50%;
+      background: var(--zone-color);
+    }
+
+    .interval-label {
+      margin-top: 1.4vh;
+      font-size: 3.8vh;
+      font-weight: 800;
+      text-align: center;
+      color: var(--text-primary);
+    }
+
+    .big-clock {
+      margin-top: 1vh;
+      font-size: 19vh;
+      line-height: 1;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .cue-note {
+      margin-top: 1.6vh;
+      font-size: 2.4vh;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    /* Right column: Speed & Incline + Up Next */
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 2.4vh;
+      height: 100%;
+      justify-content: center;
+    }
+
+    .targets-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2vw;
+    }
+
+    .target-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 3.2vh 2.2vw;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.8vh;
+    }
+
+    .target-label {
+      font-size: 1.9vh;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+
+    .target-value {
+      font-size: 8.6vh;
+      line-height: 1.05;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .target-unit {
+      font-size: 2.2vh;
+      font-weight: 700;
+      color: var(--zone-color);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .up-next-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 2.4vh 2.4vw;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2vw;
+    }
+
+    .up-next-left {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6vh;
+    }
+
+    .up-next-eyebrow {
+      font-size: 1.6vh;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .up-next-title {
+      font-size: 3.1vh;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    .up-next-target {
+      font-size: 2.1vh;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .up-next-dur {
+      padding: 1vh 1.8vw;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      font-size: 2.5vh;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    /* Bottom interval strip */
+    .strip-footer {
+      display: flex;
+      flex-direction: column;
+      gap: 1.2vh;
+    }
+
+    .strip-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 1.8vh;
+      font-weight: 700;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .strip-track {
+      position: relative;
+      display: flex;
+      width: 100%;
+      height: 2.6vh;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--surface-elevated);
+      gap: 3px;
+    }
+
+    .strip-seg {
+      height: 100%;
+      opacity: 0.35;
+      transition: opacity 0.25s ease;
+    }
+
+    .strip-seg.done {
+      opacity: 0.85;
+    }
+
+    .strip-seg.active {
+      opacity: 1;
+      box-shadow: 0 0 18px rgba(255, 255, 255, 0.35);
+    }
+
+    .playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 4px;
+      background: #ffffff;
+      box-shadow: 0 0 10px #ffffff;
+      transition: left 0.4s linear;
+    }
+  </style>
+</head>
+<body>
+  <div id="board" class="board">
+    <!-- IDLE STATE -->
+    <div id="idleScreen" class="state-screen">
+      <div class="brand-pill">TREAD STUDIO · LIVE TV BOARD</div>
+      <div class="state-title">Ready to Hit the Tread</div>
+      <div class="state-sub">
+        Start any treadmill workout on your phone and your live zones, speed, incline, and countdown will appear here.
+      </div>
+    </div>
+
+    <!-- ACTIVE WORKOUT STATE -->
+    <div id="activeScreen" class="hidden" style="display:flex; flex-direction:column; flex:1; justify-content:space-between;">
+      <div class="top-bar">
+        <div class="top-left">
+          <div class="eyebrow-row">
+            <span class="studio-tag">TREAD STUDIO</span>
+            <span id="blockPill" class="block-pill hidden"></span>
+          </div>
+          <div id="workoutTitle" class="workout-title">Workout</div>
+        </div>
+
+        <div class="top-right">
+          <div id="pausedBadge" class="paused-badge hidden">PAUSED</div>
+          <div class="meta-box">
+            <div class="meta-label">Interval</div>
+            <div id="intervalCount" class="meta-value">1 / 1</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-label">Remaining</div>
+            <div id="totalRemaining" class="meta-value">00:00</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage">
+        <div class="timer-panel">
+          <div class="zone-badge">
+            <span class="zone-dot"></span>
+            <span id="zoneLabel">BASE</span>
+          </div>
+          <div id="intervalLabel" class="interval-label">Base Pace</div>
+          <div id="intervalClock" class="big-clock">03:00</div>
+          <div id="cueNote" class="cue-note"></div>
+        </div>
+
+        <div class="right-col">
+          <div class="targets-grid">
+            <div class="target-card">
+              <div class="target-label">Target Speed</div>
+              <div id="speedVal" class="target-value">5.0</div>
+              <div class="target-unit">MPH</div>
+            </div>
+            <div class="target-card">
+              <div class="target-label">Incline</div>
+              <div id="inclineVal" class="target-value">1%</div>
+              <div class="target-unit">GRADE</div>
+            </div>
+          </div>
+
+          <div class="up-next-card">
+            <div class="up-next-left">
+              <div class="up-next-eyebrow">Up Next</div>
+              <div id="nextTitle" class="up-next-title">Finish Line</div>
+              <div id="nextTarget" class="up-next-target">Cool down &amp; celebrate</div>
+            </div>
+            <div id="nextDur" class="up-next-dur">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="strip-footer">
+        <div class="strip-meta">
+          <span id="elapsedLabel">Elapsed 00:00</span>
+          <span id="progressPct">0% Complete</span>
+        </div>
+        <div id="stripTrack" class="strip-track">
+          <div id="playhead" class="playhead" style="left:0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- COMPLETE STATE -->
+    <div id="completeScreen" class="state-screen hidden">
+      <div class="brand-pill">WORKOUT COMPLETE</div>
+      <div id="completeTitle" class="state-title">Crushed It!</div>
+      <div class="state-sub">Great run — don't forget to log your treadmill distance on your phone.</div>
+      <div class="complete-stats">
+        <div class="complete-stat">
+          <div id="completeTime" class="complete-stat-val">23m</div>
+          <div class="complete-stat-lbl">Total Time</div>
+        </div>
+        <div class="complete-stat">
+          <div id="completeDist" class="complete-stat-val">~2.1 mi</div>
+          <div class="complete-stat-lbl">Est. Distance</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const NAMESPACE = 'urn:x-cast:com.gcastill.treadstudio';
+
+    const ZONES = {
+      warmup: { label: 'WARM-UP', color: '#38BDF8', soft: 'rgba(56, 189, 248, 0.22)' },
+      wr: { label: 'WALKING RECOVERY', color: '#60A5FA', soft: 'rgba(96, 165, 250, 0.22)' },
+      base: { label: 'BASE PACE', color: '#22C55E', soft: 'rgba(34, 197, 94, 0.22)' },
+      push: { label: 'PUSH PACE', color: '#FF6B1A', soft: 'rgba(255, 107, 26, 0.26)' },
+      allout: { label: 'ALL OUT', color: '#EF4444', soft: 'rgba(239, 68, 68, 0.30)' },
+      cooldown: { label: 'COOL-DOWN', color: '#818CF8', soft: 'rgba(129, 140, 248, 0.22)' },
+    };
+
+    function formatClock(sec) {
+      const s = Math.max(0, Math.ceil(Number(sec) || 0));
+      const mins = Math.floor(s / 60);
+      const rem = s % 60;
+      return String(mins).padStart(2, '0') + ':' + String(rem).padStart(2, '0');
+    }
+
+    function formatHuman(sec) {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      if (m === 0) return r + 's';
+      if (r === 0) return m + 'm';
+      return m + 'm ' + r + 's';
+    }
+
+    const els = {
+      board: document.getElementById('board'),
+      idle: document.getElementById('idleScreen'),
+      active: document.getElementById('activeScreen'),
+      complete: document.getElementById('completeScreen'),
+      workoutTitle: document.getElementById('workoutTitle'),
+      blockPill: document.getElementById('blockPill'),
+      pausedBadge: document.getElementById('pausedBadge'),
+      intervalCount: document.getElementById('intervalCount'),
+      totalRemaining: document.getElementById('totalRemaining'),
+      zoneLabel: document.getElementById('zoneLabel'),
+      intervalLabel: document.getElementById('intervalLabel'),
+      intervalClock: document.getElementById('intervalClock'),
+      cueNote: document.getElementById('cueNote'),
+      speedVal: document.getElementById('speedVal'),
+      inclineVal: document.getElementById('inclineVal'),
+      nextTitle: document.getElementById('nextTitle'),
+      nextTarget: document.getElementById('nextTarget'),
+      nextDur: document.getElementById('nextDur'),
+      elapsedLabel: document.getElementById('elapsedLabel'),
+      progressPct: document.getElementById('progressPct'),
+      stripTrack: document.getElementById('stripTrack'),
+      completeTitle: document.getElementById('completeTitle'),
+      completeTime: document.getElementById('completeTime'),
+      completeDist: document.getElementById('completeDist'),
+    };
+
+    let lastStripKey = '';
+
+    function applyZone(zoneKey) {
+      const z = ZONES[zoneKey] || ZONES.push;
+      document.documentElement.style.setProperty('--zone-color', z.color);
+      document.documentElement.style.setProperty('--zone-soft', z.soft);
+      els.zoneLabel.textContent = z.label;
+    }
+
+    function renderStrip(segments, activeIndex, totalDurationSec, elapsedSec) {
+      if (!Array.isArray(segments) || segments.length === 0) return;
+      const key = segments.map((s) => s.zone + ':' + s.durationSec).join('|') + '@' + activeIndex;
+      if (key !== lastStripKey) {
+        lastStripKey = key;
+        els.stripTrack.innerHTML = '';
+        segments.forEach((seg, idx) => {
+          const div = document.createElement('div');
+          div.className = 'strip-seg' + (idx < activeIndex ? ' done' : idx === activeIndex ? ' active' : '');
+          div.style.flex = String(Math.max(1, seg.durationSec));
+          div.style.background = (ZONES[seg.zone] || ZONES.base).color;
+          els.stripTrack.appendChild(div);
+        });
+        const ph = document.createElement('div');
+        ph.id = 'playhead';
+        ph.className = 'playhead';
+        els.stripTrack.appendChild(ph);
+      }
+      const ph = document.getElementById('playhead');
+      if (ph && totalDurationSec > 0) {
+        const pct = Math.max(0, Math.min(100, (elapsedSec / totalDurationSec) * 100));
+        ph.style.left = pct.toFixed(2) + '%';
+      }
+    }
+
+    function renderState(msg) {
+      if (!msg || msg.type === 'idle') {
+        els.idle.classList.remove('hidden');
+        els.active.classList.add('hidden');
+        els.complete.classList.add('hidden');
+        els.board.classList.remove('countdown-pulse');
+        applyZone('push');
+        return;
+      }
+
+      if (msg.type === 'complete') {
+        els.idle.classList.add('hidden');
+        els.active.classList.add('hidden');
+        els.complete.classList.remove('hidden');
+        els.board.classList.remove('countdown-pulse');
+        applyZone('base');
+        els.completeTitle.textContent = msg.workoutTitle || 'Workout Complete!';
+        els.completeTime.textContent = formatHuman(msg.totalDurationSec || 0);
+        els.completeDist.textContent = msg.estDistanceLabel || '—';
+        return;
+      }
+
+      // Active workout tick
+      els.idle.classList.add('hidden');
+      els.complete.classList.add('hidden');
+      els.active.classList.remove('hidden');
+
+      applyZone(msg.zone);
+      els.workoutTitle.textContent = msg.workoutTitle || 'Tread Studio';
+
+      if (msg.blockName) {
+        els.blockPill.textContent = msg.blockName;
+        els.blockPill.classList.remove('hidden');
+      } else {
+        els.blockPill.classList.add('hidden');
+      }
+
+      els.pausedBadge.classList.toggle('hidden', !msg.isPaused);
+      els.intervalCount.textContent = (msg.intervalIndex + 1) + ' / ' + msg.intervalCount;
+      els.totalRemaining.textContent = formatClock(msg.totalRemainingSec);
+      els.intervalLabel.textContent = msg.intervalLabel || '';
+      els.intervalClock.textContent = formatClock(msg.intervalRemainingSec);
+      els.cueNote.textContent = msg.cueNote || '';
+
+      els.speedVal.textContent = typeof msg.speedMph === 'number' ? msg.speedMph.toFixed(1) : '--';
+      els.inclineVal.textContent = typeof msg.inclinePct === 'number' ? msg.inclinePct + '%' : '1%';
+
+      const isCountdown = !msg.isPaused && msg.intervalRemainingSec > 0 && msg.intervalRemainingSec <= 3;
+      els.board.classList.toggle('countdown-pulse', isCountdown);
+
+      if (msg.next) {
+        els.nextTitle.textContent = msg.next.label;
+        els.nextTarget.textContent = msg.next.speedMph.toFixed(1) + ' mph · ' + msg.next.inclinePct + '% incline';
+        els.nextDur.textContent = formatHuman(msg.next.durationSec);
+      } else {
+        els.nextTitle.textContent = 'Finish Line';
+        els.nextTarget.textContent = 'Final push — empty the tank!';
+        els.nextDur.textContent = 'Done';
+      }
+
+      const total = Math.max(1, msg.totalDurationSec || 1);
+      const elapsed = Math.max(0, total - (msg.totalRemainingSec || 0));
+      els.elapsedLabel.textContent = 'Elapsed ' + formatClock(elapsed);
+      els.progressPct.textContent = Math.round((elapsed / total) * 100) + '% Complete';
+
+      renderStrip(msg.segments, msg.intervalIndex, total, elapsed);
+    }
+
+    // Start Google Cast Web Receiver if running on a Chromecast
+    if (window.cast && window.cast.framework) {
+      const context = cast.framework.CastReceiverContext.getInstance();
+      context.addCustomMessageListener(NAMESPACE, (event) => {
+        try {
+          const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          renderState(data);
+        } catch (err) {
+          console.error('Bad cast payload:', err);
+        }
+      });
+
+      const options = new cast.framework.CastReceiverOptions();
+      options.disableIdleTimeout = true;
+      options.maxInactivity = 3600;
+      context.start(options);
+    }
+
+    // Optional browser preview mode (?demo=1)
+    if (new URLSearchParams(window.location.search).get('demo') === '1') {
+      renderState({
+        type: 'tick',
+        workoutTitle: 'Orange Everest',
+        blockName: 'Summit · 15%',
+        zone: 'allout',
+        intervalLabel: 'Climb @ 15%',
+        cueNote: 'Summit! Hold steady at 15%',
+        intervalIndex: 14,
+        intervalCount: 24,
+        intervalRemainingSec: 42,
+        totalRemainingSec: 582,
+        totalDurationSec: 1680,
+        isPaused: false,
+        speedMph: 4.5,
+        inclinePct: 15,
+        next: { label: 'Descent @ 14%', speedMph: 5.0, inclinePct: 14, durationSec: 60 },
+        segments: [
+          { zone: 'warmup', durationSec: 300 },
+          { zone: 'base', durationSec: 240 },
+          { zone: 'push', durationSec: 600 },
+          { zone: 'allout', durationSec: 60 },
+          { zone: 'push', durationSec: 240 },
+          { zone: 'base', durationSec: 180 },
+          { zone: 'allout', durationSec: 60 },
+        ],
+      });
+    }
+  </script>
+</body>
+</html>

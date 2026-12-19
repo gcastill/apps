@@ -27,6 +27,7 @@ import {
   type PaceProfile,
   type TreadWorkout,
 } from '../data/types';
+import { TreadCastButton } from '../services/treadCast';
 import { COLORS, ZONE_STYLES } from '../theme';
 
 interface TodayScreenProps {
@@ -108,10 +109,13 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
           <Text style={styles.eyebrow}>TREAD STUDIO</Text>
           <Text style={styles.greeting}>Hit the tread</Text>
         </View>
-        <Pressable style={styles.modeChip} onPress={onOpenCoach}>
-          <Ionicons name="speedometer-outline" size={15} color={COLORS.accent} />
-          <Text style={styles.modeChipText}>{RUNNER_MODE_LABELS[profile.mode]}</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <TreadCastButton size={19} />
+          <Pressable style={styles.modeChip} onPress={onOpenCoach}>
+            <Ionicons name="speedometer-outline" size={15} color={COLORS.accent} />
+            <Text style={styles.modeChipText}>{RUNNER_MODE_LABELS[profile.mode]}</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Daily Template Generator Card */}
@@ -379,6 +383,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 2,
+    gap: 10,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   eyebrow: {
     fontSize: 12,
