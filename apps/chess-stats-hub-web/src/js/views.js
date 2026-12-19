@@ -33,7 +33,7 @@ export function renderAccountsGrid() {
           <p class="text-xs sm:text-sm text-slate-400">
             ${
               cloudSession
-                ? `Signed in as <span class="text-emerald-300 font-medium">${escapeHtml(cloudSession.user.email || cloudSession.user.displayName || 'Google user')}</span>. Add any Chess.com or Lichess username to start syncing your stats to AWS.`
+                ? `Signed in as <span class="text-emerald-300 font-medium">${escapeHtml(cloudSession.user.email || cloudSession.user.displayName || 'Google user')}</span>. Add any Chess.com or Lichess username to start syncing your stats.`
                 : 'Add any Chess.com or Lichess username to analyze ratings, openings, tilt, and games. Sign in with Google to save your accounts across devices.'
             }
           </p>

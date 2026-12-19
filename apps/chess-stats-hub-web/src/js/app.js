@@ -162,7 +162,7 @@ function renderCloudAuthControl({ session, status, error }) {
 
   if (!session) {
     slot.innerHTML = `
-      <button id="cloud-signin-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-sky-500/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 transition cursor-pointer" title="Sign in with Google to sync your tracked chess accounts via AWS">
+      <button id="cloud-signin-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-sky-500/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 transition cursor-pointer" title="Sign in with Google to sync your tracked chess accounts">
         <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
         <span>Sign in</span>
       </button>
@@ -574,7 +574,7 @@ async function enterAuthenticatedApp(session, justSignedIn = false) {
     } else if (state.accounts.length > 0) {
       await uploadCloudBackup(exportPreferencesPayload());
       if (justSignedIn) {
-        showToast('Signed in — backed up your tracked accounts to AWS', 'success');
+        showToast('Signed in — synced your tracked accounts', 'success');
       }
     } else if (justSignedIn) {
       showToast(
