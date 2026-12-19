@@ -5,7 +5,7 @@ import {
   formatDurationHuman,
   useWorkoutTimer,
 } from '@running/workout-core';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -73,20 +73,28 @@ const ActiveTreadContent: React.FC<{
   const [distanceInput, setDistanceInput] = useState('');
   const [sessionSaved, setSessionSaved] = useState(false);
 
+  const cast = useTreadCast();
+  const isCastingRef = useRef(cast.hasChannel);
+  isCastingRef.current = cast.hasChannel;
+
   const timer = useWorkoutTimer(workout, {
     keepAwakeEnabled: settings.keepAwakeEnabled,
     keepAwakeTag: 'tread-studio-active',
     countdownSeconds: settings.countdownEnabled ? COUNTDOWN_MARKS : undefined,
     onIntervalStart: (interval) => {
+      if (isCastingRef.current) return;
       announceTreadInterval(interval, profile, settings);
     },
     onCountdownTick: (secondsLeft, nextInterval) => {
+      if (isCastingRef.current) return;
       announceCountdown(secondsLeft, nextInterval, settings);
     },
     onHalfway: () => {
+      if (isCastingRef.current) return;
       announceTreadHalfway(settings);
     },
     onWorkoutComplete: (completed) => {
+      if (isCastingRef.current) return;
       announceTreadComplete(completed, settings);
     },
   });
@@ -100,7 +108,6 @@ const ActiveTreadContent: React.FC<{
     ? resolveIntervalTarget(timer.nextInterval, profile)
     : null;
 
-  const cast = useTreadCast();
   const castSegments = useMemo(
     () =>
       workout.intervals.map((seg) => ({
