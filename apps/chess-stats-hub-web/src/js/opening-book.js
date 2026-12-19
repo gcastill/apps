@@ -146,3 +146,71 @@ export function getBookPlyDepth(positions) {
   }
   return lastBookPly;
 }
+
+const mastersFenCache = new Map(); // normalizedFen -> boolean
+const MASTERS_MIN_GAMES = 5;
+
+function normalizeFenKey(fen) {
+  if (!fen || typeof fen !== 'string') return '';
+  return fen.split(' ').slice(0, 4).join(' ');
+}
+
+async function isFenInMastersBook(fen) {
+  const key = normalizeFenKey(fen);
+  if (!key) return false;
+  if (mastersFenCache.has(key)) {
+    return mastersFenCache.get(key);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const url = `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}&topGames=0&moves=0`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { accept: 'application/json' }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const total = (Number(data.white) || 0) + (Number(data.draws) || 0) + (Number(data.black) || 0);
+    const inBook = total >= MASTERS_MIN_GAMES;
+    mastersFenCache.set(key, inBook);
+    return inBook;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * On-demand binary search against Lichess Masters Explorer (<= 4 tiny requests)
+ * to detect the exact last book ply across all openings & transpositions.
+ * Falls back cleanly to the local opening book when offline.
+ */
+export async function detectBookPlyDepthAsync(positions, maxBookPly = 16) {
+  const localDepth = getBookPlyDepth(positions);
+  if (!Array.isArray(positions) || positions.length < 2) return localDepth;
+
+  let lo = 1;
+  let hi = Math.min(positions.length - 1, maxBookPly);
+  let best = 0;
+
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const fen = positions[mid]?.fen;
+    if (!fen) break;
+    const inBook = await isFenInMastersBook(fen);
+    if (inBook === null) {
+      // Network/rate-limit error — fall back cleanly to local book
+      return Math.max(localDepth, best);
+    }
+    if (inBook) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  return Math.max(localDepth, best);
+}

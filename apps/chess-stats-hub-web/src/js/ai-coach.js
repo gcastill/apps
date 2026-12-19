@@ -29,7 +29,7 @@ import {
 } from './analyzer-ui.js';
 import { formatEvalScore, scanGameWithStockfish } from './engine.js';
 import { uciPvToSan } from './analyzer.js';
-import { getBookPlyDepth } from './opening-book.js';
+import { detectBookPlyDepthAsync } from './opening-book.js';
 
 let weeklyBusy = false;
 let gameBusy = false;
@@ -382,7 +382,7 @@ async function enrichPayloadWithStockfish(payload, positions, onProgress) {
   const evals = await scanGameWithStockfish(fens, { depth: 10, onProgress });
   if (!evals || evals.length !== fens.length) return payload;
 
-  const bookDepth = getBookPlyDepth(slice);
+  const bookDepth = await detectBookPlyDepthAsync(slice);
   let whiteCastled = false;
   let blackCastled = false;
   const moveDiagnostics = [];

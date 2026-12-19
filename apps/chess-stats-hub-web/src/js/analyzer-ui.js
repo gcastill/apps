@@ -29,7 +29,7 @@ import {
   evalToWhitePercent,
   scanGameWithStockfish
 } from './engine.js';
-import { getBookPlyDepth } from './opening-book.js';
+import { detectBookPlyDepthAsync } from './opening-book.js';
 
 const CAPTURED_GLYPHS = {
   w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
@@ -1108,7 +1108,7 @@ async function runMoveListReview() {
       showToast('Stockfish engine unavailable right now', 'error');
       return;
     }
-    const bookDepth = getBookPlyDepth(positions);
+    const bookDepth = await detectBookPlyDepthAsync(positions);
     const diagnostics = [];
     for (let i = 1; i < positions.length; i++) {
       const pos = positions[i];
