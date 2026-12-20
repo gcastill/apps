@@ -35,13 +35,16 @@ const OpenActivityContent: React.FC<{
   const insets = useSafeAreaInsets();
   const isRun = kind === 'run';
   const accent = isRun ? COLORS.accent : '#38BDF8';
+  const activityLabel = isRun ? 'Free Run' : 'Recovery Walk';
 
   const [isRunning, setIsRunning] = useState(true);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [reviewing, setReviewing] = useState(false);
 
   // Drift-free stopwatch using wall-clock timestamps
   const accumulatedMsRef = useRef(0);
   const startedAtMsRef = useRef<number | null>(Date.now());
+  const sessionStartIsoRef = useRef<string>(new Date().toISOString());
 
   const computeElapsedSec = () => {
     const runningMs =
@@ -51,8 +54,22 @@ const OpenActivityContent: React.FC<{
     return Math.floor((accumulatedMsRef.current + runningMs) / 1000);
   };
 
+  const pauseClock = () => {
+    if (startedAtMsRef.current !== null) {
+      accumulatedMsRef.current += Math.max(
+        0,
+        Date.now() - startedAtMsRef.current
+      );
+      startedAtMsRef.current = null;
+    }
+    const sec = Math.floor(accumulatedMsRef.current / 1000);
+    setElapsedSec(sec);
+    setIsRunning(false);
+    return sec;
+  };
+
   useEffect(() => {
-    if (isRunning && keepAwakeEnabled) {
+    if (isRunning && !reviewing && keepAwakeEnabled) {
       activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
     } else {
       deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
@@ -60,55 +77,57 @@ const OpenActivityContent: React.FC<{
     return () => {
       deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
     };
-  }, [isRunning, keepAwakeEnabled]);
+  }, [isRunning, reviewing, keepAwakeEnabled]);
 
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning || reviewing) return;
     const id = setInterval(() => {
       setElapsedSec(computeElapsedSec());
     }, 250);
     return () => clearInterval(id);
-  }, [isRunning]);
+  }, [isRunning, reviewing]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
-      if (state === 'active') {
+      if (state === 'active' && !reviewing) {
         setElapsedSec(computeElapsedSec());
       }
     });
     return () => sub.remove();
-  }, []);
+  }, [reviewing]);
 
   const handleTogglePause = () => {
     if (isRunning) {
-      if (startedAtMsRef.current !== null) {
-        accumulatedMsRef.current += Math.max(
-          0,
-          Date.now() - startedAtMsRef.current
-        );
-        startedAtMsRef.current = null;
-      }
-      setElapsedSec(Math.floor(accumulatedMsRef.current / 1000));
-      setIsRunning(false);
+      pauseClock();
     } else {
       startedAtMsRef.current = Date.now();
       setIsRunning(true);
     }
   };
 
-  const handleDiscard = () => {
-    const sec = computeElapsedSec();
-    if (sec < 10) {
-      onClose();
-      return;
-    }
+  const handleFinishPress = () => {
+    pauseClock();
+    setReviewing(true);
+  };
+
+  const handleResumeFromReview = () => {
+    setReviewing(false);
+    startedAtMsRef.current = Date.now();
+    setIsRunning(true);
+  };
+
+  const handleSave = () => {
+    onFinishAndSave(kind, Math.max(60, elapsedSec));
+  };
+
+  const handleConfirmDiscard = () => {
     Alert.alert(
-      `Discard ${isRun ? 'Free Run' : 'Recovery Walk'}?`,
-      'This session will not be saved to your history or streak.',
+      `Discard ${activityLabel}?`,
+      `Are you sure you want to discard this ${formatClock(elapsedSec)} ${activityLabel.toLowerCase()}? It will not be saved to your history or streak.`,
       [
-        { text: 'Keep Going', style: 'cancel' },
+        { text: 'Go Back', style: 'cancel' },
         {
-          text: 'Discard',
+          text: 'Yes, Discard',
           style: 'destructive',
           onPress: onClose,
         },
@@ -116,50 +135,96 @@ const OpenActivityContent: React.FC<{
     );
   };
 
-  const handleFinish = () => {
-    const sec = computeElapsedSec();
-    if (sec < 30) {
-      Alert.alert(
-        'Short Session',
-        `You've only logged ${sec}s. Save it to your streak anyway, or discard it?`,
-        [
-          { text: 'Keep Going', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: onClose },
+  const startTimeLabel = new Date(sessionStartIsoRef.current).toLocaleTimeString(
+    undefined,
+    { hour: 'numeric', minute: '2-digit' }
+  );
+
+  if (reviewing) {
+    const mins = Math.max(1, Math.round(elapsedSec / 60));
+    return (
+      <View
+        style={[
+          styles.container,
           {
-            text: 'Save Anyway',
-            onPress: () => onFinishAndSave(kind, Math.max(60, sec)),
+            paddingTop: Math.max(24, insets.top + 16),
+            paddingBottom: Math.max(28, insets.bottom + 16),
           },
-        ]
-      );
-      return;
-    }
-    onFinishAndSave(kind, sec);
-  };
+        ]}
+      >
+        <View style={styles.topCenterOnly}>
+          <Text style={[styles.eyebrow, { color: accent }]}>SESSION SUMMARY</Text>
+          <Text style={styles.headerTitle}>Save this {activityLabel}?</Text>
+        </View>
+
+        <View style={styles.summaryCard}>
+          <View style={[styles.summaryIcon, { backgroundColor: `${accent}22` }]}>
+            <Ionicons
+              name={isRun ? 'footsteps' : 'walk'}
+              size={32}
+              color={accent}
+            />
+          </View>
+          <Text style={styles.summaryClock}>{formatClock(elapsedSec)}</Text>
+          <Text style={styles.summaryTitle}>
+            {activityLabel} ({mins}m)
+          </Text>
+          <Text style={styles.summarySub}>
+            Started at {startTimeLabel} · Counts toward your unified streak
+          </Text>
+        </View>
+
+        <View style={styles.controls}>
+          <Pressable
+            onPress={handleSave}
+            style={({ pressed }) => [
+              styles.primaryFullBtn,
+              { backgroundColor: accent },
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <Ionicons name="checkmark-circle" size={20} color="#06121A" />
+            <Text style={styles.finishBtnText}>Save to Streak</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleConfirmDiscard}
+            style={({ pressed }) => [
+              styles.dontSaveBtn,
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Ionicons name="trash-outline" size={18} color="#FB7185" />
+            <Text style={styles.dontSaveText}>Don&apos;t Save</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleResumeFromReview}
+            style={styles.resumeLinkBtn}
+          >
+            <Text style={styles.resumeLinkText}>Resume timer instead</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View
       style={[
         styles.container,
         {
-          paddingTop: Math.max(20, insets.top + 12),
+          paddingTop: Math.max(24, insets.top + 16),
           paddingBottom: Math.max(28, insets.bottom + 16),
         },
       ]}
     >
-      {/* Top Bar */}
-      <View style={styles.topBar}>
-        <Pressable onPress={handleDiscard} style={styles.iconBtn} hitSlop={8}>
-          <Ionicons name="close" size={22} color={COLORS.textPrimary} />
-        </Pressable>
-        <View style={styles.topCenter}>
-          <Text style={[styles.eyebrow, { color: accent }]}>
-            {isRun ? 'OPEN RUN' : 'RECOVERY DAY'}
-          </Text>
-          <Text style={styles.headerTitle}>
-            {isRun ? 'Free Run' : 'Recovery Walk'}
-          </Text>
-        </View>
-        <View style={{ width: 40 }} />
+      {/* Top Header (no accidental X button) */}
+      <View style={styles.topCenterOnly}>
+        <Text style={[styles.eyebrow, { color: accent }]}>
+          {isRun ? 'OPEN RUN' : 'RECOVERY DAY'}
+        </Text>
+        <Text style={styles.headerTitle}>{activityLabel}</Text>
       </View>
 
       {/* Center Stopwatch */}
@@ -176,46 +241,40 @@ const OpenActivityContent: React.FC<{
           </Text>
         </View>
         <Text style={styles.helperText}>
-          Go at your own pace — tap Finish &amp; Save whenever you&apos;re done.
-          {'\n'}Counts toward your streak without changing your 9-week plan.
+          Go at your own pace — tap Finish when you&apos;re done to review and
+          save.
         </Text>
       </View>
 
       {/* Bottom Controls */}
-      <View style={styles.controls}>
-        <View style={styles.controlsRow}>
-          <Pressable
-            onPress={handleTogglePause}
-            style={({ pressed }) => [
-              styles.pauseBtn,
-              pressed && { opacity: 0.8 },
-            ]}
-          >
-            <Ionicons
-              name={isRunning ? 'pause' : 'play'}
-              size={20}
-              color={COLORS.textPrimary}
-            />
-            <Text style={styles.pauseBtnText}>
-              {isRunning ? 'Pause' : 'Resume'}
-            </Text>
-          </Pressable>
+      <View style={styles.controlsRow}>
+        <Pressable
+          onPress={handleTogglePause}
+          style={({ pressed }) => [
+            styles.pauseBtn,
+            pressed && { opacity: 0.8 },
+          ]}
+        >
+          <Ionicons
+            name={isRunning ? 'pause' : 'play'}
+            size={20}
+            color={COLORS.textPrimary}
+          />
+          <Text style={styles.pauseBtnText}>
+            {isRunning ? 'Pause' : 'Resume'}
+          </Text>
+        </Pressable>
 
-          <Pressable
-            onPress={handleFinish}
-            style={({ pressed }) => [
-              styles.finishBtn,
-              { backgroundColor: accent },
-              pressed && { opacity: 0.85 },
-            ]}
-          >
-            <Ionicons name="checkmark-circle" size={20} color="#06121A" />
-            <Text style={styles.finishBtnText}>Finish &amp; Save</Text>
-          </Pressable>
-        </View>
-
-        <Pressable onPress={handleDiscard} style={styles.discardBtn}>
-          <Text style={styles.discardText}>Cancel without saving</Text>
+        <Pressable
+          onPress={handleFinishPress}
+          style={({ pressed }) => [
+            styles.finishBtn,
+            { backgroundColor: accent },
+            pressed && { opacity: 0.85 },
+          ]}
+        >
+          <Ionicons name="flag" size={18} color="#06121A" />
+          <Text style={styles.finishBtnText}>Finish</Text>
         </Pressable>
       </View>
     </View>
@@ -233,7 +292,9 @@ export const OpenActivityModal: React.FC<OpenActivityModalProps> = ({
       visible={kind !== null}
       animationType="slide"
       presentationStyle="fullScreen"
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        // Ignore accidental Android back button while active; use Finish -> Don't Save
+      }}
     >
       {kind ? (
         <OpenActivityContent
@@ -255,22 +316,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     justifyContent: 'space-between',
   },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topCenter: {
+  topCenterOnly: {
     alignItems: 'center',
   },
   eyebrow: {
@@ -279,10 +325,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
   },
   headerTitle: {
-    fontSize: 19,
+    fontSize: 21,
     fontWeight: '800',
     color: COLORS.textPrimary,
-    marginTop: 2,
+    marginTop: 4,
   },
   centerBlock: {
     alignItems: 'center',
@@ -315,10 +361,44 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
+  },
+  summaryCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 24,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    gap: 10,
+  },
+  summaryIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  summaryClock: {
+    fontSize: 48,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  summaryTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  summarySub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   controls: {
-    gap: 12,
+    gap: 10,
   },
   controlsRow: {
     flexDirection: 'row',
@@ -342,7 +422,15 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   finishBtn: {
-    flex: 1.35,
+    flex: 1.25,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 16,
+    borderRadius: 16,
+  },
+  primaryFullBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -355,13 +443,29 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#06121A',
   },
-  discardBtn: {
+  dontSaveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(251, 113, 133, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 113, 133, 0.35)',
+  },
+  dontSaveText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FB7185',
+  },
+  resumeLinkBtn: {
     paddingVertical: 10,
     alignItems: 'center',
   },
-  discardText: {
+  resumeLinkText: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
   },
 });
