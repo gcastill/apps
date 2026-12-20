@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
   AllAppsHistoryCard,
+  fetchCloudWorkouts,
   WeightWorkoutChartCard,
+  WorkoutDetailModal,
+  type CloudWorkoutItem,
   type UnifiedStreakSummary,
 } from '@running/workout-core';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ALL_WORKOUTS, type WorkoutDay } from '../data/c25kPlan';
 import type { CompletedWorkoutsMap } from '../storage/progressStorage';
@@ -39,6 +42,19 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   unifiedStreak,
   onSelectWorkout,
 }) => {
+  const [cloudRuns, setCloudRuns] = useState<CloudWorkoutItem[]>([]);
+  const [selectedDetail, setSelectedDetail] = useState<{
+    workout: WorkoutDay;
+    cloudItem: CloudWorkoutItem;
+  } | null>(null);
+
+  useEffect(() => {
+    void fetchCloudWorkouts(60)
+      .then((res) =>
+        setCloudRuns((res.workouts || []).filter((w) => w.app_id === 'c25k'))
+      )
+      .catch(() => {});
+  }, [completedMap]);
   const completedRuns = ALL_WORKOUTS.filter((w) => Boolean(completedMap[w.id]))
     .map((w) => ({
       workout: w,
@@ -117,42 +133,82 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
           </View>
         ) : (
           <View style={styles.logList}>
-            {completedRuns.map(({ workout, record }) => (
-              <Pressable
-                key={workout.id}
-                style={({ pressed }) => [
-                  styles.logRow,
-                  pressed && { opacity: 0.75 },
-                ]}
-                onPress={() => onSelectWorkout(workout)}
-              >
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>
-                    W{workout.week}D{workout.day}
-                  </Text>
-                </View>
-                <View style={styles.logInfo}>
-                  <Text style={styles.logTitle} numberOfLines={1}>
-                    {workout.title}
-                  </Text>
-                  <Text style={styles.logMeta}>
-                    {formatCompletedDate(record.completedAt)} ·{' '}
-                    {formatDurationMin(workout.runDurationSec)} running
-                    {record.timesCompleted > 1
-                      ? ` · ${record.timesCompleted}×`
-                      : ''}
-                  </Text>
-                </View>
-                <Ionicons
-                  name="checkmark-circle"
-                  size={20}
-                  color={COLORS.accent}
-                />
-              </Pressable>
-            ))}
+            {completedRuns.map(({ workout, record }) => {
+              const matchedCloud = cloudRuns.find(
+                (c) => c.workout_key === workout.id
+              );
+              const cloudItem: CloudWorkoutItem = matchedCloud ?? {
+                id: workout.id,
+                app_id: 'c25k',
+                workout_key: workout.id,
+                workout_title: workout.title,
+                completed_at: record.completedAt,
+                local_date: record.completedAt.slice(0, 10),
+                duration_sec: workout.totalDurationSec,
+                running_sec: workout.runDurationSec,
+                reps: null,
+                distance_miles: null,
+                metadata: null,
+              };
+              const hasGarmin = Boolean(
+                cloudItem.metadata &&
+                  typeof cloudItem.metadata === 'object' &&
+                  (cloudItem.metadata as Record<string, unknown>).garmin
+              );
+              return (
+                <Pressable
+                  key={workout.id}
+                  style={({ pressed }) => [
+                    styles.logRow,
+                    pressed && { opacity: 0.75 },
+                  ]}
+                  onPress={() => setSelectedDetail({ workout, cloudItem })}
+                >
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>
+                      W{workout.week}D{workout.day}
+                    </Text>
+                  </View>
+                  <View style={styles.logInfo}>
+                    <Text style={styles.logTitle} numberOfLines={1}>
+                      {workout.title}
+                    </Text>
+                    <Text style={styles.logMeta}>
+                      {formatCompletedDate(record.completedAt)} ·{' '}
+                      {formatDurationMin(workout.runDurationSec)} running
+                      {cloudItem.distance_miles
+                        ? ` · ${cloudItem.distance_miles.toFixed(2)} mi`
+                        : ''}
+                      {hasGarmin ? ' · Garmin' : ''}
+                      {record.timesCompleted > 1
+                        ? ` · ${record.timesCompleted}×`
+                        : ''}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={COLORS.textMuted}
+                  />
+                </Pressable>
+              );
+            })}
           </View>
         )}
       </View>
+
+      <WorkoutDetailModal
+        workout={selectedDetail?.cloudItem ?? null}
+        visible={selectedDetail !== null}
+        accentColor={COLORS.accent}
+        onClose={() => setSelectedDetail(null)}
+        actionLabel="Open Workout to Run Again"
+        onActionPress={
+          selectedDetail
+            ? () => onSelectWorkout(selectedDetail.workout)
+            : undefined
+        }
+      />
     </ScrollView>
   );
 };

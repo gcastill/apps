@@ -94,6 +94,10 @@ export {
   type WeightWorkoutChartCardProps,
 } from './ui/WeightWorkoutChartCard';
 export {
+  WorkoutDetailModal,
+  type WorkoutDetailModalProps,
+} from './ui/WorkoutDetailModal';
+export {
   IntervalStrip,
   type IntervalStripProps,
   type StripSegment,

@@ -26,6 +26,7 @@ import {
   type GarminSyncPrefs,
 } from '../health/healthPrefs';
 import { COLORS } from './theme';
+import { WorkoutDetailModal } from './WorkoutDetailModal';
 
 export interface AllAppsHistoryCardProps {
   accentColor?: string;
@@ -98,6 +99,9 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
     DEFAULT_GARMIN_SYNC_PREFS
   );
   const [updatingPrefs, setUpdatingPrefs] = useState(false);
+  const [selectedWorkout, setSelectedWorkout] = useState<CloudWorkoutItem | null>(
+    null
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -296,7 +300,14 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
             if (garmin?.calories) garminChips.push(`${garmin.calories} kcal`);
 
             return (
-              <View key={item.id} style={styles.row}>
+              <Pressable
+                key={item.id}
+                onPress={() => setSelectedWorkout(item)}
+                style={({ pressed }) => [
+                  styles.row,
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
                 <View
                   style={[
                     styles.iconBadge,
@@ -327,11 +338,22 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
                     </Text>
                   ) : null}
                 </View>
-              </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={COLORS.textMuted}
+                />
+              </Pressable>
             );
           })}
         </View>
       )}
+      <WorkoutDetailModal
+        workout={selectedWorkout}
+        visible={selectedWorkout !== null}
+        accentColor={accentColor}
+        onClose={() => setSelectedWorkout(null)}
+      />
     </View>
   );
 };
