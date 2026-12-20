@@ -11,6 +11,10 @@ import { ALL_WORKOUTS, type WorkoutDay } from './src/data/c25kPlan';
 import { ActiveWorkoutScreen } from './src/screens/ActiveWorkoutScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import {
+  OpenActivityModal,
+  type OpenActivityKind,
+} from './src/screens/OpenActivityModal';
 import { PlanScreen } from './src/screens/PlanScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { WorkoutPreviewModal } from './src/screens/WorkoutPreviewModal';
@@ -41,6 +45,8 @@ function MainApp() {
   const [localReady, setLocalReady] = useState(false);
   const [previewWorkout, setPreviewWorkout] = useState<WorkoutDay | null>(null);
   const [activeWorkout, setActiveWorkout] = useState<WorkoutDay | null>(null);
+  const [openActivityKind, setOpenActivityKind] =
+    useState<OpenActivityKind | null>(null);
 
   useEffect(() => {
     configureCoachAudio();
@@ -180,6 +186,27 @@ function MainApp() {
     setActiveWorkout(workout);
   }, []);
 
+  const handleFinishOpenActivity = useCallback(
+    (kind: OpenActivityKind, elapsedSec: number) => {
+      setOpenActivityKind(null);
+      const now = new Date().toISOString();
+      const durationSec = Math.max(60, Math.round(elapsedSec));
+      const mins = Math.max(1, Math.round(durationSec / 60));
+      const isRun = kind === 'run';
+      void cloudSync.recordWorkout({
+        id: `open-${kind}-${Date.now()}`,
+        workoutKey: `open-${kind}`,
+        workoutTitle: isRun
+          ? `Free Run (${mins}m)`
+          : `Recovery Walk (${mins}m)`,
+        completedAt: now,
+        durationSec,
+        runningSec: isRun ? durationSec : null,
+      });
+    },
+    [cloudSync]
+  );
+
   const handleQuickLogOpenActivity = useCallback(
     async (kind: 'walk' | 'run', minutes: number) => {
       const now = new Date().toISOString();
@@ -229,6 +256,7 @@ function MainApp() {
             settings={settings}
             currentStreak={cloudSync.streak?.currentStreakDays ?? 0}
             onStartWorkout={handleStartWorkout}
+            onStartOpenActivity={setOpenActivityKind}
             onQuickLogOpenActivity={handleQuickLogOpenActivity}
             onPreviewWorkout={setPreviewWorkout}
             onUpdateSettings={handleUpdateSettings}
@@ -356,6 +384,13 @@ function MainApp() {
         onUpdateSettings={handleUpdateSettings}
         onWorkoutComplete={handleMarkWorkoutCompleted}
         onClose={() => setActiveWorkout(null)}
+      />
+
+      <OpenActivityModal
+        kind={openActivityKind}
+        keepAwakeEnabled={settings.keepAwakeEnabled}
+        onFinishAndSave={handleFinishOpenActivity}
+        onClose={() => setOpenActivityKind(null)}
       />
     </View>
   );

@@ -26,6 +26,7 @@ interface HomeScreenProps {
   settings: UserSettings;
   currentStreak: number;
   onStartWorkout: (workout: WorkoutDay) => void;
+  onStartOpenActivity: (kind: 'walk' | 'run') => void;
   onQuickLogOpenActivity: (kind: 'walk' | 'run', minutes: number) => Promise<void>;
   onPreviewWorkout: (workout: WorkoutDay) => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
@@ -34,44 +35,20 @@ interface HomeScreenProps {
 
 const OPEN_PRESET_MINUTES = [15, 20, 30, 45, 60] as const;
 
-function buildOpenWorkout(kind: 'walk' | 'run', minutes: number): WorkoutDay {
-  const isRun = kind === 'run';
-  const durationSec = minutes * 60;
-  return {
-    id: `open-${kind}`,
-    week: 0,
-    day: 0,
-    title: isRun ? `Free Run (${minutes}m)` : `Recovery Walk (${minutes}m)`,
-    subtitle: isRun ? `${minutes}m Open Run` : `${minutes}m Recovery Walk`,
-    summary: isRun
-      ? 'Open run at your own pace — counts toward your streak without changing your 9-week plan.'
-      : 'Easy recovery walk — keeps your streak alive on rest days without changing your 9-week plan.',
-    intervals: [
-      {
-        id: `open-${kind}-0`,
-        type: isRun ? 'run' : 'walk',
-        durationSec,
-        label: isRun ? 'Free Run' : 'Recovery Walk',
-      },
-    ],
-    totalDurationSec: durationSec,
-    runDurationSec: isRun ? durationSec : 0,
-    walkDurationSec: isRun ? 0 : durationSec,
-  };
-}
-
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   nextWorkout,
   completedMap,
   settings,
   currentStreak,
   onStartWorkout,
+  onStartOpenActivity,
   onQuickLogOpenActivity,
   onPreviewWorkout,
   onUpdateSettings,
   onOpenPlan,
 }) => {
   const [openKind, setOpenKind] = useState<'walk' | 'run'>('walk');
+  const [showQuickLog, setShowQuickLog] = useState(false);
   const [openMinutes, setOpenMinutes] = useState<number>(30);
   const [loggingOpen, setLoggingOpen] = useState(false);
   const [openStatus, setOpenStatus] = useState<string | null>(null);
@@ -276,41 +253,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           })}
         </View>
 
-        <View style={styles.openMinsRow}>
-          {OPEN_PRESET_MINUTES.map((mins) => {
-            const active = openMinutes === mins;
-            const activeColor = openKind === 'run' ? COLORS.accent : '#38BDF8';
-            return (
-              <Pressable
-                key={mins}
-                onPress={() => {
-                  setOpenMinutes(mins);
-                  setOpenStatus(null);
-                }}
-                style={[
-                  styles.openMinChip,
-                  active && {
-                    borderColor: activeColor,
-                    backgroundColor: `${activeColor}22`,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.openMinText,
-                    active && { color: activeColor },
-                  ]}
-                >
-                  {mins}m
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
         <View style={styles.openActionsRow}>
           <Pressable
-            onPress={() => onStartWorkout(buildOpenWorkout(openKind, openMinutes))}
+            onPress={() => onStartOpenActivity(openKind)}
             style={({ pressed }) => [
               styles.openStartBtn,
               {
@@ -321,29 +266,86 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             ]}
           >
             <Ionicons name="play" size={15} color="#06121A" />
-            <Text style={styles.openStartText}>Start {openMinutes}m Timer</Text>
+            <Text style={styles.openStartText}>
+              Start {openKind === 'run' ? 'Free Run' : 'Recovery Walk'}
+            </Text>
           </Pressable>
 
           <Pressable
-            onPress={() => void handleQuickLog()}
-            disabled={loggingOpen}
+            onPress={() => {
+              setShowQuickLog((v) => !v);
+              setOpenStatus(null);
+            }}
             style={({ pressed }) => [
               styles.openLogBtn,
               pressed && { opacity: 0.8 },
             ]}
           >
-            {loggingOpen ? (
-              <ActivityIndicator size="small" color={COLORS.textPrimary} />
-            ) : (
-              <Ionicons
-                name="checkmark-circle-outline"
-                size={16}
-                color={COLORS.textPrimary}
-              />
-            )}
-            <Text style={styles.openLogText}>Log Done</Text>
+            <Ionicons
+              name={showQuickLog ? 'chevron-up' : 'checkmark-circle-outline'}
+              size={16}
+              color={COLORS.textPrimary}
+            />
+            <Text style={styles.openLogText}>Log Past</Text>
           </Pressable>
         </View>
+
+        {showQuickLog ? (
+          <View style={{ marginTop: 10, gap: 8 }}>
+            <View style={styles.openMinsRow}>
+              {OPEN_PRESET_MINUTES.map((mins) => {
+                const active = openMinutes === mins;
+                const activeColor = openKind === 'run' ? COLORS.accent : '#38BDF8';
+                return (
+                  <Pressable
+                    key={mins}
+                    onPress={() => {
+                      setOpenMinutes(mins);
+                      setOpenStatus(null);
+                    }}
+                    style={[
+                      styles.openMinChip,
+                      active && {
+                        borderColor: activeColor,
+                        backgroundColor: `${activeColor}22`,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.openMinText,
+                        active && { color: activeColor },
+                      ]}
+                    >
+                      {mins}m
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Pressable
+              onPress={() => void handleQuickLog()}
+              disabled={loggingOpen}
+              style={({ pressed }) => [
+                styles.openLogBtn,
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              {loggingOpen ? (
+                <ActivityIndicator size="small" color={COLORS.textPrimary} />
+              ) : (
+                <Ionicons
+                  name="checkmark-circle"
+                  size={16}
+                  color={openKind === 'run' ? COLORS.accent : '#38BDF8'}
+                />
+              )}
+              <Text style={styles.openLogText}>
+                Save {openMinutes}m {openKind === 'run' ? 'Free Run' : 'Recovery Walk'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {openStatus ? (
           <Text style={styles.openStatusText}>{openStatus}</Text>
