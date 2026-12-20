@@ -45,6 +45,7 @@ const GOAL_PRESETS: Array<{ label: string; value: number | null }> = [
 
 const REST_OPTIONS = [45, 60, 90, 120];
 const VARIATIONS = Object.keys(VARIATION_META) as PushupVariation[];
+const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export const CoachScreen: React.FC<CoachScreenProps> = ({
   profile,
@@ -55,6 +56,14 @@ export const CoachScreen: React.FC<CoachScreenProps> = ({
   onUpdateSettings,
   onResetAll,
 }) => {
+  const restDays = cloudSync.streak?.restDays ?? [];
+  const handleToggleRestDay = (dayIdx: number) => {
+    const next = restDays.includes(dayIdx)
+      ? restDays.filter((d) => d !== dayIdx)
+      : [...restDays, dayIdx].sort((a, b) => a - b);
+    void cloudSync.updateRestDays(next);
+  };
+
   const handleConfirmReset = () => {
     Alert.alert(
       'Reset All Pushup Data?',
@@ -226,6 +235,32 @@ export const CoachScreen: React.FC<CoachScreenProps> = ({
           <Ionicons name="volume-high-outline" size={18} color={COLORS.accent} />
           <Text style={styles.testBtnText}>Test Voice &amp; Chime Cue</Text>
         </Pressable>
+      </View>
+
+      {/* Recovery Days (All-App Streak) */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Recovery Days</Text>
+        <Text style={styles.hint}>
+          Selected days won’t break your unified all-app streak across Pushup 100, C25K, and Tread Studio.
+        </Text>
+        <View style={styles.chipRow}>
+          {DAY_LABELS.map((lbl, idx) => {
+            const active = restDays.includes(idx);
+            return (
+              <Pressable
+                key={idx}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => handleToggleRestDay(idx)}
+              >
+                <Text
+                  style={[styles.chipText, active && styles.chipTextActive]}
+                >
+                  {lbl}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       {/* App Updates */}

@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import type { UnifiedStreakSummary } from '@running/workout-core';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
@@ -15,13 +16,20 @@ import { COLORS } from '../theme';
 interface HistoryScreenProps {
   logs: DailyLogsMap;
   currentDailyGoal: number;
+  unifiedStreak?: UnifiedStreakSummary | null;
 }
 
 export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   logs,
   currentDailyGoal,
+  unifiedStreak,
 }) => {
   const stats = computeStreaks(logs);
+  const currentStreakDays = unifiedStreak?.currentStreakDays ?? stats.currentStreak;
+  const bestStreakDays = Math.max(
+    unifiedStreak?.longestStreakDays ?? 0,
+    stats.bestStreak
+  );
   const last14 = getRecentDateKeys(14);
 
   const barData = last14.map((dateKey) => {
@@ -68,9 +76,11 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         </View>
         <View style={styles.metricCard}>
           <Text style={[styles.metricNum, { color: COLORS.gold }]}>
-            {stats.currentStreak}d
+            {currentStreakDays}d
           </Text>
-          <Text style={styles.metricLbl}>Current Streak</Text>
+          <Text style={styles.metricLbl}>
+            {unifiedStreak ? 'All-App Streak' : 'Current Streak'}
+          </Text>
         </View>
       </View>
 
@@ -82,7 +92,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
           <Text style={styles.metricLbl}>100+ Rep Days</Text>
         </View>
         <View style={styles.metricCard}>
-          <Text style={styles.metricNum}>{stats.bestStreak}d</Text>
+          <Text style={styles.metricNum}>{bestStreakDays}d</Text>
           <Text style={styles.metricLbl}>Best Streak</Text>
         </View>
       </View>

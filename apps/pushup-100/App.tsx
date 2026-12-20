@@ -126,7 +126,8 @@ function MainApp() {
   const todayKey = getDateKey();
   const todayLog = logs[todayKey];
 
-  const { currentStreak } = useMemo(() => computeStreaks(logs), [logs]);
+  const { currentStreak: localStreak } = useMemo(() => computeStreaks(logs), [logs]);
+  const currentStreak = cloudSync.streak?.currentStreakDays ?? localStreak;
 
   const handleUpdateProfile = useCallback((partial: Partial<PushupProfile>) => {
     setProfile((prev) => {
@@ -332,7 +333,11 @@ function MainApp() {
             onToggleDayComplete={handleToggleDayComplete}
           />
         ) : activeTab === 'history' ? (
-          <HistoryScreen logs={logs} currentDailyGoal={dailyGoal} />
+          <HistoryScreen
+            logs={logs}
+            currentDailyGoal={dailyGoal}
+            unifiedStreak={cloudSync.streak}
+          />
         ) : (
           <CoachScreen
             profile={profile}
