@@ -16,6 +16,7 @@ export {
   CLOUD_CONFIG,
   fetchCloudBackup,
   fetchCloudMe,
+  fetchWeightTimeline,
   getLocalDateIso,
   getValidIdToken,
   loadAuthSession,
@@ -25,6 +26,7 @@ export {
   signOutCloud,
   updateCloudRestDays,
   uploadCloudBackup,
+  uploadWeightEntries,
   type AccountSignOutRowProps,
   type AppUpdateCardProps,
   type AuthGateScreenProps,
@@ -34,8 +36,17 @@ export {
   type FitnessAppId,
   type LogCloudWorkoutInput,
   type StoredAuthSession,
+  type TimelineWorkoutRecord,
   type UnifiedStreakSummary,
+  type WeightEntryRecord,
+  type WeightTimelineResponse,
 } from '@gcastill/app-core';
+export {
+  isHealthConnectPlatformSupported,
+  syncWeightFromHealthConnect,
+  writeWorkoutToHealthConnect,
+  type HealthConnectSyncResult,
+} from './health/healthConnect';
 export {
   useCloudSync,
   type CloudSyncController,
@@ -59,6 +70,10 @@ export {
   UnifiedStreakCard,
   type UnifiedStreakCardProps,
 } from './ui/UnifiedStreakCard';
+export {
+  WeightWorkoutChartCard,
+  type WeightWorkoutChartCardProps,
+} from './ui/WeightWorkoutChartCard';
 export {
   IntervalStrip,
   type IntervalStripProps,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { writeWorkoutToHealthConnect } from '../health/healthConnect';
 import {
   fetchCloudBackup,
   fetchCloudMe,
@@ -262,6 +263,16 @@ export function useCloudSync<T>({
         setStreak(workoutRes.streak);
         setLastSyncedAt(backupRes.updatedAt);
         setStatus('synced');
+
+        // Best-effort write to Android Health Connect if permission was granted
+        const endMs = Date.parse(input.completedAt) || Date.now();
+        const durMs = Math.max(60_000, (input.durationSec || 60) * 1000);
+        void writeWorkoutToHealthConnect({
+          appId,
+          title: input.workoutTitle,
+          startTime: new Date(endMs - durMs).toISOString(),
+          endTime: new Date(endMs).toISOString(),
+        });
       } catch (err) {
         setStatus('error');
         setErrorMessage(

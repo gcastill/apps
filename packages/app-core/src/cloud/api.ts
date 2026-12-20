@@ -105,6 +105,49 @@ export function updateCloudRestDays(
   });
 }
 
+export interface WeightEntryRecord {
+  localDate: string;
+  weightLbs: number;
+  source: string;
+  recordedAt: string;
+}
+
+export interface TimelineWorkoutRecord {
+  localDate: string;
+  appId: string;
+  workoutTitle: string;
+  durationSec: number;
+  reps: number | null;
+}
+
+export interface WeightTimelineResponse {
+  days: number;
+  weights: WeightEntryRecord[];
+  workouts: TimelineWorkoutRecord[];
+}
+
+export function fetchWeightTimeline(
+  days = 90
+): Promise<WeightTimelineResponse> {
+  return authedFetch(`/health/weight?days=${encodeURIComponent(String(days))}`, {
+    method: 'GET',
+  });
+}
+
+export function uploadWeightEntries(
+  entries: Array<{
+    localDate: string;
+    weightLbs: number;
+    source?: string;
+    recordedAt?: string;
+  }>
+): Promise<{ savedCount: number }> {
+  return authedFetch('/health/weight', {
+    method: 'POST',
+    body: JSON.stringify({ entries }),
+  });
+}
+
 export function logCloudWorkout(
   input: LogCloudWorkoutInput
 ): Promise<{ saved: boolean; id: string; streak: UnifiedStreakSummary }> {

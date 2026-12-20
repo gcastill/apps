@@ -1,5 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { UnifiedStreakSummary } from '@running/workout-core';
+import {
+  WeightWorkoutChartCard,
+  type UnifiedStreakSummary,
+} from '@running/workout-core';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ALL_WORKOUTS, type WorkoutDay } from '../data/c25kPlan';
@@ -97,6 +100,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
           </Text>
         </View>
       </View>
+
+      <WeightWorkoutChartCard accentColor={COLORS.accent} />
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Completed Runs</Text>

@@ -1,5 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { UnifiedStreakSummary } from '@running/workout-core';
+import {
+  WeightWorkoutChartCard,
+  type UnifiedStreakSummary,
+} from '@running/workout-core';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
@@ -96,6 +99,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
           <Text style={styles.metricLbl}>Best Streak</Text>
         </View>
       </View>
+
+      <WeightWorkoutChartCard accentColor={COLORS.accent} />
 
       {/* 14-Day Bar Chart */}
       <View style={styles.card}>

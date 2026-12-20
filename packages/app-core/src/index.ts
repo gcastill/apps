@@ -1,13 +1,18 @@
 export {
   fetchCloudBackup,
   fetchCloudMe,
+  fetchWeightTimeline,
   getLocalDateIso,
   logCloudWorkout,
   updateCloudRestDays,
   uploadCloudBackup,
+  uploadWeightEntries,
   type CloudBackupRecord,
   type LogCloudWorkoutInput,
+  type TimelineWorkoutRecord,
   type UnifiedStreakSummary,
+  type WeightEntryRecord,
+  type WeightTimelineResponse,
 } from './cloud/api';
 export {
   getValidIdToken,

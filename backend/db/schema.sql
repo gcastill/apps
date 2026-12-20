@@ -48,3 +48,12 @@ CREATE TABLE IF NOT EXISTS ai_insights (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, insight_key)
 );
+
+CREATE TABLE IF NOT EXISTS weight_entries (
+  user_id TEXT NOT NULL,
+  local_date TEXT NOT NULL,
+  weight_lbs DOUBLE PRECISION NOT NULL,
+  source TEXT NOT NULL DEFAULT 'health_connect',
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, local_date)
+);

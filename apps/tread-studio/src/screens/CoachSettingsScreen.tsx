@@ -4,6 +4,7 @@ import {
   AppUpdateCard,
   formatDurationHuman,
   UnifiedStreakCard,
+  WeightWorkoutChartCard,
   type CloudSyncController,
 } from '@running/workout-core';
 import React from 'react';
@@ -436,6 +437,9 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
         onUpdateRestDays={cloudSync.updateRestDays}
         accentColor={COLORS.accent}
       />
+
+      {/* Weight & All-App Workout Timeline */}
+      <WeightWorkoutChartCard accentColor={COLORS.accent} />
 
       {/* Account Sign Out */}
       <AccountSignOutRow

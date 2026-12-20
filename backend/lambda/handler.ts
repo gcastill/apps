@@ -213,6 +213,116 @@ export async function handler(
     new Date().toISOString().slice(0, 10);
 
   try {
+    // GET /health/weight or POST /health/weight — Synced body weight + cross-app workout timeline
+    if (rawPath === '/health/weight') {
+      if (method === 'GET') {
+        const daysRaw = Number(event.queryStringParameters?.days ?? 90);
+        const days = Math.max(7, Math.min(365, Number.isFinite(daysRaw) ? Math.floor(daysRaw) : 90));
+        const cutoffDate = new Date(Date.now() - days * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+
+        const [weightsRes, workoutsRes] = await Promise.all([
+          query<{
+            local_date: string;
+            weight_lbs: number;
+            source: string;
+            recorded_at: string;
+          }>(
+            `SELECT local_date, weight_lbs, source, recorded_at
+             FROM weight_entries
+             WHERE user_id = $1 AND local_date >= $2
+             ORDER BY local_date ASC`,
+            [user.userId, cutoffDate]
+          ),
+          query<{
+            local_date: string;
+            app_id: string;
+            workout_title: string;
+            duration_sec: number;
+            reps: number | null;
+          }>(
+            `SELECT local_date, app_id, workout_title, duration_sec, reps
+             FROM workout_sessions
+             WHERE user_id = $1 AND local_date >= $2
+             ORDER BY local_date ASC`,
+            [user.userId, cutoffDate]
+          ),
+        ]);
+
+        return jsonResponse(200, {
+          days,
+          weights: weightsRes.rows.map((r) => ({
+            localDate: r.local_date,
+            weightLbs: Number(r.weight_lbs),
+            source: r.source,
+            recordedAt: r.recorded_at,
+          })),
+          workouts: workoutsRes.rows.map((r) => ({
+            localDate: r.local_date,
+            appId: r.app_id,
+            workoutTitle: r.workout_title,
+            durationSec: Number(r.duration_sec) || 0,
+            reps: r.reps !== null && r.reps !== undefined ? Number(r.reps) : null,
+          })),
+        });
+      }
+
+      if (method === 'POST') {
+        const body = parseJsonBody<{
+          entries?: Array<{
+            localDate?: string;
+            weightLbs?: number;
+            source?: string;
+            recordedAt?: string;
+          }>;
+        }>(event.body);
+        if (!body || !Array.isArray(body.entries)) {
+          return jsonResponse(400, {
+            error: 'Request body must include entries array',
+          });
+        }
+
+        await upsertUser(user);
+        const batch = body.entries.slice(0, 365);
+        let savedCount = 0;
+
+        for (const item of batch) {
+          const localDate = typeof item?.localDate === 'string' ? item.localDate.trim() : '';
+          const weightLbs = Number(item?.weightLbs);
+          if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(localDate) ||
+            !Number.isFinite(weightLbs) ||
+            weightLbs < 40 ||
+            weightLbs > 700
+          ) {
+            continue;
+          }
+          const source =
+            typeof item.source === 'string' && item.source.trim()
+              ? item.source.trim().slice(0, 40)
+              : 'health_connect';
+          const recordedAt =
+            typeof item.recordedAt === 'string' && !Number.isNaN(Date.parse(item.recordedAt))
+              ? item.recordedAt
+              : `${localDate}T12:00:00.000Z`;
+
+          await query(
+            `INSERT INTO weight_entries (user_id, local_date, weight_lbs, source, recorded_at)
+             VALUES ($1, $2, $3, $4, $5::timestamptz)
+             ON CONFLICT (user_id, local_date) DO UPDATE SET
+               weight_lbs = EXCLUDED.weight_lbs,
+               source = EXCLUDED.source,
+               recorded_at = EXCLUDED.recorded_at`,
+            [user.userId, localDate, Math.round(weightLbs * 10) / 10, source, recordedAt]
+          );
+          savedCount += 1;
+        }
+
+        return jsonResponse(200, { savedCount });
+      }
+    }
+
     // GET /me — profile + unified cross-app streak
     if (method === 'GET' && rawPath === '/me') {
       await upsertUser(user);

@@ -140,6 +140,10 @@ export class AppsApiStack extends cdk.Stack {
         path: '/ai/chess-game',
         methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       },
+      {
+        path: '/health/weight',
+        methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      },
     ];
 
     for (const route of protectedRoutes) {
