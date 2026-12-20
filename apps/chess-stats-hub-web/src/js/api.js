@@ -605,7 +605,10 @@ export async function syncAllAccounts(options = {}) {
 
   for (const acc of enabledAccounts) {
     const prevWindow = acc.syncedMonthsWindow;
-    const reqWindow = state.settings.monthsToFetch;
+    const rawMonths = state.settings.monthsToFetch;
+    // Always fetch at least 12 months so the 12M Activity Heatmap has full coverage
+    // even when the History view selector is set to 3m or 6m.
+    const reqWindow = rawMonths === 0 ? 0 : Math.max(12, rawMonths);
     const windowCovered =
       prevWindow === 0 || (reqWindow > 0 && prevWindow !== null && prevWindow !== undefined && reqWindow <= prevWindow);
     const canDelta = !forceFull && Boolean(acc.lastSyncedMs) && windowCovered;

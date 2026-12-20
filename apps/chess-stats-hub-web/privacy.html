@@ -45,27 +45,34 @@
     <article class="glass-card rounded-2xl p-6 sm:p-8 space-y-6 text-sm text-slate-300 leading-relaxed">
       <div class="space-y-1 border-b border-slate-800 pb-4">
         <h1 class="text-xl sm:text-2xl font-bold text-white">Privacy Policy</h1>
-        <p class="text-xs text-slate-400">Effective Date: December 17, 2026</p>
+        <p class="text-xs text-slate-400">Effective Date: December 20, 2026</p>
       </div>
 
       <section class="space-y-2">
         <h2 class="text-base font-semibold text-white">Overview</h2>
         <p>
-          Chess Stats Hub is a private, personal web application for reviewing and analyzing chess games. It does not collect, store on external servers, sell, or share personal user data with third parties.
+          Chess Stats Hub is a private, personal web and mobile application for reviewing and analyzing chess games. Access is restricted to authorized users, and we do not sell or share personal data with advertisers or data brokers.
         </p>
       </section>
 
       <section class="space-y-2">
-        <h2 class="text-base font-semibold text-white">Data Handling &amp; Local Storage</h2>
+        <h2 class="text-base font-semibold text-white">Data Handling, Local Storage &amp; Cloud Sync</h2>
         <p>
-          All chess analytics run entirely in your browser. The app retrieves only publicly available game history from the public Chess.com and Lichess APIs for the usernames you choose to view. Preferences and cached game history are stored solely on your own device using browser storage (<code class="text-emerald-300">localStorage</code> and <code class="text-emerald-300">IndexedDB</code>), and can be cleared at any time from your browser settings.
+          The app retrieves publicly available game history from the public Chess.com and Lichess APIs for the usernames you choose to track, and queries public Lichess Masters opening statistics by board position (FEN) when you analyze a game. Cached game history and local engine analysis (Stockfish) run on your device using browser storage (<code class="text-emerald-300">localStorage</code> and <code class="text-emerald-300">IndexedDB</code>). Your preferences, tracked account list, and generated coaching summaries are synced to your private account so they stay consistent across your devices.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">AI-Assisted Coaching Insights</h2>
+        <p>
+          When you explicitly request a Weekly Coach report or Per-Game Coach breakdown, relevant chess data (such as game moves, opening names, ratings, and local engine evaluations) is sent to our backend coaching service to generate personalized feedback. Generated insights are cached to your private account so they are not repeatedly regenerated. No passwords, payment details, or private third-party tokens are ever sent to the coaching service.
         </p>
       </section>
 
       <section class="space-y-2">
         <h2 class="text-base font-semibold text-white">Authentication</h2>
         <p>
-          Where sign-in (such as Google Sign-In via Cloudflare Access) is enabled to restrict access to this private application, authentication information is used strictly to verify authorized access. Chess Stats Hub does not store your Google account data, access any other Google services, or share identity information with any third party.
+          Sign-in with Google is required to verify authorized access to this private application. We use your Google identity (name, email, and user ID) strictly to authenticate your session, enforce the authorized user allowlist, and scope your synced preferences and cached coaching insights. Signing out clears local session and cached user data from your device.
         </p>
       </section>
 

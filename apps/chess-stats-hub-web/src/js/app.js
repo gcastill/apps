@@ -295,7 +295,8 @@ function bindEvents() {
     const val = Number(e.target.value);
     state.settings.monthsToFetch = Number.isFinite(val) && val >= 0 ? val : 3;
     savePreferences();
-    syncAllAccounts({ forceFull: true });
+    renderAll();
+    syncAllAccounts({ forceFull: false });
   });
 
   // W/D/L Over Time granularity & mode buttons

@@ -166,10 +166,16 @@ export function getFilteredGames({ ignoreDateRange = false } = {}) {
   const all = getActiveSourceGames();
   const now = Date.now();
   const rangeDays = { '7d': 7, '30d': 30, '90d': 90, '180d': 180 };
-  const cutoff =
+  const dateRangeCutoff =
     !ignoreDateRange && rangeDays[state.filters.dateRange]
       ? now - rangeDays[state.filters.dateRange] * 86400000
       : 0;
+  const historyMonths = state.settings.monthsToFetch;
+  const historyCutoff =
+    !ignoreDateRange && historyMonths > 0
+      ? now - historyMonths * 31 * 86400000
+      : 0;
+  const cutoff = Math.max(dateRangeCutoff, historyCutoff);
 
   return all.filter((g) => {
     if (state.filters.accountId !== 'all' && g.accountId !== state.filters.accountId) return false;
