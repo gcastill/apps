@@ -149,10 +149,18 @@ function MainApp() {
   );
 
   const appendEntriesToday = useCallback(
-    (newEntries: PushupSetEntry[], nextCompletedDays?: CompletedPlanDaysMap) => {
+    (
+      newEntries: PushupSetEntry[],
+      nextCompletedDays?: CompletedPlanDaysMap,
+      sessionTitle?: string
+    ) => {
       const key = getDateKey();
       const totalReps = newEntries.reduce((sum, e) => sum + e.reps, 0);
       const now = newEntries[0]?.loggedAt ?? new Date().toISOString();
+      const cleanedTitle =
+        sessionTitle ??
+        newEntries[0]?.workoutTitle?.replace(/\s*·\s*Set\s+\d+$/i, '') ??
+        `${totalReps} Pushups`;
       setLogs((prev) => {
         const existing = prev[key];
         const updated: DailyLogsMap = {
@@ -167,9 +175,8 @@ function MainApp() {
         cloudSync.recordWorkout(
           {
             id: `pushups-${key}-${Date.now()}`,
-            workoutKey: newEntries[0]?.workoutTitle ?? 'pushups',
-            workoutTitle:
-              newEntries[0]?.workoutTitle ?? `${totalReps} Pushups`,
+            workoutKey: cleanedTitle,
+            workoutTitle: cleanedTitle,
             completedAt: now,
             localDate: key,
             durationSec: 0,
@@ -238,7 +245,7 @@ function MainApp() {
         setCompletedDays(nextCompletedDays);
         saveCompletedPlanDays(nextCompletedDays);
       }
-      appendEntriesToday(entries, nextCompletedDays);
+      appendEntriesToday(entries, nextCompletedDays, workout.title);
     },
     [appendEntriesToday, completedDays, profile.variation]
   );
