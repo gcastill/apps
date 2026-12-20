@@ -222,18 +222,12 @@ export async function handler(
           .toISOString()
           .slice(0, 10);
 
-        const [weightsRes, workoutsRes] = await Promise.all([
-          query<{
-            local_date: string;
-            weight_lbs: number;
-            source: string;
-            recorded_at: string;
-          }>(
-            `SELECT local_date, weight_lbs, source, recorded_at
-             FROM weight_entries
-             WHERE user_id = $1 AND local_date >= $2
-             ORDER BY local_date ASC`,
-            [user.userId, cutoffDate]
+        const [firstWorkoutRes, workoutsRes] = await Promise.all([
+          query<{ first_date: string | null }>(
+            `SELECT MIN(local_date) AS first_date
+             FROM workout_sessions
+             WHERE user_id = $1`,
+            [user.userId]
           ),
           query<{
             local_date: string;
@@ -250,14 +244,74 @@ export async function handler(
           ),
         ]);
 
+        const firstWorkoutDate = firstWorkoutRes.rows[0]?.first_date ?? null;
+        const effectiveStart =
+          firstWorkoutDate && firstWorkoutDate > cutoffDate
+            ? firstWorkoutDate
+            : cutoffDate;
+
+        const weightsRes = await query<{
+          local_date: string;
+          weight_lbs: number;
+          source: string;
+          recorded_at: string;
+        }>(
+          `SELECT local_date, weight_lbs, source, recorded_at
+           FROM weight_entries
+           WHERE user_id = $1 AND local_date >= $2
+           ORDER BY local_date ASC`,
+          [user.userId, effectiveStart]
+        );
+
+        const weightList: Array<{
+          localDate: string;
+          weightLbs: number;
+          source: string;
+          recordedAt: string;
+          isBootstrap?: boolean;
+        }> = weightsRes.rows.map((r) => ({
+          localDate: r.local_date,
+          weightLbs: Number(r.weight_lbs),
+          source: r.source,
+          recordedAt: r.recorded_at,
+        }));
+
+        // If we have a first workout date and no weigh-in on that exact date,
+        // bootstrap the starting weight from the latest available weigh-in prior to it.
+        if (
+          firstWorkoutDate &&
+          firstWorkoutDate >= effectiveStart &&
+          !weightList.some((w) => w.localDate === firstWorkoutDate)
+        ) {
+          const priorRes = await query<{
+            local_date: string;
+            weight_lbs: number;
+            source: string;
+            recorded_at: string;
+          }>(
+            `SELECT local_date, weight_lbs, source, recorded_at
+             FROM weight_entries
+             WHERE user_id = $1 AND local_date < $2
+             ORDER BY local_date DESC
+             LIMIT 1`,
+            [user.userId, firstWorkoutDate]
+          );
+          if (priorRes.rows.length > 0) {
+            const p = priorRes.rows[0];
+            weightList.unshift({
+              localDate: firstWorkoutDate,
+              weightLbs: Number(p.weight_lbs),
+              source: p.source,
+              recordedAt: p.recorded_at,
+              isBootstrap: true,
+            });
+          }
+        }
+
         return jsonResponse(200, {
           days,
-          weights: weightsRes.rows.map((r) => ({
-            localDate: r.local_date,
-            weightLbs: Number(r.weight_lbs),
-            source: r.source,
-            recordedAt: r.recorded_at,
-          })),
+          firstWorkoutDate,
+          weights: weightList,
           workouts: workoutsRes.rows.map((r) => ({
             localDate: r.local_date,
             appId: r.app_id,

@@ -41,6 +41,7 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
   accentColor = COLORS.accent,
 }) => {
   const [days, setDays] = useState<30 | 90>(30);
+  const [firstWorkoutDate, setFirstWorkoutDate] = useState<string | null>(null);
   const [weights, setWeights] = useState<WeightEntryRecord[]>([]);
   const [workouts, setWorkouts] = useState<TimelineWorkoutRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +53,7 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
     setLoading(true);
     try {
       const res = await fetchWeightTimeline(span);
+      setFirstWorkoutDate(res.firstWorkoutDate ?? null);
       setWeights(res.weights || []);
       setWorkouts(res.workouts || []);
     } catch {
@@ -106,8 +108,15 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
     const now = new Date();
     return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   }, []);
-  const startMs = endMs - (days - 1) * 86_400_000;
-  const spanMs = Math.max(1, endMs - startMs);
+  const windowStartMs = endMs - (days - 1) * 86_400_000;
+  const firstWorkoutMs = firstWorkoutDate ? parseDayMs(firstWorkoutDate) : null;
+  const clampedToFirstWorkout = Boolean(
+    firstWorkoutMs !== null && firstWorkoutMs > windowStartMs
+  );
+  const startMs = clampedToFirstWorkout
+    ? Math.min(firstWorkoutMs!, endMs - 86_400_000)
+    : windowStartMs;
+  const spanMs = Math.max(86_400_000, endMs - startMs);
 
   const xForDate = (iso: string) => {
     const t = parseDayMs(iso);
@@ -199,7 +208,9 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
               ? `${summary.delta > 0 ? '+' : ''}${summary.delta.toFixed(1)}`
               : '—'}
           </Text>
-          <Text style={styles.kpiLbl}>{days}d Change</Text>
+          <Text style={styles.kpiLbl}>
+            {clampedToFirstWorkout ? 'Since Start' : `${days}d Change`}
+          </Text>
         </View>
         <View style={styles.kpiDivider} />
         <View style={styles.kpiBox}>

@@ -110,6 +110,7 @@ export interface WeightEntryRecord {
   weightLbs: number;
   source: string;
   recordedAt: string;
+  isBootstrap?: boolean;
 }
 
 export interface TimelineWorkoutRecord {
@@ -122,6 +123,7 @@ export interface TimelineWorkoutRecord {
 
 export interface WeightTimelineResponse {
   days: number;
+  firstWorkoutDate?: string | null;
   weights: WeightEntryRecord[];
   workouts: TimelineWorkoutRecord[];
 }
