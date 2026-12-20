@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,9 +26,38 @@ interface HomeScreenProps {
   settings: UserSettings;
   currentStreak: number;
   onStartWorkout: (workout: WorkoutDay) => void;
+  onQuickLogOpenActivity: (kind: 'walk' | 'run', minutes: number) => Promise<void>;
   onPreviewWorkout: (workout: WorkoutDay) => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
   onOpenPlan: () => void;
+}
+
+const OPEN_PRESET_MINUTES = [15, 20, 30, 45, 60] as const;
+
+function buildOpenWorkout(kind: 'walk' | 'run', minutes: number): WorkoutDay {
+  const isRun = kind === 'run';
+  const durationSec = minutes * 60;
+  return {
+    id: `open-${kind}`,
+    week: 0,
+    day: 0,
+    title: isRun ? `Free Run (${minutes}m)` : `Recovery Walk (${minutes}m)`,
+    subtitle: isRun ? `${minutes}m Open Run` : `${minutes}m Recovery Walk`,
+    summary: isRun
+      ? 'Open run at your own pace — counts toward your streak without changing your 9-week plan.'
+      : 'Easy recovery walk — keeps your streak alive on rest days without changing your 9-week plan.',
+    intervals: [
+      {
+        id: `open-${kind}-0`,
+        type: isRun ? 'run' : 'walk',
+        durationSec,
+        label: isRun ? 'Free Run' : 'Recovery Walk',
+      },
+    ],
+    totalDurationSec: durationSec,
+    runDurationSec: isRun ? durationSec : 0,
+    walkDurationSec: isRun ? 0 : durationSec,
+  };
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -36,10 +66,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   settings,
   currentStreak,
   onStartWorkout,
+  onQuickLogOpenActivity,
   onPreviewWorkout,
   onUpdateSettings,
   onOpenPlan,
 }) => {
+  const [openKind, setOpenKind] = useState<'walk' | 'run'>('walk');
+  const [openMinutes, setOpenMinutes] = useState<number>(30);
+  const [loggingOpen, setLoggingOpen] = useState(false);
+  const [openStatus, setOpenStatus] = useState<string | null>(null);
+
+  const handleQuickLog = async () => {
+    if (loggingOpen) return;
+    setLoggingOpen(true);
+    setOpenStatus(null);
+    try {
+      await onQuickLogOpenActivity(openKind, openMinutes);
+      setOpenStatus(
+        `Logged ${openMinutes}m ${openKind === 'run' ? 'Free Run' : 'Recovery Walk'} to your streak!`
+      );
+    } finally {
+      setLoggingOpen(false);
+    }
+  };
   const completedCount = ALL_WORKOUTS.filter((w) => Boolean(completedMap[w.id])).length;
   const totalWorkouts = ALL_WORKOUTS.length;
   const completionPct = Math.round((completedCount / totalWorkouts) * 100);
@@ -173,6 +222,132 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <Text style={styles.secondaryBtnText}>Preview Intervals</Text>
           <Ionicons name="chevron-forward" size={16} color={COLORS.textSecondary} />
         </Pressable>
+      </View>
+
+      {/* Open Walk / Free Run Card (Recovery Days & Bonus Sessions) */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={styles.cardTitle}>Recovery Walk or Free Run</Text>
+            <Text style={styles.openSub}>
+              Counts toward your streak without changing your 9-week plan
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.openKindRow}>
+          {(
+            [
+              { key: 'walk', label: 'Recovery Walk', icon: 'walk', color: '#38BDF8' },
+              { key: 'run', label: 'Free Run', icon: 'footsteps', color: COLORS.accent },
+            ] as const
+          ).map((opt) => {
+            const active = openKind === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                onPress={() => {
+                  setOpenKind(opt.key);
+                  setOpenStatus(null);
+                }}
+                style={[
+                  styles.openKindBtn,
+                  active && {
+                    borderColor: opt.color,
+                    backgroundColor: `${opt.color}1F`,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={opt.icon}
+                  size={16}
+                  color={active ? opt.color : COLORS.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.openKindText,
+                    active && { color: opt.color },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.openMinsRow}>
+          {OPEN_PRESET_MINUTES.map((mins) => {
+            const active = openMinutes === mins;
+            const activeColor = openKind === 'run' ? COLORS.accent : '#38BDF8';
+            return (
+              <Pressable
+                key={mins}
+                onPress={() => {
+                  setOpenMinutes(mins);
+                  setOpenStatus(null);
+                }}
+                style={[
+                  styles.openMinChip,
+                  active && {
+                    borderColor: activeColor,
+                    backgroundColor: `${activeColor}22`,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.openMinText,
+                    active && { color: activeColor },
+                  ]}
+                >
+                  {mins}m
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.openActionsRow}>
+          <Pressable
+            onPress={() => onStartWorkout(buildOpenWorkout(openKind, openMinutes))}
+            style={({ pressed }) => [
+              styles.openStartBtn,
+              {
+                backgroundColor:
+                  openKind === 'run' ? COLORS.accent : '#38BDF8',
+              },
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <Ionicons name="play" size={15} color="#06121A" />
+            <Text style={styles.openStartText}>Start {openMinutes}m Timer</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => void handleQuickLog()}
+            disabled={loggingOpen}
+            style={({ pressed }) => [
+              styles.openLogBtn,
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            {loggingOpen ? (
+              <ActivityIndicator size="small" color={COLORS.textPrimary} />
+            ) : (
+              <Ionicons
+                name="checkmark-circle-outline"
+                size={16}
+                color={COLORS.textPrimary}
+              />
+            )}
+            <Text style={styles.openLogText}>Log Done</Text>
+          </Pressable>
+        </View>
+
+        {openStatus ? (
+          <Text style={styles.openStatusText}>{openStatus}</Text>
+        ) : null}
       </View>
 
       {/* Progress Overview Card */}
@@ -637,5 +812,94 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: PHASE_STYLES.run.color,
+  },
+  openSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  openKindRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  openKindBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  openKindText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  openMinsRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+  },
+  openMinChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  openMinText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  openActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  openStartBtn: {
+    flex: 1.4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  openStartText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#06121A',
+  },
+  openLogBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  openLogText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  openStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.accent,
+    marginTop: 8,
+    textAlign: 'center',
   },
 });

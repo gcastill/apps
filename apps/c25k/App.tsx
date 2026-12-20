@@ -92,6 +92,19 @@ function MainApp() {
   const handleMarkWorkoutCompleted = useCallback(
     (workout: WorkoutDay) => {
       const now = new Date().toISOString();
+      // Open Walks / Free Runs add to unified streak & history without advancing the 9-week plan
+      if (workout.id.startsWith('open-')) {
+        void cloudSync.recordWorkout({
+          id: `${workout.id}-${Date.now()}`,
+          workoutKey: workout.id,
+          workoutTitle: workout.title,
+          completedAt: now,
+          durationSec: workout.totalDurationSec,
+          runningSec: workout.runDurationSec > 0 ? workout.runDurationSec : null,
+        });
+        return;
+      }
+
       setCompletedMap((prev) => {
         const existing = prev[workout.id];
         const updated: CompletedWorkoutsMap = {
@@ -167,6 +180,25 @@ function MainApp() {
     setActiveWorkout(workout);
   }, []);
 
+  const handleQuickLogOpenActivity = useCallback(
+    async (kind: 'walk' | 'run', minutes: number) => {
+      const now = new Date().toISOString();
+      const durationSec = Math.max(60, Math.round(minutes * 60));
+      const isRun = kind === 'run';
+      await cloudSync.recordWorkout({
+        id: `open-${kind}-${Date.now()}`,
+        workoutKey: `open-${kind}`,
+        workoutTitle: isRun
+          ? `Free Run (${minutes}m)`
+          : `Recovery Walk (${minutes}m)`,
+        completedAt: now,
+        durationSec,
+        runningSec: isRun ? durationSec : null,
+      });
+    },
+    [cloudSync]
+  );
+
   if (!cloudSync.authChecked || !cloudSync.session) {
     return (
       <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -197,6 +229,7 @@ function MainApp() {
             settings={settings}
             currentStreak={cloudSync.streak?.currentStreakDays ?? 0}
             onStartWorkout={handleStartWorkout}
+            onQuickLogOpenActivity={handleQuickLogOpenActivity}
             onPreviewWorkout={setPreviewWorkout}
             onUpdateSettings={handleUpdateSettings}
             onOpenPlan={() => setActiveTab('plan')}
