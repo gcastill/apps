@@ -195,6 +195,7 @@ function MainApp() {
             nextWorkout={nextWorkout}
             completedMap={completedMap}
             settings={settings}
+            currentStreak={cloudSync.streak?.currentStreakDays ?? 0}
             onStartWorkout={handleStartWorkout}
             onPreviewWorkout={setPreviewWorkout}
             onUpdateSettings={handleUpdateSettings}

@@ -223,6 +223,7 @@ function MainApp() {
           <TodayScreen
             profile={profile}
             history={history}
+            currentStreak={cloudSync.streak?.currentStreakDays ?? 0}
             includeWarmup={settings.includeFiveMinWarmup}
             onToggleWarmup={(val) =>
               handleUpdateSettings({ includeFiveMinWarmup: val })

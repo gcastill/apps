@@ -23,6 +23,7 @@ interface HomeScreenProps {
   nextWorkout: WorkoutDay;
   completedMap: CompletedWorkoutsMap;
   settings: UserSettings;
+  currentStreak: number;
   onStartWorkout: (workout: WorkoutDay) => void;
   onPreviewWorkout: (workout: WorkoutDay) => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
@@ -33,6 +34,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   nextWorkout,
   completedMap,
   settings,
+  currentStreak,
   onStartWorkout,
   onPreviewWorkout,
   onUpdateSettings,
@@ -76,7 +78,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </View>
         <View style={styles.weekChip}>
           <Ionicons name="flame" size={16} color={COLORS.accent} />
-          <Text style={styles.weekChipText}>Week {nextWorkout.week} of 9</Text>
+          <Text style={styles.weekChipText}>
+            {currentStreak}d streak · W{nextWorkout.week}
+          </Text>
         </View>
       </View>
 

@@ -33,6 +33,7 @@ import { COLORS, ZONE_STYLES } from '../theme';
 interface TodayScreenProps {
   profile: PaceProfile;
   history: CompletedTreadSession[];
+  currentStreak: number;
   includeWarmup: boolean;
   onToggleWarmup: (val: boolean) => void;
   onStartWorkout: (workout: TreadWorkout) => void;
@@ -53,6 +54,7 @@ const DURATION_OPTIONS: GeneratorDuration[] = [14, 23, 35, 45];
 export const TodayScreen: React.FC<TodayScreenProps> = ({
   profile,
   history,
+  currentStreak,
   includeWarmup,
   onToggleWarmup,
   onStartWorkout,
@@ -112,8 +114,10 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         <View style={styles.headerActions}>
           <TreadCastButton size={19} />
           <Pressable style={styles.modeChip} onPress={onOpenCoach}>
-            <Ionicons name="speedometer-outline" size={15} color={COLORS.accent} />
-            <Text style={styles.modeChipText}>{RUNNER_MODE_LABELS[profile.mode]}</Text>
+            <Ionicons name="flame" size={15} color={COLORS.accent} />
+            <Text style={styles.modeChipText}>
+              {currentStreak}d · {RUNNER_MODE_LABELS[profile.mode]}
+            </Text>
           </Pressable>
         </View>
       </View>
