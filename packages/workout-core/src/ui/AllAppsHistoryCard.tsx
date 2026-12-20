@@ -1,16 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  clearStandaloneGarminWorkouts,
   fetchCloudWorkouts,
   type CloudWorkoutItem,
+  type GarminLinkedMetrics,
 } from '@gcastill/app-core';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
+import { syncGarminWorkoutsFromHealthConnect } from '../health/healthConnect';
+import {
+  DEFAULT_GARMIN_SYNC_PREFS,
+  loadGarminSyncPrefs,
+  saveGarminSyncPrefs,
+  type GarminSyncPrefs,
+} from '../health/healthPrefs';
 import { COLORS } from './theme';
 
 export interface AllAppsHistoryCardProps {
@@ -24,9 +35,29 @@ const APP_META: Record<
   c25k: { label: 'C25K', color: '#10B981', icon: 'footsteps' },
   'pushup-100': { label: 'Pushup 100', color: '#F59E0B', icon: 'barbell' },
   'tread-studio': { label: 'Tread Studio', color: '#FB7185', icon: 'flame' },
+  garmin: { label: 'Garmin', color: '#06B6D4', icon: 'watch' },
 };
 
-type FilterKey = 'all' | 'c25k' | 'pushup-100' | 'tread-studio';
+type FilterKey = 'all' | 'c25k' | 'pushup-100' | 'tread-studio' | 'garmin';
+
+function extractGarminMetrics(item: CloudWorkoutItem): GarminLinkedMetrics | null {
+  const meta =
+    item.metadata && typeof item.metadata === 'object'
+      ? (item.metadata as Record<string, unknown>)
+      : null;
+  const g =
+    meta?.garmin && typeof meta.garmin === 'object'
+      ? (meta.garmin as GarminLinkedMetrics)
+      : null;
+  return g;
+}
+
+function formatPace(secPerMile: number | null | undefined): string | null {
+  if (!secPerMile || !Number.isFinite(secPerMile) || secPerMile <= 0) return null;
+  const mins = Math.floor(secPerMile / 60);
+  const secs = Math.round(secPerMile % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')} /mi`;
+}
 
 function formatWorkoutDate(localDate: string, completedAt: string): string {
   const src = localDate ? `${localDate}T12:00:00` : completedAt;
@@ -59,6 +90,11 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
   const [workouts, setWorkouts] = useState<CloudWorkoutItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterKey>('all');
+  const [showGarminOpts, setShowGarminOpts] = useState(false);
+  const [garminPrefs, setGarminPrefs] = useState<GarminSyncPrefs>(
+    DEFAULT_GARMIN_SYNC_PREFS
+  );
+  const [updatingPrefs, setUpdatingPrefs] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,7 +110,37 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
 
   useEffect(() => {
     void load();
+    if (Platform.OS === 'android') {
+      void loadGarminSyncPrefs().then(setGarminPrefs);
+    }
   }, [load]);
+
+  const handleToggleGarminPref = async (
+    key: keyof GarminSyncPrefs,
+    value: boolean
+  ) => {
+    const next: GarminSyncPrefs = { ...garminPrefs, [key]: value };
+    setGarminPrefs(next);
+    setUpdatingPrefs(true);
+    try {
+      await saveGarminSyncPrefs(next);
+      if (key === 'importStandaloneGarmin' && !value) {
+        await clearStandaloneGarminWorkouts();
+      } else if (value) {
+        await syncGarminWorkoutsFromHealthConnect(90);
+      }
+      await load();
+    } catch {
+      // Non-fatal
+    } finally {
+      setUpdatingPrefs(false);
+    }
+  };
+
+  const hasGarminWorkouts = useMemo(
+    () => workouts.some((w) => w.app_id === 'garmin'),
+    [workouts]
+  );
 
   const filtered = useMemo(
     () =>
@@ -84,24 +150,88 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
     [workouts, filter]
   );
 
+  const filterTabs: Array<{ key: FilterKey; label: string }> = hasGarminWorkouts
+    ? [
+        { key: 'all', label: 'All' },
+        { key: 'c25k', label: 'C25K' },
+        { key: 'pushup-100', label: 'Pushups' },
+        { key: 'tread-studio', label: 'Tread' },
+        { key: 'garmin', label: 'Garmin' },
+      ]
+    : [
+        { key: 'all', label: 'All' },
+        { key: 'c25k', label: 'C25K' },
+        { key: 'pushup-100', label: 'Pushups' },
+        { key: 'tread-studio', label: 'Tread' },
+      ];
+
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>All-App Activity</Text>
-        <Text style={styles.countText}>
-          {filtered.length} {filtered.length === 1 ? 'session' : 'sessions'}
-        </Text>
+        <View style={styles.headerRight}>
+          <Text style={styles.countText}>
+            {filtered.length} {filtered.length === 1 ? 'session' : 'sessions'}
+          </Text>
+          {Platform.OS === 'android' ? (
+            <Pressable
+              onPress={() => setShowGarminOpts((v) => !v)}
+              style={[
+                styles.garminToggleBtn,
+                showGarminOpts && { borderColor: '#06B6D4' },
+              ]}
+            >
+              <Ionicons
+                name="watch-outline"
+                size={14}
+                color={showGarminOpts ? '#06B6D4' : COLORS.textSecondary}
+              />
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
+      {Platform.OS === 'android' && showGarminOpts ? (
+        <View style={styles.garminOptsBox}>
+          <View style={styles.garminOptRow}>
+            <View style={styles.garminOptText}>
+              <Text style={styles.garminOptTitle}>Link Garmin watch metrics</Text>
+              <Text style={styles.garminOptSub}>
+                Attach HR, distance, pace &amp; calories to matching runs
+              </Text>
+            </View>
+            <Switch
+              value={garminPrefs.linkGarminMetrics}
+              disabled={updatingPrefs}
+              onValueChange={(v) => void handleToggleGarminPref('linkGarminMetrics', v)}
+              trackColor={{ false: COLORS.border, true: '#06B6D488' }}
+              thumbColor={garminPrefs.linkGarminMetrics ? '#06B6D4' : COLORS.textMuted}
+            />
+          </View>
+          <View style={styles.garminOptRow}>
+            <View style={styles.garminOptText}>
+              <Text style={styles.garminOptTitle}>Import standalone Garmin</Text>
+              <Text style={styles.garminOptSub}>
+                Show unmatched Garmin workouts in History &amp; Streaks
+              </Text>
+            </View>
+            <Switch
+              value={garminPrefs.importStandaloneGarmin}
+              disabled={updatingPrefs}
+              onValueChange={(v) =>
+                void handleToggleGarminPref('importStandaloneGarmin', v)
+              }
+              trackColor={{ false: COLORS.border, true: '#06B6D488' }}
+              thumbColor={
+                garminPrefs.importStandaloneGarmin ? '#06B6D4' : COLORS.textMuted
+              }
+            />
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.filterRow}>
-        {(
-          [
-            { key: 'all', label: 'All' },
-            { key: 'c25k', label: 'C25K' },
-            { key: 'pushup-100', label: 'Pushups' },
-            { key: 'tread-studio', label: 'Tread' },
-          ] as const
-        ).map((tab) => {
+        {filterTabs.map((tab) => {
           const active = filter === tab.key;
           return (
             <Pressable
@@ -146,6 +276,19 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
               icon: 'fitness' as const,
             };
             const metrics = formatMetrics(item);
+            const garmin = extractGarminMetrics(item);
+            const garminChips: string[] = [];
+            if (garmin?.avgHr) {
+              garminChips.push(
+                garmin.maxHr
+                  ? `${garmin.avgHr} avg / ${garmin.maxHr} max bpm`
+                  : `${garmin.avgHr} bpm`
+              );
+            }
+            const paceStr = formatPace(garmin?.paceSecPerMile);
+            if (paceStr) garminChips.push(paceStr);
+            if (garmin?.calories) garminChips.push(`${garmin.calories} kcal`);
+
             return (
               <View key={item.id} style={styles.row}>
                 <View
@@ -157,13 +300,26 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
                   <Ionicons name={meta.icon} size={16} color={meta.color} />
                 </View>
                 <View style={styles.rowInfo}>
-                  <Text style={styles.rowTitle} numberOfLines={1}>
-                    {item.workout_title}
-                  </Text>
+                  <View style={styles.rowTitleLine}>
+                    <Text style={styles.rowTitle} numberOfLines={1}>
+                      {item.workout_title}
+                    </Text>
+                    {garmin && item.app_id !== 'garmin' ? (
+                      <View style={styles.garminLinkedPill}>
+                        <Ionicons name="watch" size={10} color="#06B6D4" />
+                        <Text style={styles.garminLinkedText}>Garmin</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <Text style={styles.rowSub}>
                     {meta.label} · {formatWorkoutDate(item.local_date, item.completed_at)}
                     {metrics ? ` · ${metrics}` : ''}
                   </Text>
+                  {garminChips.length > 0 ? (
+                    <Text style={styles.garminTelemetry}>
+                      {garminChips.join(' · ')}
+                    </Text>
+                  ) : null}
                 </View>
               </View>
             );
@@ -187,6 +343,48 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  garminToggleBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  garminOptsBox: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
+  },
+  garminOptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  garminOptText: {
+    flex: 1,
+  },
+  garminOptTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  garminOptSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 1,
   },
   title: {
     fontSize: 16,
@@ -249,14 +447,42 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  rowTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   rowTitle: {
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '700',
     color: COLORS.textPrimary,
+  },
+  garminLinkedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: '#06B6D41A',
+    borderWidth: 1,
+    borderColor: '#06B6D444',
+  },
+  garminLinkedText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#06B6D4',
   },
   rowSub: {
     fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 2,
+  },
+  garminTelemetry: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#06B6D4',
+    marginTop: 3,
   },
 });

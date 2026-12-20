@@ -14,6 +14,7 @@ export {
   AppUpdateCard,
   AuthGateScreen,
   CLOUD_CONFIG,
+  clearStandaloneGarminWorkouts,
   fetchCloudBackup,
   fetchCloudMe,
   fetchCloudWorkouts,
@@ -25,6 +26,7 @@ export {
   saveAuthSession,
   signInWithGoogle,
   signOutCloud,
+  syncGarminWorkouts,
   updateCloudRestDays,
   uploadCloudBackup,
   uploadWeightEntries,
@@ -36,6 +38,8 @@ export {
   type CloudBackupRecord,
   type CloudWorkoutItem,
   type FitnessAppId,
+  type GarminLinkedMetrics,
+  type GarminSessionInput,
   type LogCloudWorkoutInput,
   type StoredAuthSession,
   type TimelineWorkoutRecord,
@@ -46,11 +50,18 @@ export {
 export {
   autoSyncWeightIfGranted,
   isHealthConnectPlatformSupported,
+  syncGarminWorkoutsFromHealthConnect,
   syncWeightFromHealthConnect,
   syncWorkoutsToHealthConnect,
   writeWorkoutToHealthConnect,
   type HealthConnectSyncResult,
 } from './health/healthConnect';
+export {
+  DEFAULT_GARMIN_SYNC_PREFS,
+  loadGarminSyncPrefs,
+  saveGarminSyncPrefs,
+  type GarminSyncPrefs,
+} from './health/healthPrefs';
 export {
   useCloudSync,
   type CloudSyncController,

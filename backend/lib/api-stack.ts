@@ -144,6 +144,14 @@ export class AppsApiStack extends cdk.Stack {
         path: '/health/weight',
         methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       },
+      {
+        path: '/health/garmin-sync',
+        methods: [apigwv2.HttpMethod.POST],
+      },
+      {
+        path: '/health/garmin-standalone',
+        methods: [apigwv2.HttpMethod.DELETE],
+      },
     ];
 
     for (const route of protectedRoutes) {

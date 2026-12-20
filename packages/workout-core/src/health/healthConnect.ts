@@ -1,18 +1,45 @@
 import {
   fetchCloudWorkouts,
   getLocalDateIso,
+  syncGarminWorkouts,
   uploadWeightEntries,
   type FitnessAppId,
+  type GarminSessionInput,
 } from '@gcastill/app-core';
 import { Platform } from 'react-native';
+import { loadGarminSyncPrefs } from './healthPrefs';
 
 export interface HealthConnectSyncResult {
   ok: boolean;
   syncedCount: number;
   syncedWorkoutsCount?: number;
+  garminLinkedCount?: number;
+  garminImportedCount?: number;
   latestWeightLbs: number | null;
   error?: string;
 }
+
+const OWN_ANDROID_PACKAGES = new Set([
+  'com.c25k.runner',
+  'com.pushup100.trainer',
+  'com.treadstudio.hiit',
+]);
+
+const EXERCISE_TYPE_LABELS: Record<number, string> = {
+  8: 'Cycling',
+  9: 'Stationary Bike',
+  10: 'Boot Camp',
+  13: 'Calisthenics',
+  25: 'Elliptical',
+  37: 'Hiking',
+  56: 'Running',
+  57: 'Treadmill Run',
+  70: 'Strength Training',
+  74: 'Swimming',
+  79: 'Walking',
+  81: 'Weightlifting',
+  83: 'Yoga',
+};
 
 type HealthConnectModule = typeof import('react-native-health-connect');
 
@@ -72,6 +99,11 @@ export async function syncWeightFromHealthConnect(
 
     const granted = await hc.requestPermission([
       { accessType: 'read', recordType: 'Weight' },
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'read', recordType: 'HeartRate' },
+      { accessType: 'read', recordType: 'Distance' },
+      { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
+      { accessType: 'read', recordType: 'TotalCaloriesBurned' },
       { accessType: 'write', recordType: 'ExerciseSession' },
     ]);
 
@@ -141,10 +173,13 @@ export async function syncWeightFromHealthConnect(
     const syncedWorkoutsCount = appId
       ? await syncWorkoutsToHealthConnect(appId)
       : 0;
+    const garminRes = await syncGarminWorkoutsFromHealthConnect(days);
     return {
       ok: true,
       syncedCount: entries.length,
       syncedWorkoutsCount,
+      garminLinkedCount: garminRes.linkedCount,
+      garminImportedCount: garminRes.importedCount,
       latestWeightLbs: latest,
     };
   } catch (err) {
@@ -222,6 +257,7 @@ export async function autoSyncWeightIfGranted(
     if (appId) {
       void syncWorkoutsToHealthConnect(appId);
     }
+    void syncGarminWorkoutsFromHealthConnect(days);
     return true;
   } catch {
     return false;
@@ -346,5 +382,211 @@ export async function syncWorkoutsToHealthConnect(
     return records.length;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * Reads external watch workouts (e.g. Garmin Connect) from Android Health Connect,
+ * enriches each session with Heart Rate, Distance, and Calories from the same time
+ * window, and sends them to `/health/garmin-sync` to link onto app workouts and/or
+ * import as standalone entries according to user preferences.
+ */
+export async function syncGarminWorkoutsFromHealthConnect(
+  days = 90
+): Promise<{ linkedCount: number; importedCount: number }> {
+  if (Platform.OS !== 'android') return { linkedCount: 0, importedCount: 0 };
+  const hc = loadHealthConnectModule();
+  if (!hc) return { linkedCount: 0, importedCount: 0 };
+
+  try {
+    const prefs = await loadGarminSyncPrefs();
+    if (!prefs.linkGarminMetrics && !prefs.importStandaloneGarmin) {
+      return { linkedCount: 0, importedCount: 0 };
+    }
+
+    const initialized = await hc.initialize();
+    if (!initialized) return { linkedCount: 0, importedCount: 0 };
+
+    const granted = await hc.getGrantedPermissions();
+    const hasRead = (recordType: string) =>
+      granted.some(
+        (p) => p.recordType === recordType && p.accessType === 'read'
+      );
+
+    if (!hasRead('ExerciseSession')) {
+      return { linkedCount: 0, importedCount: 0 };
+    }
+
+    const endTime = new Date().toISOString();
+    const startTime = new Date(Date.now() - days * 86_400_000).toISOString();
+    const sessionRes = await hc.readRecords('ExerciseSession', {
+      timeRangeFilter: { operator: 'between', startTime, endTime },
+    });
+
+    const rawSessions = Array.isArray(sessionRes?.records)
+      ? sessionRes.records
+      : [];
+
+    // Exclude workouts written by our own 3 fitness apps
+    const externalSessions = rawSessions.filter((rec) => {
+      const origin = rec.metadata?.dataOrigin ?? '';
+      return !OWN_ANDROID_PACKAGES.has(origin);
+    });
+
+    if (externalSessions.length === 0) {
+      return { linkedCount: 0, importedCount: 0 };
+    }
+
+    const canReadHr = hasRead('HeartRate');
+    const canReadDist = hasRead('Distance');
+    const canReadActiveCal = hasRead('ActiveCaloriesBurned');
+    const canReadTotalCal = hasRead('TotalCaloriesBurned');
+
+    const enriched: GarminSessionInput[] = [];
+
+    for (const rec of externalSessions.slice(0, 60)) {
+      if (!rec.startTime || !rec.endTime) continue;
+      const startMs = Date.parse(rec.startTime);
+      const endMs = Date.parse(rec.endTime);
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+        continue;
+      }
+
+      const range = {
+        timeRangeFilter: {
+          operator: 'between' as const,
+          startTime: rec.startTime,
+          endTime: rec.endTime,
+        },
+      };
+
+      let avgHr: number | null = null;
+      let maxHr: number | null = null;
+      if (canReadHr) {
+        try {
+          const hrRes = await hc.readRecords('HeartRate', range);
+          let sum = 0;
+          let count = 0;
+          let peak = 0;
+          for (const hrRec of hrRes?.records ?? []) {
+            for (const sample of hrRec.samples ?? []) {
+              const bpm = Number(sample?.beatsPerMinute);
+              if (Number.isFinite(bpm) && bpm > 30 && bpm < 240) {
+                sum += bpm;
+                count += 1;
+                if (bpm > peak) peak = bpm;
+              }
+            }
+          }
+          if (count > 0) {
+            avgHr = Math.round(sum / count);
+            maxHr = Math.round(peak);
+          }
+        } catch {
+          // Ignore individual metric errors
+        }
+      }
+
+      let distanceMiles: number | null = null;
+      if (canReadDist) {
+        try {
+          const distRes = await hc.readRecords('Distance', range);
+          let miles = 0;
+          for (const dRec of distRes?.records ?? []) {
+            const d = dRec.distance;
+            if (!d) continue;
+            if (typeof d.inMiles === 'number' && Number.isFinite(d.inMiles)) {
+              miles += d.inMiles;
+            } else if (
+              typeof d.inMeters === 'number' &&
+              Number.isFinite(d.inMeters)
+            ) {
+              miles += d.inMeters / 1609.344;
+            } else if (
+              typeof d.inKilometers === 'number' &&
+              Number.isFinite(d.inKilometers)
+            ) {
+              miles += d.inKilometers * 0.621371;
+            }
+          }
+          if (miles >= 0.01) {
+            distanceMiles = Math.round(miles * 100) / 100;
+          }
+        } catch {
+          // Ignore individual metric errors
+        }
+      }
+
+      let calories: number | null = null;
+      if (canReadActiveCal || canReadTotalCal) {
+        try {
+          const calType = canReadActiveCal
+            ? 'ActiveCaloriesBurned'
+            : 'TotalCaloriesBurned';
+          const calRes = await hc.readRecords(calType, range);
+          let kcal = 0;
+          for (const cRec of calRes?.records ?? []) {
+            const e = cRec.energy;
+            if (!e) continue;
+            if (
+              typeof e.inKilocalories === 'number' &&
+              Number.isFinite(e.inKilocalories)
+            ) {
+              kcal += e.inKilocalories;
+            } else if (
+              typeof e.inCalories === 'number' &&
+              Number.isFinite(e.inCalories)
+            ) {
+              kcal += e.inCalories / 1000;
+            }
+          }
+          if (kcal >= 1) {
+            calories = Math.round(kcal);
+          }
+        } catch {
+          // Ignore individual metric errors
+        }
+      }
+
+      const exerciseType = Number(rec.exerciseType) || 0;
+      const title =
+        (typeof rec.title === 'string' && rec.title.trim()) ||
+        EXERCISE_TYPE_LABELS[exerciseType] ||
+        'Garmin Workout';
+      const externalId =
+        rec.metadata?.id ||
+        `${rec.metadata?.dataOrigin ?? 'ext'}-${rec.startTime}`;
+
+      enriched.push({
+        externalId,
+        title,
+        exerciseType,
+        startTime: rec.startTime,
+        endTime: rec.endTime,
+        localDate: getLocalDateIso(new Date(endMs)),
+        durationSec: Math.round((endMs - startMs) / 1000),
+        distanceMiles,
+        avgHr,
+        maxHr,
+        calories,
+        dataOrigin: rec.metadata?.dataOrigin ?? 'garmin',
+      });
+    }
+
+    if (enriched.length === 0) {
+      return { linkedCount: 0, importedCount: 0 };
+    }
+
+    const syncRes = await syncGarminWorkouts({
+      sessions: enriched,
+      linkToWorkouts: prefs.linkGarminMetrics,
+      importStandalone: prefs.importStandaloneGarmin,
+    });
+    return {
+      linkedCount: syncRes.linkedCount,
+      importedCount: syncRes.importedCount,
+    };
+  } catch {
+    return { linkedCount: 0, importedCount: 0 };
   }
 }

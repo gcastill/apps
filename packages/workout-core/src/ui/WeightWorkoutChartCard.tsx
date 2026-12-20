@@ -30,6 +30,7 @@ const APP_COLORS: Record<string, { label: string; color: string }> = {
   c25k: { label: 'C25K', color: '#10B981' },
   'pushup-100': { label: 'Pushup 100', color: '#F59E0B' },
   'tread-studio': { label: 'Tread Studio', color: '#FB7185' },
+  garmin: { label: 'Garmin', color: '#06B6D4' },
 };
 
 function parseDayMs(iso: string): number {
@@ -104,6 +105,8 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
     }
     setHealthConnected(true);
     const wCount = res.syncedWorkoutsCount ?? 0;
+    const gLinked = res.garminLinkedCount ?? 0;
+    const gImported = res.garminImportedCount ?? 0;
     const parts: string[] = [];
     if (res.syncedCount > 0) {
       parts.push(`${res.syncedCount} weigh-in${res.syncedCount === 1 ? '' : 's'}`);
@@ -111,10 +114,16 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
     if (wCount > 0) {
       parts.push(`${wCount} workout${wCount === 1 ? '' : 's'}`);
     }
+    if (gLinked > 0) {
+      parts.push(`linked ${gLinked} Garmin`);
+    }
+    if (gImported > 0) {
+      parts.push(`imported ${gImported} Garmin`);
+    }
     setStatusMsg(
       parts.length > 0
-        ? `Synced ${parts.join(' & ')} — future updates sync automatically`
-        : 'Connected! Future weigh-ins and workouts will sync automatically.'
+        ? `Synced ${parts.join(' · ')}`
+        : 'Connected! Weigh-ins & Garmin metrics sync automatically.'
     );
     await loadData(days);
   };

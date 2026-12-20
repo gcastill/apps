@@ -161,6 +161,7 @@ export interface CloudWorkoutItem {
   running_sec: number | null;
   reps: number | null;
   distance_miles: number | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export function fetchCloudWorkouts(
@@ -184,5 +185,61 @@ export function logCloudWorkout(
       localDate:
         input.localDate ?? getLocalDateIso(new Date(input.completedAt)),
     }),
+  });
+}
+
+export interface GarminSessionInput {
+  externalId: string;
+  title: string;
+  exerciseType: number;
+  startTime: string;
+  endTime: string;
+  localDate: string;
+  durationSec: number;
+  distanceMiles?: number | null;
+  avgHr?: number | null;
+  maxHr?: number | null;
+  calories?: number | null;
+  dataOrigin?: string | null;
+}
+
+export interface GarminLinkedMetrics {
+  externalId: string;
+  title: string;
+  exerciseType: number;
+  startTime: string;
+  endTime: string;
+  durationSec: number;
+  distanceMiles: number | null;
+  avgHr: number | null;
+  maxHr: number | null;
+  calories: number | null;
+  paceSecPerMile: number | null;
+  dataOrigin: string;
+}
+
+export function syncGarminWorkouts(input: {
+  sessions: GarminSessionInput[];
+  linkToWorkouts: boolean;
+  importStandalone: boolean;
+}): Promise<{
+  linkedCount: number;
+  importedCount: number;
+  streak: UnifiedStreakSummary;
+}> {
+  const today = encodeURIComponent(getLocalDateIso());
+  return authedFetch(`/health/garmin-sync?today=${today}`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function clearStandaloneGarminWorkouts(): Promise<{
+  cleared: boolean;
+  streak: UnifiedStreakSummary;
+}> {
+  const today = encodeURIComponent(getLocalDateIso());
+  return authedFetch(`/health/garmin-standalone?today=${today}`, {
+    method: 'DELETE',
   });
 }

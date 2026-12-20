@@ -32,6 +32,7 @@ const ALLOWED_APPS = new Set([
   'pushup-100',
   'tread-studio',
   'chess-stats-hub',
+  'garmin',
 ]);
 
 interface AuthUser {
@@ -389,6 +390,261 @@ export async function handler(
 
         return jsonResponse(200, { savedCount });
       }
+    }
+
+    // POST /health/garmin-sync — link external watch workouts (Garmin via Health Connect)
+    // to existing app workouts and optionally import unmatched sessions as standalone
+    if (method === 'POST' && rawPath === '/health/garmin-sync') {
+      const body = parseJsonBody<{
+        sessions?: Array<{
+          externalId?: string;
+          title?: string;
+          exerciseType?: number;
+          startTime?: string;
+          endTime?: string;
+          localDate?: string;
+          durationSec?: number;
+          distanceMiles?: number | null;
+          avgHr?: number | null;
+          maxHr?: number | null;
+          calories?: number | null;
+          dataOrigin?: string | null;
+        }>;
+        linkToWorkouts?: boolean;
+        importStandalone?: boolean;
+      }>(event.body);
+
+      if (!body || !Array.isArray(body.sessions)) {
+        return jsonResponse(400, {
+          error: 'Request body must include sessions array',
+        });
+      }
+
+      const linkToWorkouts = body.linkToWorkouts !== false;
+      const importStandalone = body.importStandalone === true;
+
+      await upsertUser(user);
+
+      const appWorkoutsRes = await query<WorkoutRow>(
+        `SELECT id, app_id, workout_key, workout_title, completed_at, local_date,
+                duration_sec, running_sec, reps, distance_miles, metadata
+         FROM workout_sessions
+         WHERE user_id = $1 AND app_id <> 'garmin'
+         ORDER BY completed_at DESC
+         LIMIT 500`,
+        [user.userId]
+      );
+      const appWorkouts = appWorkoutsRes.rows;
+      const usedWorkoutIds = new Set<string>();
+
+      const RUNNING_TYPES = new Set([56, 57, 79, 37]); // RUNNING, RUNNING_TREADMILL, WALKING, HIKING
+      const STRENGTH_TYPES = new Set([13, 70, 81, 10]); // CALISTHENICS, STRENGTH_TRAINING, WEIGHTLIFTING, BOOT_CAMP
+
+      let linkedCount = 0;
+      let importedCount = 0;
+
+      for (const raw of body.sessions.slice(0, 120)) {
+        const externalId =
+          typeof raw?.externalId === 'string' ? raw.externalId.trim().slice(0, 120) : '';
+        const startTime =
+          typeof raw?.startTime === 'string' && !Number.isNaN(Date.parse(raw.startTime))
+            ? raw.startTime
+            : '';
+        const endTime =
+          typeof raw?.endTime === 'string' && !Number.isNaN(Date.parse(raw.endTime))
+            ? raw.endTime
+            : '';
+        const localDate =
+          typeof raw?.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.localDate)
+            ? raw.localDate
+            : endTime.slice(0, 10);
+        if (!externalId || !startTime || !endTime || !/^\d{4}-\d{2}-\d{2}$/.test(localDate)) {
+          continue;
+        }
+
+        const exerciseType = Number.isFinite(Number(raw.exerciseType))
+          ? Math.round(Number(raw.exerciseType))
+          : 0;
+        const durationSec = Math.max(
+          0,
+          Math.round(
+            Number.isFinite(Number(raw.durationSec))
+              ? Number(raw.durationSec)
+              : (Date.parse(endTime) - Date.parse(startTime)) / 1000
+          )
+        );
+        const distanceMiles =
+          raw.distanceMiles !== null &&
+          raw.distanceMiles !== undefined &&
+          Number.isFinite(Number(raw.distanceMiles)) &&
+          Number(raw.distanceMiles) > 0
+            ? Math.round(Number(raw.distanceMiles) * 100) / 100
+            : null;
+        const avgHr =
+          raw.avgHr !== null &&
+          raw.avgHr !== undefined &&
+          Number.isFinite(Number(raw.avgHr)) &&
+          Number(raw.avgHr) > 30 &&
+          Number(raw.avgHr) < 240
+            ? Math.round(Number(raw.avgHr))
+            : null;
+        const maxHr =
+          raw.maxHr !== null &&
+          raw.maxHr !== undefined &&
+          Number.isFinite(Number(raw.maxHr)) &&
+          Number(raw.maxHr) > 30 &&
+          Number(raw.maxHr) < 240
+            ? Math.round(Number(raw.maxHr))
+            : null;
+        const calories =
+          raw.calories !== null &&
+          raw.calories !== undefined &&
+          Number.isFinite(Number(raw.calories)) &&
+          Number(raw.calories) > 0
+            ? Math.round(Number(raw.calories))
+            : null;
+        const paceSecPerMile =
+          distanceMiles && distanceMiles >= 0.05 && durationSec >= 60
+            ? Math.round(durationSec / distanceMiles)
+            : null;
+        const title =
+          typeof raw.title === 'string' && raw.title.trim()
+            ? raw.title.trim().slice(0, 80)
+            : 'Garmin Workout';
+        const dataOrigin =
+          typeof raw.dataOrigin === 'string' && raw.dataOrigin.trim()
+            ? raw.dataOrigin.trim().slice(0, 80)
+            : 'garmin';
+
+        const garminPayload = {
+          externalId,
+          title,
+          exerciseType,
+          startTime,
+          endTime,
+          durationSec,
+          distanceMiles,
+          avgHr,
+          maxHr,
+          calories,
+          paceSecPerMile,
+          dataOrigin,
+        };
+
+        let matchedWorkout: WorkoutRow | null = null;
+
+        if (linkToWorkouts) {
+          // 1. Check if already linked to an app workout by externalId
+          matchedWorkout =
+            appWorkouts.find((w) => {
+              if (usedWorkoutIds.has(w.id)) return false;
+              const meta =
+                w.metadata && typeof w.metadata === 'object'
+                  ? (w.metadata as Record<string, unknown>)
+                  : null;
+              const g =
+                meta?.garmin && typeof meta.garmin === 'object'
+                  ? (meta.garmin as Record<string, unknown>)
+                  : null;
+              return g?.externalId === externalId;
+            }) ?? null;
+
+          // 2. Otherwise match best same-day app workout
+          if (!matchedWorkout) {
+            const sameDay = appWorkouts.filter(
+              (w) => w.local_date === localDate && !usedWorkoutIds.has(w.id)
+            );
+            const endMs = Date.parse(endTime);
+            let bestScore = -1;
+            for (const candidate of sameDay) {
+              const isRunType = RUNNING_TYPES.has(exerciseType);
+              const isStrengthType = STRENGTH_TYPES.has(exerciseType);
+              const appIsRun =
+                candidate.app_id === 'c25k' || candidate.app_id === 'tread-studio';
+              const appIsStrength = candidate.app_id === 'pushup-100';
+
+              const typeMatch =
+                (isRunType && appIsRun) || (isStrengthType && appIsStrength);
+              // Do not cross-link a running Garmin session to Pushup 100 or vice versa
+              if ((isRunType && appIsStrength) || (isStrengthType && appIsRun)) {
+                continue;
+              }
+              const diffHours =
+                Math.abs(Date.parse(candidate.completed_at) - endMs) / 3_600_000;
+              const score = (typeMatch ? 1000 : 100) - Math.min(diffHours, 24);
+              if (score > bestScore) {
+                bestScore = score;
+                matchedWorkout = candidate;
+              }
+            }
+          }
+        }
+
+        const standaloneId = `garmin-${externalId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)}`;
+
+        if (matchedWorkout) {
+          usedWorkoutIds.add(matchedWorkout.id);
+          const existingMeta =
+            matchedWorkout.metadata && typeof matchedWorkout.metadata === 'object'
+              ? (matchedWorkout.metadata as Record<string, unknown>)
+              : {};
+          const mergedMeta = { ...existingMeta, garmin: garminPayload };
+          await query(
+            `UPDATE workout_sessions
+             SET distance_miles = COALESCE($3, distance_miles),
+                 metadata = $4::jsonb
+             WHERE user_id = $1 AND id = $2`,
+            [user.userId, matchedWorkout.id, distanceMiles, JSON.stringify(mergedMeta)]
+          );
+          // Remove any previously imported standalone duplicate for this Garmin session
+          await query(
+            `DELETE FROM workout_sessions WHERE user_id = $1 AND id = $2`,
+            [user.userId, standaloneId]
+          );
+          linkedCount += 1;
+        } else if (importStandalone) {
+          await query(
+            `INSERT INTO workout_sessions (
+               user_id, id, app_id, workout_key, workout_title, completed_at, local_date,
+               duration_sec, running_sec, reps, distance_miles, metadata, created_at
+             )
+             VALUES ($1, $2, 'garmin', $3, $4, $5::timestamptz, $6, $7, NULL, NULL, $8, $9::jsonb, NOW())
+             ON CONFLICT (user_id, id) DO UPDATE SET
+               workout_title = EXCLUDED.workout_title,
+               completed_at = EXCLUDED.completed_at,
+               local_date = EXCLUDED.local_date,
+               duration_sec = EXCLUDED.duration_sec,
+               distance_miles = EXCLUDED.distance_miles,
+               metadata = EXCLUDED.metadata`,
+            [
+              user.userId,
+              standaloneId,
+              `garmin-${exerciseType}`,
+              title,
+              endTime,
+              localDate,
+              durationSec,
+              distanceMiles,
+              JSON.stringify({ garmin: garminPayload }),
+            ]
+          );
+          importedCount += 1;
+        }
+      }
+
+      const streak = await getStreakForUser(user.userId, todayIso);
+      return jsonResponse(200, { linkedCount, importedCount, streak });
+    }
+
+    // DELETE /health/garmin-standalone — remove standalone Garmin workouts when toggled off
+    // (keeps Garmin metrics linked onto C25K / Tread Studio / Pushup 100 sessions)
+    if (method === 'DELETE' && rawPath === '/health/garmin-standalone') {
+      await query(
+        `DELETE FROM workout_sessions WHERE user_id = $1 AND app_id = 'garmin'`,
+        [user.userId]
+      );
+      const streak = await getStreakForUser(user.userId, todayIso);
+      return jsonResponse(200, { cleared: true, streak });
     }
 
     // GET /me — profile + unified cross-app streak
