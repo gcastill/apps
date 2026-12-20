@@ -38,7 +38,8 @@ interface ActiveSessionScreenProps {
   settings: PushupCoachSettings;
   onCompleteSession: (
     workout: PushupWorkoutDay,
-    completedSets: number[]
+    completedSets: number[],
+    durationSec: number
   ) => void;
   onClose: () => void;
 }
@@ -53,7 +54,8 @@ const ActiveSessionContent: React.FC<{
   settings: PushupCoachSettings;
   onCompleteSession: (
     workout: PushupWorkoutDay,
-    completedSets: number[]
+    completedSets: number[],
+    durationSec: number
   ) => void;
   onClose: () => void;
 }> = ({ workout, profile, settings, onCompleteSession, onClose }) => {
@@ -71,6 +73,7 @@ const ActiveSessionContent: React.FC<{
   const restEndAtRef = useRef<number | null>(null);
   const firedCountdownsRef = useRef<Set<number>>(new Set());
   const savedRef = useRef(false);
+  const startedAtRef = useRef<number>(Date.now());
 
   const ringSize = Math.min(Math.round(width * 0.68), Math.round(height * 0.34), 268);
 
@@ -170,7 +173,11 @@ const ActiveSessionContent: React.FC<{
       announceSessionComplete(total, settingsRef.current);
       if (!savedRef.current) {
         savedRef.current = true;
-        onCompleteSession(workout, updated);
+        const durationSec = Math.max(
+          60,
+          Math.round((Date.now() - startedAtRef.current) / 1000)
+        );
+        onCompleteSession(workout, updated, durationSec);
       }
       return;
     }
@@ -213,7 +220,11 @@ const ActiveSessionContent: React.FC<{
               stopCoachSpeech();
               if (!savedRef.current) {
                 savedRef.current = true;
-                onCompleteSession(workout, completedReps);
+                const durationSec = Math.max(
+                  60,
+                  Math.round((Date.now() - startedAtRef.current) / 1000)
+                );
+                onCompleteSession(workout, completedReps, durationSec);
               }
               onClose();
             },

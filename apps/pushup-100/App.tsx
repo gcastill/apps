@@ -152,7 +152,8 @@ function MainApp() {
     (
       newEntries: PushupSetEntry[],
       nextCompletedDays?: CompletedPlanDaysMap,
-      sessionTitle?: string
+      sessionTitle?: string,
+      durationSec = 0
     ) => {
       const key = getDateKey();
       const totalReps = newEntries.reduce((sum, e) => sum + e.reps, 0);
@@ -179,7 +180,7 @@ function MainApp() {
             workoutTitle: cleanedTitle,
             completedAt: now,
             localDate: key,
-            durationSec: 0,
+            durationSec,
             reps: totalReps,
           },
           {
@@ -228,7 +229,7 @@ function MainApp() {
   }, []);
 
   const handleCompleteSession = useCallback(
-    (workout: PushupWorkoutDay, completedSets: number[]) => {
+    (workout: PushupWorkoutDay, completedSets: number[], durationSec = 0) => {
       const now = new Date().toISOString();
       const entries: PushupSetEntry[] = completedSets.map((reps, i) => ({
         id: `guided-${Date.now()}-${i}`,
@@ -245,7 +246,7 @@ function MainApp() {
         setCompletedDays(nextCompletedDays);
         saveCompletedPlanDays(nextCompletedDays);
       }
-      appendEntriesToday(entries, nextCompletedDays, workout.title);
+      appendEntriesToday(entries, nextCompletedDays, workout.title, durationSec);
     },
     [appendEntriesToday, completedDays, profile.variation]
   );
