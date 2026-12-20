@@ -409,6 +409,7 @@ export async function handler(
           maxHr?: number | null;
           calories?: number | null;
           dataOrigin?: string | null;
+          hrSeries?: Array<{ t?: number; bpm?: number }> | null;
         }>;
         linkToWorkouts?: boolean;
         importStandalone?: boolean;
@@ -516,6 +517,24 @@ export async function handler(
             ? raw.dataOrigin.trim().slice(0, 80)
             : 'garmin';
 
+        const hrSeries = Array.isArray(raw.hrSeries)
+          ? raw.hrSeries
+              .slice(0, 120)
+              .map((pt) => ({
+                t: Math.round(Number(pt?.t)),
+                bpm: Math.round(Number(pt?.bpm)),
+              }))
+              .filter(
+                (pt) =>
+                  Number.isFinite(pt.t) &&
+                  pt.t >= 0 &&
+                  pt.t <= 86400 &&
+                  Number.isFinite(pt.bpm) &&
+                  pt.bpm > 30 &&
+                  pt.bpm < 240
+              )
+          : null;
+
         const garminPayload = {
           externalId,
           title,
@@ -529,6 +548,7 @@ export async function handler(
           calories,
           paceSecPerMile,
           dataOrigin,
+          ...(hrSeries && hrSeries.length > 1 ? { hrSeries } : {}),
         };
 
         let matchedWorkout: WorkoutRow | null = null;

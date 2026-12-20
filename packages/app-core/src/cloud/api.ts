@@ -188,6 +188,12 @@ export function logCloudWorkout(
   });
 }
 
+export interface GarminHrPoint {
+  /** Elapsed seconds since session startTime */
+  t: number;
+  bpm: number;
+}
+
 export interface GarminSessionInput {
   externalId: string;
   title: string;
@@ -201,6 +207,7 @@ export interface GarminSessionInput {
   maxHr?: number | null;
   calories?: number | null;
   dataOrigin?: string | null;
+  hrSeries?: GarminHrPoint[] | null;
 }
 
 export interface GarminLinkedMetrics {
@@ -216,6 +223,7 @@ export interface GarminLinkedMetrics {
   calories: number | null;
   paceSecPerMile: number | null;
   dataOrigin: string;
+  hrSeries?: GarminHrPoint[] | null;
 }
 
 export function syncGarminWorkouts(input: {

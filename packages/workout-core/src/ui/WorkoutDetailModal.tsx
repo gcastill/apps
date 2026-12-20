@@ -1,6 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { CloudWorkoutItem, GarminLinkedMetrics } from '@gcastill/app-core';
-import React from 'react';
+import type {
+  CloudWorkoutItem,
+  GarminHrPoint,
+  GarminLinkedMetrics,
+} from '@gcastill/app-core';
+import React, { useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,6 +13,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import Svg, {
+  Circle,
+  Line,
+  Polyline,
+  Rect,
+  Text as SvgText,
+} from 'react-native-svg';
 import { COLORS } from './theme';
 
 export interface WorkoutDetailModalProps {
@@ -84,6 +95,327 @@ function hrEffortLabel(avgHr: number): { label: string; color: string } {
   return { label: 'Easy / Recovery', color: '#38BDF8' };
 }
 
+type C25kSegmentType = 'warmup' | 'run' | 'walk' | 'cooldown';
+
+interface C25kSegment {
+  type: C25kSegmentType;
+  startSec: number;
+  endSec: number;
+}
+
+const SEGMENT_COLORS: Record<C25kSegmentType, { fill: string; dot: string; label: string }> = {
+  warmup: { fill: 'rgba(245, 158, 11, 0.16)', dot: '#F59E0B', label: 'Warm-up' },
+  run: { fill: 'rgba(16, 185, 129, 0.24)', dot: '#10B981', label: 'Run' },
+  walk: { fill: 'rgba(56, 189, 248, 0.14)', dot: '#38BDF8', label: 'Walk' },
+  cooldown: { fill: 'rgba(129, 140, 248, 0.18)', dot: '#818CF8', label: 'Cool-down' },
+};
+
+function getC25kIntervalsForKey(workoutKey: string): C25kSegment[] {
+  const m = workoutKey.toLowerCase().match(/w(\d)d(\d)/);
+  if (!m) return [];
+  const week = Number(m[1]);
+  const day = Number(m[2]);
+
+  const repeat = (
+    pat: Array<[C25kSegmentType, number]>,
+    times: number
+  ): Array<[C25kSegmentType, number]> => {
+    const out: Array<[C25kSegmentType, number]> = [];
+    for (let i = 0; i < times; i++) out.push(...pat);
+    return out;
+  };
+
+  let main: Array<[C25kSegmentType, number]> = [];
+  if (week === 1) main = repeat([['run', 60], ['walk', 90]], 8);
+  else if (week === 2) main = repeat([['run', 90], ['walk', 120]], 6);
+  else if (week === 3) main = repeat([['run', 90], ['walk', 90], ['run', 180], ['walk', 180]], 2);
+  else if (week === 4) main = [['run', 180], ['walk', 90], ['run', 300], ['walk', 150], ['run', 180], ['walk', 90], ['run', 300]];
+  else if (week === 5 && day === 1) main = [['run', 300], ['walk', 180], ['run', 300], ['walk', 180], ['run', 300]];
+  else if (week === 5 && day === 2) main = [['run', 480], ['walk', 300], ['run', 480]];
+  else if (week === 5 && day === 3) main = [['run', 1200]];
+  else if (week === 6 && day === 1) main = [['run', 300], ['walk', 180], ['run', 480], ['walk', 180], ['run', 300]];
+  else if (week === 6 && day === 2) main = [['run', 600], ['walk', 180], ['run', 600]];
+  else if (week === 6 && day === 3) main = [['run', 1320]];
+  else if (week === 7) main = [['run', 1500]];
+  else if (week === 8) main = [['run', 1680]];
+  else if (week === 9) main = [['run', 1800]];
+  else return [];
+
+  const full: Array<[C25kSegmentType, number]> = [
+    ['warmup', 300],
+    ...main,
+    ['cooldown', 300],
+  ];
+  const segments: C25kSegment[] = [];
+  let cursor = 0;
+  for (const [type, dur] of full) {
+    segments.push({ type, startSec: cursor, endSec: cursor + dur });
+    cursor += dur;
+  }
+  return segments;
+}
+
+const HeartRateIntervalChart: React.FC<{
+  hrSeries: GarminHrPoint[];
+  durationSec: number;
+  segments: C25kSegment[];
+}> = ({ hrSeries, durationSec, segments }) => {
+  const [chartWidth, setChartWidth] = useState(280);
+
+  const planTotalSec =
+    segments.length > 0 ? segments[segments.length - 1].endSec : 0;
+  const maxHrT = hrSeries.length > 0 ? hrSeries[hrSeries.length - 1].t : 0;
+  const totalSec = Math.max(60, durationSec, planTotalSec, maxHrT);
+
+  const { minBpm, maxBpm, peakPoint } = useMemo(() => {
+    let lo = 240;
+    let hi = 40;
+    let peak = hrSeries[0];
+    for (const pt of hrSeries) {
+      if (pt.bpm < lo) lo = pt.bpm;
+      if (pt.bpm > hi) {
+        hi = pt.bpm;
+        peak = pt;
+      }
+    }
+    const pad = Math.max(8, Math.round((hi - lo) * 0.15));
+    return {
+      minBpm: Math.max(50, Math.floor((lo - pad) / 5) * 5),
+      maxBpm: Math.min(220, Math.ceil((hi + pad) / 5) * 5),
+      peakPoint: peak,
+    };
+  }, [hrSeries]);
+
+  const intervalAvgs = useMemo(() => {
+    if (segments.length === 0) return null;
+    const sums: Record<'run' | 'walk' | 'warmcool', { sum: number; n: number }> = {
+      run: { sum: 0, n: 0 },
+      walk: { sum: 0, n: 0 },
+      warmcool: { sum: 0, n: 0 },
+    };
+    for (const pt of hrSeries) {
+      const seg = segments.find((s) => pt.t >= s.startSec && pt.t < s.endSec);
+      if (!seg) continue;
+      if (seg.type === 'run') {
+        sums.run.sum += pt.bpm;
+        sums.run.n += 1;
+      } else if (seg.type === 'walk') {
+        sums.walk.sum += pt.bpm;
+        sums.walk.n += 1;
+      } else {
+        sums.warmcool.sum += pt.bpm;
+        sums.warmcool.n += 1;
+      }
+    }
+    return {
+      run: sums.run.n > 0 ? Math.round(sums.run.sum / sums.run.n) : null,
+      walk: sums.walk.n > 0 ? Math.round(sums.walk.sum / sums.walk.n) : null,
+      warmcool:
+        sums.warmcool.n > 0
+          ? Math.round(sums.warmcool.sum / sums.warmcool.n)
+          : null,
+    };
+  }, [hrSeries, segments]);
+
+  const height = 164;
+  const padLeft = 34;
+  const padRight = 10;
+  const padTop = 12;
+  const padBottom = 24;
+  const plotW = Math.max(120, chartWidth - padLeft - padRight);
+  const plotH = height - padTop - padBottom;
+
+  const xForSec = (sec: number) =>
+    padLeft + Math.max(0, Math.min(1, sec / totalSec)) * plotW;
+  const yForBpm = (bpm: number) =>
+    padTop +
+    plotH -
+    Math.max(0, Math.min(1, (bpm - minBpm) / Math.max(1, maxBpm - minBpm))) *
+      plotH;
+
+  const polylinePoints = hrSeries
+    .map((pt) => `${xForSec(pt.t).toFixed(1)},${yForBpm(pt.bpm).toFixed(1)}`)
+    .join(' ');
+
+  const totalMin = Math.round(totalSec / 60);
+  const midMin = Math.round(totalMin / 2);
+
+  return (
+    <View style={styles.hrChartCard}>
+      <View style={styles.hrChartHeader}>
+        <View style={styles.kpiIconRow}>
+          <Ionicons name="pulse" size={15} color="#FB7185" />
+          <Text style={styles.hrChartTitle}>
+            {segments.length > 0 ? 'Heart Rate & Intervals' : 'Heart Rate Over Time'}
+          </Text>
+        </View>
+        {peakPoint ? (
+          <Text style={styles.hrPeakBadge}>Peak {peakPoint.bpm} bpm</Text>
+        ) : null}
+      </View>
+
+      <View
+        onLayout={(e) => {
+          const w = Math.floor(e.nativeEvent.layout.width);
+          if (w > 100 && Math.abs(w - chartWidth) > 2) setChartWidth(w);
+        }}
+      >
+        <Svg width={chartWidth} height={height}>
+          {/* C25K shaded interval bands */}
+          {segments.map((seg, i) => {
+            const x1 = xForSec(seg.startSec);
+            const x2 = xForSec(seg.endSec);
+            return (
+              <Rect
+                key={i}
+                x={x1}
+                y={padTop}
+                width={Math.max(1, x2 - x1)}
+                height={plotH}
+                fill={SEGMENT_COLORS[seg.type].fill}
+              />
+            );
+          })}
+
+          {/* Horizontal BPM gridlines */}
+          {[0, 0.5, 1].map((frac, idx) => {
+            const y = padTop + frac * plotH;
+            const val = Math.round(maxBpm - frac * (maxBpm - minBpm));
+            return (
+              <React.Fragment key={idx}>
+                <Line
+                  x1={padLeft}
+                  y1={y}
+                  x2={padLeft + plotW}
+                  y2={y}
+                  stroke={COLORS.border}
+                  strokeWidth={1}
+                  strokeDasharray="3,3"
+                />
+                <SvgText
+                  x={padLeft - 5}
+                  y={y + 4}
+                  fontSize={10}
+                  fill={COLORS.textMuted}
+                  textAnchor="end"
+                >
+                  {val}
+                </SvgText>
+              </React.Fragment>
+            );
+          })}
+
+          {/* Heart Rate Line */}
+          {hrSeries.length > 1 ? (
+            <Polyline
+              points={polylinePoints}
+              fill="none"
+              stroke="#FB7185"
+              strokeWidth={2.4}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          ) : null}
+
+          {/* Peak HR Marker */}
+          {peakPoint ? (
+            <Circle
+              cx={xForSec(peakPoint.t)}
+              cy={yForBpm(peakPoint.bpm)}
+              r={4}
+              fill="#FB7185"
+              stroke={COLORS.surface}
+              strokeWidth={1.5}
+            />
+          ) : null}
+
+          {/* X-axis minute labels */}
+          <SvgText
+            x={padLeft}
+            y={height - 5}
+            fontSize={10}
+            fill={COLORS.textMuted}
+            textAnchor="start"
+          >
+            0m
+          </SvgText>
+          <SvgText
+            x={padLeft + plotW / 2}
+            y={height - 5}
+            fontSize={10}
+            fill={COLORS.textMuted}
+            textAnchor="middle"
+          >
+            {midMin}m
+          </SvgText>
+          <SvgText
+            x={padLeft + plotW}
+            y={height - 5}
+            fontSize={10}
+            fill={COLORS.textMuted}
+            textAnchor="end"
+          >
+            {totalMin}m
+          </SvgText>
+        </Svg>
+      </View>
+
+      {/* Legend */}
+      <View style={styles.hrLegendRow}>
+        {segments.length > 0 ? (
+          <>
+            {(['warmup', 'run', 'walk', 'cooldown'] as const).map((t) => (
+              <View key={t} style={styles.hrLegendItem}>
+                <View
+                  style={[
+                    styles.hrLegendSwatch,
+                    { backgroundColor: SEGMENT_COLORS[t].dot },
+                  ]}
+                />
+                <Text style={styles.hrLegendText}>{SEGMENT_COLORS[t].label}</Text>
+              </View>
+            ))}
+          </>
+        ) : null}
+        <View style={styles.hrLegendItem}>
+          <View style={[styles.hrLegendLine, { backgroundColor: '#FB7185' }]} />
+          <Text style={styles.hrLegendText}>HR</Text>
+        </View>
+      </View>
+
+      {/* Per-interval Average HR Strip */}
+      {intervalAvgs && (intervalAvgs.run || intervalAvgs.walk || intervalAvgs.warmcool) ? (
+        <View style={styles.intervalAvgRow}>
+          {intervalAvgs.run ? (
+            <View style={styles.intervalAvgPill}>
+              <Text style={[styles.intervalAvgVal, { color: '#10B981' }]}>
+                {intervalAvgs.run} bpm
+              </Text>
+              <Text style={styles.intervalAvgLbl}>Run Avg</Text>
+            </View>
+          ) : null}
+          {intervalAvgs.walk ? (
+            <View style={styles.intervalAvgPill}>
+              <Text style={[styles.intervalAvgVal, { color: '#38BDF8' }]}>
+                {intervalAvgs.walk} bpm
+              </Text>
+              <Text style={styles.intervalAvgLbl}>Walk Avg</Text>
+            </View>
+          ) : null}
+          {intervalAvgs.warmcool ? (
+            <View style={styles.intervalAvgPill}>
+              <Text style={[styles.intervalAvgVal, { color: '#F59E0B' }]}>
+                {intervalAvgs.warmcool} bpm
+              </Text>
+              <Text style={styles.intervalAvgLbl}>Warm/Cool</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
 export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
   workout,
   visible,
@@ -104,6 +436,14 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
   const timeRange = formatTimeRange(garmin?.startTime, garmin?.endTime);
   const distMiles = garmin?.distanceMiles ?? workout.distance_miles ?? null;
   const effort = garmin?.avgHr ? hrEffortLabel(garmin.avgHr) : null;
+  const c25kSegments =
+    workout.app_id === 'c25k'
+      ? getC25kIntervalsForKey(workout.workout_key || workout.id)
+      : [];
+  const hrSeries =
+    Array.isArray(garmin?.hrSeries) && garmin.hrSeries.length > 1
+      ? garmin.hrSeries
+      : null;
 
   return (
     <Modal
@@ -232,6 +572,14 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                     ) : null}
                   </View>
                 </View>
+
+                {hrSeries ? (
+                  <HeartRateIntervalChart
+                    hrSeries={hrSeries}
+                    durationSec={garmin.durationSec || workout.duration_sec}
+                    segments={c25kSegments}
+                  />
+                ) : null}
               </View>
             ) : (
               <View style={styles.noGarminBox}>
@@ -439,5 +787,78 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: '#06121A',
+  },
+  hrChartCard: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 8,
+  },
+  hrChartHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  hrChartTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  hrPeakBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FB7185',
+  },
+  hrLegendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    alignItems: 'center',
+  },
+  hrLegendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  hrLegendSwatch: {
+    width: 8,
+    height: 8,
+    borderRadius: 2,
+  },
+  hrLegendLine: {
+    width: 12,
+    height: 2.5,
+    borderRadius: 2,
+  },
+  hrLegendText: {
+    fontSize: 10,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  intervalAvgRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  intervalAvgPill: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  intervalAvgVal: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  intervalAvgLbl: {
+    fontSize: 10,
+    color: COLORS.textSecondary,
+    marginTop: 1,
   },
 });

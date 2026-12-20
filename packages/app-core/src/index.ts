@@ -12,6 +12,7 @@ export {
   uploadWeightEntries,
   type CloudBackupRecord,
   type CloudWorkoutItem,
+  type GarminHrPoint,
   type GarminLinkedMetrics,
   type GarminSessionInput,
   type LogCloudWorkoutInput,

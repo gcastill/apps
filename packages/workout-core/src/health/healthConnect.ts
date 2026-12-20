@@ -4,6 +4,7 @@ import {
   syncGarminWorkouts,
   uploadWeightEntries,
   type FitnessAppId,
+  type GarminHrPoint,
   type GarminSessionInput,
 } from '@gcastill/app-core';
 import { Platform } from 'react-native';
@@ -490,6 +491,7 @@ export async function syncGarminWorkoutsFromHealthConnect(
 
       let avgHr: number | null = null;
       let maxHr: number | null = null;
+      let hrSeries: GarminHrPoint[] | null = null;
       if (canReadHr) {
         try {
           const hrAgg = await hc.aggregateRecord({
@@ -514,7 +516,63 @@ export async function syncGarminWorkoutsFromHealthConnect(
             maxHr = Math.round(hrAgg.BPM_MAX);
           }
         } catch {
-          // Ignore individual metric errors
+          // Ignore aggregate HR errors
+        }
+
+        // Also read timestamped HR samples to plot HR vs workout intervals
+        try {
+          const hrRes = await hc.readRecords('HeartRate', {
+            timeRangeFilter,
+            ...(dataOriginFilter ? { dataOriginFilter } : {}),
+          });
+          const rawPoints: GarminHrPoint[] = [];
+          for (const hrRec of hrRes?.records ?? []) {
+            for (const sample of hrRec.samples ?? []) {
+              const bpm = Number(sample?.beatsPerMinute);
+              const ts = Date.parse(sample?.time ?? '');
+              if (
+                Number.isFinite(bpm) &&
+                bpm > 30 &&
+                bpm < 240 &&
+                Number.isFinite(ts) &&
+                ts >= startMs &&
+                ts <= endMs
+              ) {
+                rawPoints.push({
+                  t: Math.round((ts - startMs) / 1000),
+                  bpm: Math.round(bpm),
+                });
+              }
+            }
+          }
+          if (rawPoints.length > 0) {
+            rawPoints.sort((a, b) => a.t - b.t);
+            // Downsample to at most 80 evenly-spaced points (averaging within buckets)
+            const MAX_POINTS = 80;
+            if (rawPoints.length <= MAX_POINTS) {
+              hrSeries = rawPoints;
+            } else {
+              const totalSec = Math.max(1, (endMs - startMs) / 1000);
+              const bucketSec = totalSec / MAX_POINTS;
+              const buckets = new Map<number, { tSum: number; bpmSum: number; n: number }>();
+              for (const pt of rawPoints) {
+                const idx = Math.min(MAX_POINTS - 1, Math.floor(pt.t / bucketSec));
+                const b = buckets.get(idx) ?? { tSum: 0, bpmSum: 0, n: 0 };
+                b.tSum += pt.t;
+                b.bpmSum += pt.bpm;
+                b.n += 1;
+                buckets.set(idx, b);
+              }
+              hrSeries = Array.from(buckets.entries())
+                .sort((a, b) => a[0] - b[0])
+                .map(([, b]) => ({
+                  t: Math.round(b.tSum / b.n),
+                  bpm: Math.round(b.bpmSum / b.n),
+                }));
+            }
+          }
+        } catch {
+          // Non-fatal: avg/max HR still available
         }
       }
 
@@ -614,6 +672,7 @@ export async function syncGarminWorkoutsFromHealthConnect(
         maxHr,
         calories,
         dataOrigin: rec.metadata?.dataOrigin ?? 'garmin',
+        hrSeries,
       });
     }
 

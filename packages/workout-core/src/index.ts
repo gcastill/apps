@@ -38,6 +38,7 @@ export {
   type CloudBackupRecord,
   type CloudWorkoutItem,
   type FitnessAppId,
+  type GarminHrPoint,
   type GarminLinkedMetrics,
   type GarminSessionInput,
   type LogCloudWorkoutInput,
