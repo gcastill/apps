@@ -220,13 +220,16 @@ const HeartRateIntervalChart: React.FC<{
   durationSec: number;
   segments: C25kSegment[];
   observedMaxHr: number | null;
-}> = ({ hrSeries, durationSec, segments, observedMaxHr }) => {
+  clippedFromSec?: number | null;
+}> = ({ hrSeries, durationSec, segments, observedMaxHr, clippedFromSec }) => {
   const [chartWidth, setChartWidth] = useState(280);
 
   const planTotalSec =
     segments.length > 0 ? segments[segments.length - 1].endSec : 0;
   const maxHrT = hrSeries.length > 0 ? hrSeries[hrSeries.length - 1].t : 0;
-  const totalSec = Math.max(60, durationSec, planTotalSec, maxHrT);
+  const totalSec = clippedFromSec
+    ? Math.max(60, durationSec)
+    : Math.max(60, durationSec, planTotalSec, maxHrT);
 
   const { minBpm, maxBpm, peakPoint } = useMemo(() => {
     let lo = 240;
@@ -449,6 +452,13 @@ const HeartRateIntervalChart: React.FC<{
         </View>
       </View>
 
+      {clippedFromSec ? (
+        <Text style={styles.clippedNote}>
+          Clipped to {formatDuration(durationSec)} workout (watch ran{' '}
+          {formatDuration(clippedFromSec)})
+        </Text>
+      ) : null}
+
       {/* Per-interval Average HR Strip */}
       {intervalAvgs && (intervalAvgs.run || intervalAvgs.walk || intervalAvgs.warmcool) ? (
         <View style={styles.intervalAvgRow}>
@@ -557,15 +567,46 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
   const paceStr = formatPace(garmin?.paceSecPerMile);
   const timeRange = formatTimeRange(garmin?.startTime, garmin?.endTime);
   const distMiles = garmin?.distanceMiles ?? workout.distance_miles ?? null;
-  const effort = garmin?.avgHr ? hrEffortLabel(garmin.avgHr) : null;
   const c25kSegments =
     workout.app_id === 'c25k'
       ? getC25kIntervalsForKey(workout.workout_key || workout.id)
       : [];
-  const hrSeries =
+  const rawHrSeries =
     Array.isArray(garmin?.hrSeries) && garmin.hrSeries.length > 1
       ? garmin.hrSeries
       : null;
+
+  // Clip watch HR data if the watch kept recording past the app's workout duration
+  const plannedDurationSec =
+    c25kSegments.length > 0
+      ? c25kSegments[c25kSegments.length - 1].endSec
+      : workout.app_id !== 'garmin' && workout.duration_sec >= 60
+        ? workout.duration_sec
+        : 0;
+  const isClipped = Boolean(
+    plannedDurationSec > 0 &&
+      garmin &&
+      garmin.durationSec > plannedDurationSec + 30 &&
+      rawHrSeries
+  );
+  const hrSeries = isClipped && rawHrSeries
+    ? rawHrSeries.filter((pt) => pt.t <= plannedDurationSec)
+    : rawHrSeries;
+  const effectiveDurationSec = isClipped
+    ? plannedDurationSec
+    : garmin?.durationSec || workout.duration_sec;
+
+  const displayAvgHr =
+    isClipped && hrSeries && hrSeries.length > 0
+      ? Math.round(
+          hrSeries.reduce((sum, pt) => sum + pt.bpm, 0) / hrSeries.length
+        )
+      : (garmin?.avgHr ?? null);
+  const displayMaxHr =
+    isClipped && hrSeries && hrSeries.length > 0
+      ? hrSeries.reduce((mx, pt) => Math.max(mx, pt.bpm), 0)
+      : (garmin?.maxHr ?? null);
+  const effort = displayAvgHr ? hrEffortLabel(displayAvgHr) : null;
 
   return (
     <Modal
@@ -574,8 +615,9 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={styles.sheet}>
           <View style={styles.handle} />
 
           {/* Header */}
@@ -672,10 +714,10 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                       <Text style={styles.kpiLabel}>Heart Rate</Text>
                     </View>
                     <Text style={styles.kpiValue}>
-                      {garmin.avgHr ? `${garmin.avgHr} bpm` : '—'}
+                      {displayAvgHr ? `${displayAvgHr} bpm` : '—'}
                     </Text>
-                    {garmin.maxHr ? (
-                      <Text style={styles.kpiSub}>Peak {garmin.maxHr} bpm</Text>
+                    {displayMaxHr ? (
+                      <Text style={styles.kpiSub}>Peak {displayMaxHr} bpm</Text>
                     ) : null}
                   </View>
 
@@ -695,12 +737,13 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                   </View>
                 </View>
 
-                {hrSeries ? (
+                {hrSeries && hrSeries.length > 1 ? (
                   <HeartRateIntervalChart
                     hrSeries={hrSeries}
-                    durationSec={garmin.durationSec || workout.duration_sec}
+                    durationSec={effectiveDurationSec}
                     segments={c25kSegments}
-                    observedMaxHr={garmin.maxHr ?? null}
+                    observedMaxHr={displayMaxHr}
+                    clippedFromSec={isClipped ? garmin.durationSec : null}
                   />
                 ) : null}
               </View>
@@ -725,8 +768,8 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
               <Text style={styles.actionBtnText}>{actionLabel}</Text>
             </Pressable>
           ) : null}
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -746,8 +789,8 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     borderTopWidth: 1,
     borderColor: COLORS.border,
-    maxHeight: '82%',
-    gap: 14,
+    maxHeight: '90%',
+    gap: 12,
   },
   handle: {
     width: 40,
@@ -959,6 +1002,11 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: COLORS.textSecondary,
     fontWeight: '600',
+  },
+  clippedNote: {
+    fontSize: 10,
+    color: COLORS.textMuted,
+    fontStyle: 'italic',
   },
   intervalAvgRow: {
     flexDirection: 'row',
