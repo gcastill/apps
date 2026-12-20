@@ -49,6 +49,8 @@ const TIPS = [
   },
 ];
 
+const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
   completedCount,
@@ -56,6 +58,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onUpdateSettings,
   onResetProgress,
 }) => {
+  const restDays = cloudSync.streak?.restDays ?? [];
+  const handleToggleRestDay = (dayIdx: number) => {
+    const next = restDays.includes(dayIdx)
+      ? restDays.filter((d) => d !== dayIdx)
+      : [...restDays, dayIdx].sort((a, b) => a - b);
+    void cloudSync.updateRestDays(next);
+  };
   const handleConfirmReset = () => {
     Alert.alert(
       'Reset All Progress?',
@@ -175,6 +184,35 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </View>
             </View>
           ))}
+        </View>
+      </View>
+
+      {/* Recovery Days (All-App Streak) */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Recovery Days</Text>
+        <Text style={styles.dataHint}>
+          Selected days won’t break your unified all-app streak across C25K, Pushup 100, and Tread Studio.
+        </Text>
+        <View style={styles.restRow}>
+          {DAY_LABELS.map((lbl, idx) => {
+            const active = restDays.includes(idx);
+            return (
+              <Pressable
+                key={idx}
+                style={[styles.restChip, active && styles.restChipActive]}
+                onPress={() => handleToggleRestDay(idx)}
+              >
+                <Text
+                  style={[
+                    styles.restChipText,
+                    active && styles.restChipTextActive,
+                  ]}
+                >
+                  {lbl}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       </View>
 
@@ -360,5 +398,30 @@ const styles = StyleSheet.create({
   },
   dangerBtnTextDisabled: {
     color: COLORS.textMuted,
+  },
+  restRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  restChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  restChipActive: {
+    backgroundColor: COLORS.accentSoft,
+    borderColor: COLORS.accent,
+  },
+  restChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  restChipTextActive: {
+    color: COLORS.accent,
   },
 });

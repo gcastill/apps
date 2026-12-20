@@ -9,6 +9,7 @@ import {
 } from 'react-native-safe-area-context';
 import { ALL_WORKOUTS, type WorkoutDay } from './src/data/c25kPlan';
 import { ActiveWorkoutScreen } from './src/screens/ActiveWorkoutScreen';
+import { HistoryScreen } from './src/screens/HistoryScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { PlanScreen } from './src/screens/PlanScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
@@ -25,7 +26,7 @@ import {
 } from './src/storage/progressStorage';
 import { COLORS } from './src/theme';
 
-type TabKey = 'today' | 'plan' | 'settings';
+type TabKey = 'today' | 'plan' | 'history' | 'settings';
 
 export interface C25kCloudBackup {
   completedMap: CompletedWorkoutsMap;
@@ -206,6 +207,12 @@ function MainApp() {
             onSelectWorkout={setPreviewWorkout}
             onToggleComplete={handleToggleComplete}
           />
+        ) : activeTab === 'history' ? (
+          <HistoryScreen
+            completedMap={completedMap}
+            unifiedStreak={cloudSync.streak}
+            onSelectWorkout={setPreviewWorkout}
+          />
         ) : (
           <SettingsScreen
             settings={settings}
@@ -259,6 +266,25 @@ function MainApp() {
             ]}
           >
             Plan
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.tabItem}
+          onPress={() => setActiveTab('history')}
+        >
+          <Ionicons
+            name={activeTab === 'history' ? 'stats-chart' : 'stats-chart-outline'}
+            size={22}
+            color={activeTab === 'history' ? COLORS.accent : COLORS.textMuted}
+          />
+          <Text
+            style={[
+              styles.tabLabel,
+              activeTab === 'history' && styles.tabLabelActive,
+            ]}
+          >
+            History
           </Text>
         </Pressable>
 
