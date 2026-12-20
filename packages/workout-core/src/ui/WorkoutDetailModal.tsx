@@ -155,11 +155,71 @@ function getC25kIntervalsForKey(workoutKey: string): C25kSegment[] {
   return segments;
 }
 
+const HR_ZONES = [
+  { zone: 5, name: 'Peak', minPct: 0.9, maxPct: 1.2, color: '#FB7185' },
+  { zone: 4, name: 'Threshold', minPct: 0.8, maxPct: 0.9, color: '#F59E0B' },
+  { zone: 3, name: 'Endurance', minPct: 0.7, maxPct: 0.8, color: '#10B981' },
+  { zone: 2, name: 'Fat Burn', minPct: 0.6, maxPct: 0.7, color: '#38BDF8' },
+  { zone: 1, name: 'Warm Up', minPct: 0, maxPct: 0.6, color: '#94A3B8' },
+] as const;
+
+function computeHrZoneBreakdown(
+  hrSeries: GarminHrPoint[],
+  totalDurationSec: number,
+  observedMaxHr: number | null
+) {
+  const estMaxHr = Math.max(190, observedMaxHr ? observedMaxHr + 4 : 190);
+  const zoneSecs: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+
+  for (let i = 0; i < hrSeries.length; i++) {
+    const cur = hrSeries[i];
+    const nextT =
+      i + 1 < hrSeries.length
+        ? hrSeries[i + 1].t
+        : Math.max(cur.t, totalDurationSec);
+    const dt = Math.max(1, Math.min(120, nextT - cur.t));
+    const pct = cur.bpm / estMaxHr;
+    const z =
+      pct >= 0.9 ? 5 : pct >= 0.8 ? 4 : pct >= 0.7 ? 3 : pct >= 0.6 ? 2 : 1;
+    zoneSecs[z] += dt;
+  }
+
+  const totalAccounted = Object.values(zoneSecs).reduce((a, b) => a + b, 0) || 1;
+  const rows = HR_ZONES.map((z) => {
+    const sec = zoneSecs[z.zone];
+    const pct = Math.round((sec / totalAccounted) * 100);
+    const loBpm = z.minPct > 0 ? Math.round(estMaxHr * z.minPct) : 0;
+    const hiBpm = z.zone < 5 ? Math.round(estMaxHr * z.maxPct) - 1 : null;
+    const rangeLabel =
+      z.zone === 1
+        ? `<${hiBpm! + 1}`
+        : z.zone === 5
+          ? `${loBpm}+`
+          : `${loBpm}–${hiBpm}`;
+    return {
+      ...z,
+      sec,
+      pct,
+      rangeLabel,
+    };
+  });
+
+  const highIntensityMin = Math.round((zoneSecs[4] + zoneSecs[5]) / 60);
+  return { estMaxHr, rows, highIntensityMin };
+}
+
+function formatZoneTime(sec: number): string {
+  if (sec < 30) return sec > 0 ? '<1m' : '0m';
+  const m = Math.round(sec / 60);
+  return `${m}m`;
+}
+
 const HeartRateIntervalChart: React.FC<{
   hrSeries: GarminHrPoint[];
   durationSec: number;
   segments: C25kSegment[];
-}> = ({ hrSeries, durationSec, segments }) => {
+  observedMaxHr: number | null;
+}> = ({ hrSeries, durationSec, segments, observedMaxHr }) => {
   const [chartWidth, setChartWidth] = useState(280);
 
   const planTotalSec =
@@ -239,6 +299,11 @@ const HeartRateIntervalChart: React.FC<{
 
   const totalMin = Math.round(totalSec / 60);
   const midMin = Math.round(totalMin / 2);
+
+  const zoneData = useMemo(
+    () => computeHrZoneBreakdown(hrSeries, totalSec, observedMaxHr),
+    [hrSeries, totalSec, observedMaxHr]
+  );
 
   return (
     <View style={styles.hrChartCard}>
@@ -412,6 +477,45 @@ const HeartRateIntervalChart: React.FC<{
           ) : null}
         </View>
       ) : null}
+
+      {/* 5-Zone HR Breakdown (Garmin / Orangetheory style) */}
+      <View style={styles.zonesBox}>
+        <View style={styles.zonesHeader}>
+          <Text style={styles.zonesTitle}>Heart Rate Zones</Text>
+          <Text style={styles.zonesSub}>
+            {zoneData.highIntensityMin > 0
+              ? `${zoneData.highIntensityMin}m in Z4–Z5 · Est. max ${zoneData.estMaxHr}`
+              : `Est. max ${zoneData.estMaxHr} bpm`}
+          </Text>
+        </View>
+        {zoneData.rows.map((row) => (
+          <View key={row.zone} style={styles.zoneRow}>
+            <View style={[styles.zoneBadge, { backgroundColor: `${row.color}24` }]}>
+              <Text style={[styles.zoneBadgeText, { color: row.color }]}>
+                Z{row.zone}
+              </Text>
+            </View>
+            <View style={styles.zoneMeta}>
+              <Text style={styles.zoneName}>{row.name}</Text>
+              <Text style={styles.zoneRange}>{row.rangeLabel}</Text>
+            </View>
+            <View style={styles.zoneBarTrack}>
+              <View
+                style={[
+                  styles.zoneBarFill,
+                  {
+                    width: `${Math.max(row.pct > 0 ? 4 : 0, row.pct)}%`,
+                    backgroundColor: row.color,
+                  },
+                ]}
+              />
+            </View>
+            <Text style={styles.zoneTimeText}>
+              {formatZoneTime(row.sec)} · {row.pct}%
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 };
@@ -578,6 +682,7 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                     hrSeries={hrSeries}
                     durationSec={garmin.durationSec || workout.duration_sec}
                     segments={c25kSegments}
+                    observedMaxHr={garmin.maxHr ?? null}
                   />
                 ) : null}
               </View>
@@ -860,5 +965,73 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: COLORS.textSecondary,
     marginTop: 1,
+  },
+  zonesBox: {
+    marginTop: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    gap: 7,
+  },
+  zonesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  zonesTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  zonesSub: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  zoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  zoneBadge: {
+    width: 26,
+    paddingVertical: 2,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  zoneBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  zoneMeta: {
+    width: 68,
+  },
+  zoneName: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  zoneRange: {
+    fontSize: 9,
+    color: COLORS.textMuted,
+  },
+  zoneBarTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.surface,
+    overflow: 'hidden',
+  },
+  zoneBarFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  zoneTimeText: {
+    width: 58,
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    textAlign: 'right',
   },
 });
