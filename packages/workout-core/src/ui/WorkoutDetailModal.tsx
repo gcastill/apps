@@ -209,9 +209,10 @@ function computeHrZoneBreakdown(
 }
 
 function formatZoneTime(sec: number): string {
-  if (sec < 30) return sec > 0 ? '<1m' : '0m';
-  const m = Math.round(sec / 60);
-  return `${m}m`;
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem.toString().padStart(2, '0')}`;
 }
 
 const HeartRateIntervalChart: React.FC<{
@@ -478,16 +479,33 @@ const HeartRateIntervalChart: React.FC<{
         </View>
       ) : null}
 
-      {/* 5-Zone HR Breakdown (Garmin / Orangetheory style) */}
+      {/* 5-Zone Time-in-Zone Breakdown (Garmin / Orangetheory style) */}
       <View style={styles.zonesBox}>
         <View style={styles.zonesHeader}>
-          <Text style={styles.zonesTitle}>Heart Rate Zones</Text>
+          <Text style={styles.zonesTitle}>Time in Heart Rate Zones</Text>
           <Text style={styles.zonesSub}>
             {zoneData.highIntensityMin > 0
               ? `${zoneData.highIntensityMin}m in Z4–Z5 · Est. max ${zoneData.estMaxHr}`
               : `Est. max ${zoneData.estMaxHr} bpm`}
           </Text>
         </View>
+
+        {/* Stacked distribution bar (Z1 -> Z5) */}
+        <View style={styles.stackedZoneBar}>
+          {[...zoneData.rows].reverse().map((row) =>
+            row.sec > 0 ? (
+              <View
+                key={row.zone}
+                style={{
+                  flex: row.sec,
+                  height: '100%',
+                  backgroundColor: row.color,
+                }}
+              />
+            ) : null
+          )}
+        </View>
+
         {zoneData.rows.map((row) => (
           <View key={row.zone} style={styles.zoneRow}>
             <View style={[styles.zoneBadge, { backgroundColor: `${row.color}24` }]}>
@@ -497,7 +515,7 @@ const HeartRateIntervalChart: React.FC<{
             </View>
             <View style={styles.zoneMeta}>
               <Text style={styles.zoneName}>{row.name}</Text>
-              <Text style={styles.zoneRange}>{row.rangeLabel}</Text>
+              <Text style={styles.zoneRange}>{row.rangeLabel} bpm</Text>
             </View>
             <View style={styles.zoneBarTrack}>
               <View
@@ -511,7 +529,7 @@ const HeartRateIntervalChart: React.FC<{
               />
             </View>
             <Text style={styles.zoneTimeText}>
-              {formatZoneTime(row.sec)} · {row.pct}%
+              {formatZoneTime(row.sec)} ({row.pct}%)
             </Text>
           </View>
         ))}
@@ -989,6 +1007,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
+  stackedZoneBar: {
+    flexDirection: 'row',
+    height: 10,
+    borderRadius: 5,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surface,
+    marginBottom: 4,
+    gap: 1,
+  },
   zoneRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1028,10 +1055,11 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   zoneTimeText: {
-    width: 58,
+    width: 72,
     fontSize: 10,
     fontWeight: '700',
     color: COLORS.textSecondary,
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
 });
