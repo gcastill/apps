@@ -47,6 +47,7 @@ export {
   autoSyncWeightIfGranted,
   isHealthConnectPlatformSupported,
   syncWeightFromHealthConnect,
+  syncWorkoutsToHealthConnect,
   writeWorkoutToHealthConnect,
   type HealthConnectSyncResult,
 } from './health/healthConnect';

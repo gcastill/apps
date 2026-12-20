@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
   fetchWeightTimeline,
+  type FitnessAppId,
   type TimelineWorkoutRecord,
   type WeightEntryRecord,
 } from '@gcastill/app-core';
@@ -22,6 +23,7 @@ import { COLORS } from './theme';
 
 export interface WeightWorkoutChartCardProps {
   accentColor?: string;
+  appId?: FitnessAppId;
 }
 
 const APP_COLORS: Record<string, { label: string; color: string }> = {
@@ -42,6 +44,7 @@ function formatAxisDate(ms: number): string {
 
 export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
   accentColor = COLORS.accent,
+  appId,
 }) => {
   const [days, setDays] = useState<30 | 90>(30);
   const [firstWorkoutDate, setFirstWorkoutDate] = useState<string | null>(null);
@@ -75,7 +78,7 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     let active = true;
-    autoSyncWeightIfGranted(90)
+    autoSyncWeightIfGranted(90, appId)
       .then((granted) => {
         if (!active) return;
         setHealthConnected(granted);
@@ -87,23 +90,31 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
     return () => {
       active = false;
     };
-  }, [days, loadData]);
+  }, [appId, days, loadData]);
 
   const handleSyncHealth = async () => {
     if (syncing) return;
     setSyncing(true);
     setStatusMsg(null);
-    const res = await syncWeightFromHealthConnect(90);
+    const res = await syncWeightFromHealthConnect(90, appId);
     setSyncing(false);
     if (!res.ok) {
       setStatusMsg(res.error || 'Could not sync with Google Health Connect.');
       return;
     }
     setHealthConnected(true);
+    const wCount = res.syncedWorkoutsCount ?? 0;
+    const parts: string[] = [];
+    if (res.syncedCount > 0) {
+      parts.push(`${res.syncedCount} weigh-in${res.syncedCount === 1 ? '' : 's'}`);
+    }
+    if (wCount > 0) {
+      parts.push(`${wCount} workout${wCount === 1 ? '' : 's'}`);
+    }
     setStatusMsg(
-      res.syncedCount > 0
-        ? `Synced ${res.syncedCount} weigh-in${res.syncedCount === 1 ? '' : 's'} — future updates sync automatically`
-        : 'Connected! Future weigh-ins will sync automatically.'
+      parts.length > 0
+        ? `Synced ${parts.join(' & ')} — future updates sync automatically`
+        : 'Connected! Future weigh-ins and workouts will sync automatically.'
     );
     await loadData(days);
   };

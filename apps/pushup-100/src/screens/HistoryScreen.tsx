@@ -101,7 +101,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         </View>
       </View>
 
-      <WeightWorkoutChartCard accentColor={COLORS.accent} />
+      <WeightWorkoutChartCard accentColor={COLORS.accent} appId="pushup-100" />
 
       <AllAppsHistoryCard accentColor={COLORS.accent} />
 

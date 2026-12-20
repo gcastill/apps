@@ -440,7 +440,7 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
       />
 
       {/* Weight & All-App Workout Timeline */}
-      <WeightWorkoutChartCard accentColor={COLORS.accent} />
+      <WeightWorkoutChartCard accentColor={COLORS.accent} appId="tread-studio" />
 
       {/* All-App Activity Feed */}
       <AllAppsHistoryCard accentColor={COLORS.accent} />

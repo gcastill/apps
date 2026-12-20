@@ -42,7 +42,9 @@ function formatWorkoutDate(localDate: string, completedAt: string): string {
 function formatMetrics(item: CloudWorkoutItem): string {
   const parts: string[] = [];
   if (item.reps && item.reps > 0) parts.push(`${item.reps} reps`);
-  if (item.duration_sec && item.duration_sec >= 60) {
+  if (item.app_id === 'c25k' && item.running_sec && item.running_sec >= 60) {
+    parts.push(`${Math.round(item.running_sec / 60)}m running`);
+  } else if (item.duration_sec && item.duration_sec >= 60) {
     parts.push(`${Math.round(item.duration_sec / 60)}m`);
   }
   if (item.distance_miles && item.distance_miles > 0) {

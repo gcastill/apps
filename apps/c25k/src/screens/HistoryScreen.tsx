@@ -50,7 +50,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
   const totalRunSec = completedRuns.reduce(
     (sum, item) =>
-      sum + item.workout.totalDurationSec * Math.max(1, item.record.timesCompleted || 1),
+      sum + item.workout.runDurationSec * Math.max(1, item.record.timesCompleted || 1),
     0
   );
   const totalSessions = completedRuns.reduce(
@@ -69,7 +69,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
     >
       <View style={styles.header}>
         <Text style={styles.title}>History</Text>
-        <Text style={styles.subtitle}>Streaks, completed runs, and time on feet</Text>
+        <Text style={styles.subtitle}>Streaks, completed runs, and minutes running</Text>
       </View>
 
       <View style={styles.metricsGrid}>
@@ -97,12 +97,12 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
             {totalRunSec > 0 ? formatDurationMin(totalRunSec) : '0m'}
           </Text>
           <Text style={styles.metricLbl}>
-            Time Logged ({totalSessions} {totalSessions === 1 ? 'run' : 'runs'})
+            Minutes Running ({totalSessions} {totalSessions === 1 ? 'run' : 'runs'})
           </Text>
         </View>
       </View>
 
-      <WeightWorkoutChartCard accentColor={COLORS.accent} />
+      <WeightWorkoutChartCard accentColor={COLORS.accent} appId="c25k" />
 
       <AllAppsHistoryCard accentColor={COLORS.accent} />
 
@@ -137,7 +137,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                   </Text>
                   <Text style={styles.logMeta}>
                     {formatCompletedDate(record.completedAt)} ·{' '}
-                    {formatDurationMin(workout.totalDurationSec)}
+                    {formatDurationMin(workout.runDurationSec)} running
                     {record.timesCompleted > 1
                       ? ` · ${record.timesCompleted}×`
                       : ''}

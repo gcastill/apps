@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { writeWorkoutToHealthConnect } from '../health/healthConnect';
+import {
+  syncWorkoutsToHealthConnect,
+  writeWorkoutToHealthConnect,
+} from '../health/healthConnect';
 import {
   fetchCloudBackup,
   fetchCloudMe,
@@ -80,6 +83,9 @@ export function useCloudSync<T>({
           fetchCloudBackup<T>(appId),
         ]);
         setStreak(me.streak);
+
+        // Best-effort idempotent push of this app's workouts to Android Health Connect
+        void syncWorkoutsToHealthConnect(appId);
 
         // If this phone is blank and cloud has a backup, auto-restore it!
         if (backup && !hasLocalDataRef.current()) {
@@ -266,10 +272,19 @@ export function useCloudSync<T>({
 
         // Best-effort write to Android Health Connect if permission was granted
         const endMs = Date.parse(input.completedAt) || Date.now();
-        const durMs = Math.max(60_000, (input.durationSec || 60) * 1000);
+        const durMs = Math.max(300_000, (input.durationSec || 300) * 1000);
+        const notesParts: string[] = [];
+        if (appId === 'c25k' && input.runningSec && input.runningSec >= 60) {
+          notesParts.push(`${Math.round(input.runningSec / 60)} min running`);
+        }
+        if (input.reps && input.reps > 0) {
+          notesParts.push(`${input.reps} pushups`);
+        }
         void writeWorkoutToHealthConnect({
+          id: input.id,
           appId,
           title: input.workoutTitle,
+          notes: notesParts.length > 0 ? notesParts.join(' · ') : undefined,
           startTime: new Date(endMs - durMs).toISOString(),
           endTime: new Date(endMs).toISOString(),
         });
