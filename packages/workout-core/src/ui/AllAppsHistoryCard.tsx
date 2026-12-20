@@ -15,7 +15,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { syncGarminWorkoutsFromHealthConnect } from '../health/healthConnect';
+import {
+  subscribeHealthSyncComplete,
+  syncGarminWorkoutsFromHealthConnect,
+} from '../health/healthConnect';
 import {
   DEFAULT_GARMIN_SYNC_PREFS,
   loadGarminSyncPrefs,
@@ -113,6 +116,9 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
     if (Platform.OS === 'android') {
       void loadGarminSyncPrefs().then(setGarminPrefs);
     }
+    return subscribeHealthSyncComplete(() => {
+      void load();
+    });
   }, [load]);
 
   const handleToggleGarminPref = async (

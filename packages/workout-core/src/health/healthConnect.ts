@@ -19,6 +19,25 @@ export interface HealthConnectSyncResult {
   error?: string;
 }
 
+const healthSyncListeners = new Set<() => void>();
+
+export function subscribeHealthSyncComplete(listener: () => void): () => void {
+  healthSyncListeners.add(listener);
+  return () => {
+    healthSyncListeners.delete(listener);
+  };
+}
+
+function notifyHealthSyncComplete(): void {
+  healthSyncListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
 const OWN_ANDROID_PACKAGES = new Set([
   'com.c25k.runner',
   'com.pushup100.trainer',
@@ -591,6 +610,9 @@ export async function syncGarminWorkoutsFromHealthConnect(
       linkToWorkouts: prefs.linkGarminMetrics,
       importStandalone: prefs.importStandaloneGarmin,
     });
+    if (syncRes.linkedCount > 0 || syncRes.importedCount > 0) {
+      notifyHealthSyncComplete();
+    }
     return {
       linkedCount: syncRes.linkedCount,
       importedCount: syncRes.importedCount,
