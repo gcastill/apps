@@ -3,6 +3,7 @@ import {
   AccountSignOutRow,
   AppUpdateCard,
   formatDurationHuman,
+  UnifiedStreakCard,
   type CloudSyncController,
 } from '@running/workout-core';
 import React from 'react';
@@ -428,6 +429,13 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
           </Text>
         </Pressable>
       </View>
+
+      {/* Unified All-App Streak & Recovery Days */}
+      <UnifiedStreakCard
+        streak={cloudSync.streak}
+        onUpdateRestDays={cloudSync.updateRestDays}
+        accentColor={COLORS.accent}
+      />
 
       {/* Account Sign Out */}
       <AccountSignOutRow

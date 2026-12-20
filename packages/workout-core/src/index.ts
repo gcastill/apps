@@ -56,6 +56,10 @@ export {
 export { CircularTimer, type CircularTimerProps } from './ui/CircularTimer';
 export { CloudSyncCard, type CloudSyncCardProps } from './ui/CloudSyncCard';
 export {
+  UnifiedStreakCard,
+  type UnifiedStreakCardProps,
+} from './ui/UnifiedStreakCard';
+export {
   IntervalStrip,
   type IntervalStripProps,
   type StripSegment,

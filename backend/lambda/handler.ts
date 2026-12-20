@@ -139,6 +139,49 @@ async function getStreakForUser(
   return computeUnifiedStreak(dates, dates.length, todayIso, restDays);
 }
 
+async function backfillWorkoutsFromBackup(
+  userId: string,
+  appId: string,
+  payload: unknown
+): Promise<void> {
+  if (!payload || typeof payload !== 'object') return;
+  const data = payload as Record<string, unknown>;
+
+  if (appId === 'c25k' && data.completedMap && typeof data.completedMap === 'object') {
+    for (const [workoutKey, entry] of Object.entries(
+      data.completedMap as Record<string, { completedAt?: string }>
+    )) {
+      const completedAt = entry?.completedAt;
+      if (typeof completedAt !== 'string' || completedAt.length < 10) continue;
+      const localDate = completedAt.slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) continue;
+      await query(
+        `INSERT INTO workout_sessions (user_id, id, app_id, workout_key, workout_title, completed_at, local_date, duration_sec, metadata)
+         VALUES ($1, $2, 'c25k', $3, $4, $5::timestamptz, $6, 1800, '{}'::jsonb)
+         ON CONFLICT (user_id, id) DO NOTHING`,
+        [userId, `c25k-backfill-${workoutKey}`, workoutKey, `${workoutKey.toUpperCase()} Run`, completedAt, localDate]
+      );
+    }
+  } else if (appId === 'pushup-100' && data.logs && typeof data.logs === 'object') {
+    for (const [dateKey, entry] of Object.entries(
+      data.logs as Record<string, { entries?: Array<{ reps?: number; loggedAt?: string }> }>
+    )) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
+      const totalReps = Array.isArray(entry?.entries)
+        ? entry.entries.reduce((s, e) => s + (Number(e?.reps) || 0), 0)
+        : 0;
+      if (totalReps <= 0) continue;
+      const completedAt = entry?.entries?.[0]?.loggedAt || `${dateKey}T12:00:00.000Z`;
+      await query(
+        `INSERT INTO workout_sessions (user_id, id, app_id, workout_key, workout_title, completed_at, local_date, duration_sec, reps, metadata)
+         VALUES ($1, $2, 'pushup-100', $3, $4, $5::timestamptz, $6, 0, $7, '{}'::jsonb)
+         ON CONFLICT (user_id, id) DO NOTHING`,
+        [userId, `pushup-backfill-${dateKey}`, dateKey, `${totalReps} Pushups`, completedAt, dateKey, totalReps]
+      );
+    }
+  }
+}
+
 export async function handler(
   event: APIGatewayProxyEventV2WithJWTAuthorizer
 ): Promise<APIGatewayProxyResultV2> {
@@ -431,6 +474,7 @@ export async function handler(
            RETURNING updated_at`,
           [user.userId, appId, schemaVersion, JSON.stringify(body.payload)]
         );
+        await backfillWorkoutsFromBackup(user.userId, appId, body.payload).catch(() => {});
         return jsonResponse(200, {
           appId,
           schemaVersion,
