@@ -204,6 +204,19 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
           <Text style={styles.title}>Weight &amp; Workouts</Text>
         </View>
         <View style={styles.controlsRow}>
+          {Platform.OS === 'android' && healthConnected ? (
+            <Pressable
+              onPress={() => void handleSyncHealth()}
+              disabled={syncing}
+              style={styles.spanBtn}
+            >
+              {syncing ? (
+                <ActivityIndicator size="small" color={accentColor} />
+              ) : (
+                <Ionicons name="sync-outline" size={14} color={COLORS.textSecondary} />
+              )}
+            </Pressable>
+          ) : null}
           {([30, 90] as const).map((span) => (
             <Pressable
               key={span}
@@ -414,7 +427,7 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
             <Ionicons name="sync-outline" size={16} color={accentColor} />
           )}
           <Text style={[styles.syncBtnText, { color: accentColor }]}>
-            {syncing ? 'Connecting Google Health…' : 'Connect Google Health'}
+            {syncing ? 'Syncing Google Health…' : 'Connect Google Health & Garmin'}
           </Text>
         </Pressable>
       )}

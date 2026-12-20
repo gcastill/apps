@@ -214,6 +214,13 @@ export async function autoSyncWeightIfGranted(
     const hasWeightRead = granted.some(
       (p) => p.recordType === 'Weight' && p.accessType === 'read'
     );
+    const hasGarminRead =
+      granted.some(
+        (p) => p.recordType === 'ExerciseSession' && p.accessType === 'read'
+      ) &&
+      granted.some(
+        (p) => p.recordType === 'HeartRate' && p.accessType === 'read'
+      );
     if (!hasWeightRead) return false;
 
     const endTime = new Date().toISOString();
@@ -257,8 +264,10 @@ export async function autoSyncWeightIfGranted(
     if (appId) {
       void syncWorkoutsToHealthConnect(appId);
     }
-    void syncGarminWorkoutsFromHealthConnect(days);
-    return true;
+    if (hasGarminRead) {
+      void syncGarminWorkoutsFromHealthConnect(days);
+    }
+    return hasWeightRead && hasGarminRead;
   } catch {
     return false;
   }
