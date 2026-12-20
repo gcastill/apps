@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AllAppsHistoryCard,
   WeightWorkoutChartCard,
   type UnifiedStreakSummary,
 } from '@running/workout-core';
@@ -101,6 +102,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
       </View>
 
       <WeightWorkoutChartCard accentColor={COLORS.accent} />
+
+      <AllAppsHistoryCard accentColor={COLORS.accent} />
 
       {/* 14-Day Bar Chart */}
       <View style={styles.card}>

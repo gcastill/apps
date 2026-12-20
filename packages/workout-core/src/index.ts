@@ -16,6 +16,7 @@ export {
   CLOUD_CONFIG,
   fetchCloudBackup,
   fetchCloudMe,
+  fetchCloudWorkouts,
   fetchWeightTimeline,
   getLocalDateIso,
   getValidIdToken,
@@ -33,6 +34,7 @@ export {
   type AuthUserProfile,
   type CloudAppId,
   type CloudBackupRecord,
+  type CloudWorkoutItem,
   type FitnessAppId,
   type LogCloudWorkoutInput,
   type StoredAuthSession,
@@ -71,6 +73,10 @@ export {
   UnifiedStreakCard,
   type UnifiedStreakCardProps,
 } from './ui/UnifiedStreakCard';
+export {
+  AllAppsHistoryCard,
+  type AllAppsHistoryCardProps,
+} from './ui/AllAppsHistoryCard';
 export {
   WeightWorkoutChartCard,
   type WeightWorkoutChartCardProps,

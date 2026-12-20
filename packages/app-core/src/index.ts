@@ -1,6 +1,7 @@
 export {
   fetchCloudBackup,
   fetchCloudMe,
+  fetchCloudWorkouts,
   fetchWeightTimeline,
   getLocalDateIso,
   logCloudWorkout,
@@ -8,6 +9,7 @@ export {
   uploadCloudBackup,
   uploadWeightEntries,
   type CloudBackupRecord,
+  type CloudWorkoutItem,
   type LogCloudWorkoutInput,
   type TimelineWorkoutRecord,
   type UnifiedStreakSummary,

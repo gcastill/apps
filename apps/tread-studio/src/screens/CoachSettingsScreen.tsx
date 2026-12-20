@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
   AccountSignOutRow,
+  AllAppsHistoryCard,
   AppUpdateCard,
   formatDurationHuman,
   UnifiedStreakCard,
@@ -440,6 +441,9 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
 
       {/* Weight & All-App Workout Timeline */}
       <WeightWorkoutChartCard accentColor={COLORS.accent} />
+
+      {/* All-App Activity Feed */}
+      <AllAppsHistoryCard accentColor={COLORS.accent} />
 
       {/* Account Sign Out */}
       <AccountSignOutRow

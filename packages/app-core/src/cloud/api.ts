@@ -150,6 +150,29 @@ export function uploadWeightEntries(
   });
 }
 
+export interface CloudWorkoutItem {
+  id: string;
+  app_id: string;
+  workout_key: string;
+  workout_title: string;
+  completed_at: string;
+  local_date: string;
+  duration_sec: number;
+  running_sec: number | null;
+  reps: number | null;
+  distance_miles: number | null;
+}
+
+export function fetchCloudWorkouts(
+  limit = 50
+): Promise<{ workouts: CloudWorkoutItem[]; streak: UnifiedStreakSummary }> {
+  const today = encodeURIComponent(getLocalDateIso());
+  return authedFetch(
+    `/workouts?limit=${encodeURIComponent(String(limit))}&today=${today}`,
+    { method: 'GET' }
+  );
+}
+
 export function logCloudWorkout(
   input: LogCloudWorkoutInput
 ): Promise<{ saved: boolean; id: string; streak: UnifiedStreakSummary }> {
