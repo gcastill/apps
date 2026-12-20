@@ -14,7 +14,10 @@ import {
   View,
 } from 'react-native';
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
-import { syncWeightFromHealthConnect } from '../health/healthConnect';
+import {
+  autoSyncWeightIfGranted,
+  syncWeightFromHealthConnect,
+} from '../health/healthConnect';
 import { COLORS } from './theme';
 
 export interface WeightWorkoutChartCardProps {
@@ -46,6 +49,7 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
   const [workouts, setWorkouts] = useState<TimelineWorkoutRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [healthConnected, setHealthConnected] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [chartWidth, setChartWidth] = useState(300);
 
@@ -67,6 +71,24 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
     void loadData(days);
   }, [days, loadData]);
 
+  // Auto-sync silently from Health Connect on mount once permission is granted
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let active = true;
+    autoSyncWeightIfGranted(90)
+      .then((granted) => {
+        if (!active) return;
+        setHealthConnected(granted);
+        if (granted) {
+          void loadData(days);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [days, loadData]);
+
   const handleSyncHealth = async () => {
     if (syncing) return;
     setSyncing(true);
@@ -77,10 +99,11 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
       setStatusMsg(res.error || 'Could not sync with Google Health Connect.');
       return;
     }
+    setHealthConnected(true);
     setStatusMsg(
       res.syncedCount > 0
-        ? `Synced ${res.syncedCount} weigh-in${res.syncedCount === 1 ? '' : 's'} from Health Connect`
-        : 'Connected! No weight entries found in Health Connect yet.'
+        ? `Synced ${res.syncedCount} weigh-in${res.syncedCount === 1 ? '' : 's'} — future updates sync automatically`
+        : 'Connected! Future weigh-ins will sync automatically.'
     );
     await loadData(days);
   };
@@ -354,8 +377,8 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
         ))}
       </View>
 
-      {/* Android Health Connect Sync Button */}
-      {Platform.OS === 'android' && (
+      {/* Android Health Connect Connect Button (only shown until granted; auto-syncs after) */}
+      {Platform.OS === 'android' && !healthConnected && (
         <Pressable
           onPress={() => void handleSyncHealth()}
           disabled={syncing}
@@ -371,7 +394,7 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
             <Ionicons name="sync-outline" size={16} color={accentColor} />
           )}
           <Text style={[styles.syncBtnText, { color: accentColor }]}>
-            {syncing ? 'Syncing Google Health…' : 'Sync Google Health Weight'}
+            {syncing ? 'Connecting Google Health…' : 'Connect Google Health'}
           </Text>
         </Pressable>
       )}

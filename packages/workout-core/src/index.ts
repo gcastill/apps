@@ -42,6 +42,7 @@ export {
   type WeightTimelineResponse,
 } from '@gcastill/app-core';
 export {
+  autoSyncWeightIfGranted,
   isHealthConnectPlatformSupported,
   syncWeightFromHealthConnect,
   writeWorkoutToHealthConnect,
