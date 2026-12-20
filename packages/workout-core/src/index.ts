@@ -19,6 +19,8 @@ export {
   fetchCloudMe,
   fetchCloudWorkouts,
   fetchWeightTimeline,
+  fetchWorkoutCoach,
+  generateWorkoutCoachInsight,
   getLocalDateIso,
   getValidIdToken,
   loadAuthSession,
@@ -47,6 +49,7 @@ export {
   type UnifiedStreakSummary,
   type WeightEntryRecord,
   type WeightTimelineResponse,
+  type WorkoutCoachInsight,
 } from '@gcastill/app-core';
 export {
   autoSyncWeightIfGranted,

@@ -4,6 +4,8 @@ export {
   fetchCloudMe,
   fetchCloudWorkouts,
   fetchWeightTimeline,
+  fetchWorkoutCoach,
+  generateWorkoutCoachInsight,
   getLocalDateIso,
   logCloudWorkout,
   syncGarminWorkouts,
@@ -20,6 +22,7 @@ export {
   type UnifiedStreakSummary,
   type WeightEntryRecord,
   type WeightTimelineResponse,
+  type WorkoutCoachInsight,
 } from './cloud/api';
 export {
   getValidIdToken,

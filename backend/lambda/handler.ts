@@ -8,6 +8,7 @@ import {
   GEMINI_MODEL,
   generateGameChessCoach,
   generateWeeklyChessCoach,
+  generateWorkoutCoach,
 } from './gemini';
 
 const WEEKLY_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 1 fresh weekly insight per 24h per user
@@ -869,6 +870,225 @@ export async function handler(
         cached: false,
         model: GEMINI_MODEL,
         createdAt,
+      });
+    }
+
+    // GET /ai/workout-coach?workoutId=... — returns cached Coach Breakdown if already generated
+    if (method === 'GET' && rawPath === '/ai/workout-coach') {
+      const workoutId = event.queryStringParameters?.workoutId?.trim().slice(0, 120);
+      if (!workoutId) {
+        return jsonResponse(400, { error: 'Missing workoutId query parameter' });
+      }
+      const insightKey = `workout:v1:${workoutId}`;
+      const existing = await query<AiInsightRow>(
+        `SELECT insight_key, kind, model, payload, created_at
+         FROM ai_insights
+         WHERE user_id = $1 AND insight_key = $2`,
+        [user.userId, insightKey]
+      );
+      if (existing.rows.length === 0) {
+        return jsonResponse(200, { coaching: null, cached: false });
+      }
+      const row = existing.rows[0];
+      return jsonResponse(200, {
+        coaching: row.payload,
+        cached: true,
+        createdAt: row.created_at,
+      });
+    }
+
+    // POST /ai/workout-coach — Grounded per-workout Coach Breakdown (permanently cached per workoutId)
+    if (method === 'POST' && rawPath === '/ai/workout-coach') {
+      const body = parseJsonBody<{ workoutId?: string }>(event.body);
+      const workoutId =
+        typeof body?.workoutId === 'string' && body.workoutId.trim()
+          ? body.workoutId.trim().slice(0, 120)
+          : '';
+      if (!workoutId) {
+        return jsonResponse(400, { error: 'Missing workoutId in request body' });
+      }
+
+      const insightKey = `workout:v1:${workoutId}`;
+      const existing = await query<AiInsightRow>(
+        `SELECT insight_key, kind, model, payload, created_at
+         FROM ai_insights
+         WHERE user_id = $1 AND insight_key = $2`,
+        [user.userId, insightKey]
+      );
+      if (existing.rows.length > 0) {
+        const row = existing.rows[0];
+        return jsonResponse(200, {
+          coaching: row.payload,
+          cached: true,
+          createdAt: row.created_at,
+        });
+      }
+
+      const recentCountRes = await query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt
+         FROM ai_insights
+         WHERE user_id = $1
+           AND kind = 'workout_coach'
+           AND created_at >= NOW() - INTERVAL '24 hours'`,
+        [user.userId]
+      );
+      const recentCount = Number(recentCountRes.rows[0]?.cnt ?? 0);
+      if (recentCount >= MAX_NEW_GAME_COACH_PER_24H) {
+        return jsonResponse(429, {
+          error: `Daily coaching limit reached (${MAX_NEW_GAME_COACH_PER_24H}/day). Already-generated breakdowns remain available anytime.`,
+        });
+      }
+
+      const wRes = await query<WorkoutRow>(
+        `SELECT id, app_id, workout_key, workout_title, completed_at, local_date,
+                duration_sec, running_sec, reps, distance_miles, metadata
+         FROM workout_sessions
+         WHERE user_id = $1 AND id = $2
+         LIMIT 1`,
+        [user.userId, workoutId]
+      );
+      if (wRes.rows.length === 0) {
+        return jsonResponse(404, { error: 'Workout not found' });
+      }
+      const w = wRes.rows[0];
+
+      // Build deterministic grounded facts (clipping HR if watch ran longer than planned workout)
+      const meta =
+        w.metadata && typeof w.metadata === 'object'
+          ? (w.metadata as Record<string, unknown>)
+          : null;
+      const g =
+        meta?.garmin && typeof meta.garmin === 'object'
+          ? (meta.garmin as {
+              title?: string;
+              durationSec?: number;
+              distanceMiles?: number | null;
+              avgHr?: number | null;
+              maxHr?: number | null;
+              calories?: number | null;
+              paceSecPerMile?: number | null;
+              hrSeries?: Array<{ t: number; bpm: number }>;
+            })
+          : null;
+
+      const plannedDurationSec =
+        w.app_id !== 'garmin' && w.duration_sec >= 60 ? w.duration_sec : 0;
+      const rawSeries =
+        Array.isArray(g?.hrSeries) && g.hrSeries.length > 1 ? g.hrSeries : null;
+      const isClipped = Boolean(
+        plannedDurationSec > 0 &&
+          g &&
+          (g.durationSec ?? 0) > plannedDurationSec + 30 &&
+          rawSeries
+      );
+      const hrSeries =
+        isClipped && rawSeries
+          ? rawSeries.filter((pt) => pt.t <= plannedDurationSec)
+          : rawSeries;
+      const effectiveDurSec = isClipped
+        ? plannedDurationSec
+        : g?.durationSec || w.duration_sec;
+
+      let hrFacts: Record<string, unknown> | null = null;
+      if (hrSeries && hrSeries.length > 1) {
+        const avgHr = Math.round(
+          hrSeries.reduce((s, p) => s + p.bpm, 0) / hrSeries.length
+        );
+        const maxHr = hrSeries.reduce((mx, p) => Math.max(mx, p.bpm), 0);
+        const estMaxHr = Math.max(190, maxHr + 4);
+        const zoneSec: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+        for (let i = 0; i < hrSeries.length; i++) {
+          const cur = hrSeries[i];
+          const nextT =
+            i + 1 < hrSeries.length
+              ? hrSeries[i + 1].t
+              : Math.max(cur.t, effectiveDurSec);
+          const dt = Math.max(1, Math.min(120, nextT - cur.t));
+          const pct = cur.bpm / estMaxHr;
+          const z =
+            pct >= 0.9 ? 5 : pct >= 0.8 ? 4 : pct >= 0.7 ? 3 : pct >= 0.6 ? 2 : 1;
+          zoneSec[z] += dt;
+        }
+        const totalZ = Object.values(zoneSec).reduce((a, b) => a + b, 0) || 1;
+        const fmtSec = (sec: number) => {
+          const m = Math.floor(sec / 60);
+          const r = Math.round(sec % 60);
+          return `${m}:${r.toString().padStart(2, '0')}`;
+        };
+        const firstSurge = hrSeries.find((p) => p.bpm >= Math.round(estMaxHr * 0.75));
+        const last3Min = hrSeries.filter((p) => p.t >= Math.max(0, effectiveDurSec - 180));
+        const cooldownDrop =
+          last3Min.length >= 2
+            ? last3Min[0].bpm - last3Min[last3Min.length - 1].bpm
+            : null;
+
+        hrFacts = {
+          clippedToAppDuration: isClipped,
+          watchDurationMin: g?.durationSec ? Math.round(g.durationSec / 60) : null,
+          analyzedDurationMin: Math.round(effectiveDurSec / 60),
+          avgHrBpm: avgHr,
+          peakHrBpm: maxHr,
+          estimatedMaxHrBpm: estMaxHr,
+          firstHighEffortSurgeAtSec: firstSurge ? firstSurge.t : null,
+          finalThreeMinHrDropBpm: cooldownDrop,
+          timeInZones: {
+            zone1WarmUp: { time: fmtSec(zoneSec[1]), pct: Math.round((zoneSec[1] / totalZ) * 100) },
+            zone2FatBurn: { time: fmtSec(zoneSec[2]), pct: Math.round((zoneSec[2] / totalZ) * 100) },
+            zone3Endurance: { time: fmtSec(zoneSec[3]), pct: Math.round((zoneSec[3] / totalZ) * 100) },
+            zone4Threshold: { time: fmtSec(zoneSec[4]), pct: Math.round((zoneSec[4] / totalZ) * 100) },
+            zone5Peak: { time: fmtSec(zoneSec[5]), pct: Math.round((zoneSec[5] / totalZ) * 100) },
+          },
+          sampledHrPointsEvery90s: hrSeries
+            .filter((_, idx) => idx % 3 === 0)
+            .slice(0, 28)
+            .map((p) => ({ min: Math.round((p.t / 60) * 10) / 10, bpm: p.bpm })),
+        };
+      } else if (g?.avgHr || g?.maxHr) {
+        hrFacts = {
+          avgHrBpm: g.avgHr ?? null,
+          peakHrBpm: g.maxHr ?? null,
+        };
+      }
+
+      const paceStr =
+        g?.paceSecPerMile && g.paceSecPerMile > 0
+          ? `${Math.floor(g.paceSecPerMile / 60)}:${Math.round(g.paceSecPerMile % 60)
+              .toString()
+              .padStart(2, '0')} /mi`
+          : null;
+
+      const groundedPayload = {
+        app: w.app_id,
+        workoutTitle: w.workout_title,
+        workoutKey: w.workout_key,
+        date: w.local_date,
+        plannedDurationMin: w.duration_sec ? Math.round(w.duration_sec / 60) : null,
+        runningMinutes: w.running_sec ? Math.round(w.running_sec / 60) : null,
+        pushupReps: w.reps ?? null,
+        distanceMiles: g?.distanceMiles ?? w.distance_miles ?? null,
+        avgPace: paceStr,
+        calories: g?.calories ?? null,
+        garminActivityTitle: g?.title ?? null,
+        heartRate: hrFacts,
+      };
+
+      const coaching = await generateWorkoutCoach(groundedPayload);
+      await upsertUser(user);
+      const saved = await query<{ created_at: string }>(
+        `INSERT INTO ai_insights (user_id, insight_key, kind, model, payload, created_at)
+         VALUES ($1, $2, 'workout_coach', $3, $4::jsonb, NOW())
+         ON CONFLICT (user_id, insight_key) DO UPDATE SET
+           model = EXCLUDED.model,
+           payload = EXCLUDED.payload,
+           created_at = NOW()
+         RETURNING created_at`,
+        [user.userId, insightKey, GEMINI_MODEL, JSON.stringify(coaching)]
+      );
+
+      return jsonResponse(200, {
+        coaching,
+        cached: false,
+        createdAt: saved.rows[0]?.created_at ?? new Date().toISOString(),
       });
     }
 

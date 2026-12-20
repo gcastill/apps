@@ -260,3 +260,70 @@ export async function generateGameChessCoach(
 
   return result;
 }
+
+export interface WorkoutCoachResponse {
+  readinessTag: string;
+  headline: string;
+  effortSummary: string;
+  recoveryInsight: string;
+  nextSessionTip: string;
+}
+
+export async function generateWorkoutCoach(
+  payload: unknown
+): Promise<WorkoutCoachResponse> {
+  const systemInstruction = [
+    'You are a supportive, sharp personal running and fitness coach analyzing a single completed workout.',
+    'You are given verified workout telemetry (app workout metadata + Garmin Health Connect heart rate curve, 5-zone times, distance, pace, calories, and/or pushup reps).',
+    'STRICT ACCURACY RULES:',
+    '- ONLY cite numbers that appear verbatim in the JSON input (BPM, zone times, percentages, distance, pace, reps, minutes). Never invent splits, speeds, or metrics not present.',
+    '- If HR data was clipped to the app workout duration because the watch ran long, base all feedback on the clipped workout metrics.',
+    '- Keep every field concise, practical, and motivating — no generic filler or medical disclaimers.',
+    '- Never mention AI, models, or backend vendors.',
+  ].join('\n');
+
+  const responseSchema = {
+    type: 'OBJECT',
+    required: [
+      'readinessTag',
+      'headline',
+      'effortSummary',
+      'recoveryInsight',
+      'nextSessionTip',
+    ],
+    properties: {
+      readinessTag: {
+        type: 'STRING',
+        description:
+          'Short 2-4 word status badge, e.g. "Ready to Progress", "Strong Base Day", "Ease Pace Slightly", or "Solid Volume".',
+      },
+      headline: {
+        type: 'STRING',
+        description: 'One crisp sentence summarizing the workout.',
+      },
+      effortSummary: {
+        type: 'STRING',
+        description:
+          '2 concise sentences on effort level, heart rate zones (citing exact zone times/percentages when present), pace, or rep volume.',
+      },
+      recoveryInsight: {
+        type: 'STRING',
+        description:
+          '2 concise sentences on heart rate recovery between intervals / into cool-down, watch timing alignment if noticeable, or pacing consistency.',
+      },
+      nextSessionTip: {
+        type: 'STRING',
+        description:
+          '1-2 concrete, actionable sentences for what to do on the very next workout.',
+      },
+    },
+  };
+
+  return callGeminiJson<WorkoutCoachResponse>(
+    systemInstruction,
+    `Analyze this workout and return structured coaching feedback:\n${JSON.stringify(
+      payload
+    )}`,
+    responseSchema
+  );
+}

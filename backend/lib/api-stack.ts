@@ -141,6 +141,10 @@ export class AppsApiStack extends cdk.Stack {
         methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       },
       {
+        path: '/ai/workout-coach',
+        methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      },
+      {
         path: '/health/weight',
         methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       },

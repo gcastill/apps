@@ -251,3 +251,33 @@ export function clearStandaloneGarminWorkouts(): Promise<{
     method: 'DELETE',
   });
 }
+
+export interface WorkoutCoachInsight {
+  readinessTag: string;
+  headline: string;
+  effortSummary: string;
+  recoveryInsight: string;
+  nextSessionTip: string;
+}
+
+export function fetchWorkoutCoach(workoutId: string): Promise<{
+  coaching: WorkoutCoachInsight | null;
+  cached: boolean;
+  createdAt?: string;
+}> {
+  return authedFetch(
+    `/ai/workout-coach?workoutId=${encodeURIComponent(workoutId)}`,
+    { method: 'GET' }
+  );
+}
+
+export function generateWorkoutCoachInsight(workoutId: string): Promise<{
+  coaching: WorkoutCoachInsight;
+  cached: boolean;
+  createdAt: string;
+}> {
+  return authedFetch('/ai/workout-coach', {
+    method: 'POST',
+    body: JSON.stringify({ workoutId }),
+  });
+}

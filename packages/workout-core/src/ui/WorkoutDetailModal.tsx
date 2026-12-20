@@ -1,11 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
-import type {
-  CloudWorkoutItem,
-  GarminHrPoint,
-  GarminLinkedMetrics,
-} from '@gcastill/app-core';
-import React, { useMemo, useState } from 'react';
 import {
+  fetchWorkoutCoach,
+  generateWorkoutCoachInsight,
+  type CloudWorkoutItem,
+  type GarminHrPoint,
+  type GarminLinkedMetrics,
+  type WorkoutCoachInsight,
+} from '@gcastill/app-core';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -794,6 +798,53 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
   onActionPress,
   actionLabel,
 }) => {
+  const [coachInsight, setCoachInsight] = useState<WorkoutCoachInsight | null>(
+    null
+  );
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible || !workout?.id) {
+      setCoachInsight(null);
+      setCoachError(null);
+      setCoachLoading(false);
+      return;
+    }
+    let active = true;
+    setCoachInsight(null);
+    setCoachError(null);
+    void fetchWorkoutCoach(workout.id)
+      .then((res) => {
+        if (!active) return;
+        if (res.coaching) setCoachInsight(res.coaching);
+      })
+      .catch(() => {
+        // Non-fatal: user can still generate on demand
+      });
+    return () => {
+      active = false;
+    };
+  }, [visible, workout?.id]);
+
+  const handleGenerateCoach = async () => {
+    if (!workout?.id || coachLoading) return;
+    setCoachLoading(true);
+    setCoachError(null);
+    try {
+      const res = await generateWorkoutCoachInsight(workout.id);
+      setCoachInsight(res.coaching);
+    } catch (err) {
+      setCoachError(
+        err instanceof Error
+          ? err.message
+          : 'Could not generate Coach Breakdown right now.'
+      );
+    } finally {
+      setCoachLoading(false);
+    }
+  };
+
   if (!workout) return null;
 
   const meta = APP_META[workout.app_id] ?? {
@@ -993,6 +1044,101 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                 </Text>
               </View>
             )}
+
+            {/* Coach Breakdown Card */}
+            <View style={styles.coachCard}>
+              <View style={styles.coachHeader}>
+                <View style={styles.kpiIconRow}>
+                  <Ionicons name="sparkles" size={15} color={accentColor} />
+                  <Text style={styles.coachTitle}>Coach Breakdown</Text>
+                </View>
+                {coachInsight?.readinessTag ? (
+                  <View
+                    style={[
+                      styles.readinessPill,
+                      {
+                        backgroundColor: `${accentColor}22`,
+                        borderColor: `${accentColor}55`,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.readinessText, { color: accentColor }]}>
+                      {coachInsight.readinessTag}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {coachInsight ? (
+                <View style={styles.coachBody}>
+                  <Text style={styles.coachHeadline}>{coachInsight.headline}</Text>
+
+                  <View style={styles.coachBlock}>
+                    <Text style={styles.coachBlockLabel}>Effort &amp; Zones</Text>
+                    <Text style={styles.coachBlockText}>
+                      {coachInsight.effortSummary}
+                    </Text>
+                  </View>
+
+                  <View style={styles.coachBlock}>
+                    <Text style={styles.coachBlockLabel}>Recovery &amp; Pacing</Text>
+                    <Text style={styles.coachBlockText}>
+                      {coachInsight.recoveryInsight}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.coachTipBox,
+                      {
+                        backgroundColor: `${accentColor}14`,
+                        borderColor: `${accentColor}44`,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.coachTipLabel, { color: accentColor }]}>
+                      Next Session
+                    </Text>
+                    <Text style={styles.coachBlockText}>
+                      {coachInsight.nextSessionTip}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.coachEmpty}>
+                  <Text style={styles.coachEmptyText}>
+                    Get personalized feedback on your heart rate zones, interval
+                    recovery, and pacing for next time.
+                  </Text>
+                  <Pressable
+                    onPress={() => void handleGenerateCoach()}
+                    disabled={coachLoading}
+                    style={({ pressed }) => [
+                      styles.coachBtn,
+                      {
+                        borderColor: `${accentColor}55`,
+                        backgroundColor: `${accentColor}1A`,
+                      },
+                      pressed && { opacity: 0.8 },
+                    ]}
+                  >
+                    {coachLoading ? (
+                      <ActivityIndicator size="small" color={accentColor} />
+                    ) : (
+                      <Ionicons name="sparkles" size={15} color={accentColor} />
+                    )}
+                    <Text style={[styles.coachBtnText, { color: accentColor }]}>
+                      {coachLoading
+                        ? 'Analyzing workout…'
+                        : 'Get Coach Breakdown'}
+                    </Text>
+                  </Pressable>
+                  {coachError ? (
+                    <Text style={styles.coachErrorText}>{coachError}</Text>
+                  ) : null}
+                </View>
+              )}
+            </View>
           </ScrollView>
 
           {onActionPress && actionLabel ? (
@@ -1415,5 +1561,95 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
+  },
+  coachCard: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
+  },
+  coachHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  coachTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  readinessPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  readinessText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  coachBody: {
+    gap: 10,
+  },
+  coachHeadline: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    lineHeight: 20,
+  },
+  coachBlock: {
+    gap: 2,
+  },
+  coachBlockLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    color: COLORS.textSecondary,
+  },
+  coachBlockText: {
+    fontSize: 13,
+    color: COLORS.textPrimary,
+    lineHeight: 19,
+  },
+  coachTipBox: {
+    borderRadius: 12,
+    padding: 11,
+    borderWidth: 1,
+    gap: 3,
+  },
+  coachTipLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  coachEmpty: {
+    gap: 10,
+  },
+  coachEmptyText: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
+  },
+  coachBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  coachBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  coachErrorText: {
+    fontSize: 11,
+    color: '#FB7185',
   },
 });
