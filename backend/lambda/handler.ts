@@ -155,6 +155,13 @@ async function backfillWorkoutsFromBackup(
       if (typeof completedAt !== 'string' || completedAt.length < 10) continue;
       const localDate = completedAt.slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) continue;
+      const existing = await query<{ id: string }>(
+        `SELECT id FROM workout_sessions
+         WHERE user_id = $1 AND app_id = 'c25k' AND (workout_key = $2 OR local_date = $3)
+         LIMIT 1`,
+        [userId, workoutKey, localDate]
+      );
+      if (existing.rows.length > 0) continue;
       await query(
         `INSERT INTO workout_sessions (user_id, id, app_id, workout_key, workout_title, completed_at, local_date, duration_sec, metadata)
          VALUES ($1, $2, 'c25k', $3, $4, $5::timestamptz, $6, 1800, '{}'::jsonb)
@@ -171,6 +178,13 @@ async function backfillWorkoutsFromBackup(
         ? entry.entries.reduce((s, e) => s + (Number(e?.reps) || 0), 0)
         : 0;
       if (totalReps <= 0) continue;
+      const existing = await query<{ id: string }>(
+        `SELECT id FROM workout_sessions
+         WHERE user_id = $1 AND app_id = 'pushup-100' AND local_date = $2
+         LIMIT 1`,
+        [userId, dateKey]
+      );
+      if (existing.rows.length > 0) continue;
       const completedAt = entry?.entries?.[0]?.loggedAt || `${dateKey}T12:00:00.000Z`;
       await query(
         `INSERT INTO workout_sessions (user_id, id, app_id, workout_key, workout_title, completed_at, local_date, duration_sec, reps, metadata)
