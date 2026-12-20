@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Svg, {
@@ -223,6 +224,8 @@ const HeartRateIntervalChart: React.FC<{
   clippedFromSec?: number | null;
 }> = ({ hrSeries, durationSec, segments, observedMaxHr, clippedFromSec }) => {
   const [chartWidth, setChartWidth] = useState(280);
+  const [fullscreen, setFullscreen] = useState(false);
+  const { width: winW, height: winH } = useWindowDimensions();
 
   const planTotalSec =
     segments.length > 0 ? segments[segments.length - 1].endSec : 0;
@@ -318,9 +321,18 @@ const HeartRateIntervalChart: React.FC<{
             {segments.length > 0 ? 'Heart Rate & Intervals' : 'Heart Rate Over Time'}
           </Text>
         </View>
-        {peakPoint ? (
-          <Text style={styles.hrPeakBadge}>Peak {peakPoint.bpm} bpm</Text>
-        ) : null}
+        <View style={styles.hrHeaderRight}>
+          {peakPoint ? (
+            <Text style={styles.hrPeakBadge}>Peak {peakPoint.bpm} bpm</Text>
+          ) : null}
+          <Pressable
+            onPress={() => setFullscreen(true)}
+            style={styles.expandBtn}
+            hitSlop={8}
+          >
+            <Ionicons name="expand-outline" size={15} color={COLORS.textPrimary} />
+          </Pressable>
+        </View>
       </View>
 
       <View
@@ -544,6 +556,232 @@ const HeartRateIntervalChart: React.FC<{
           </View>
         ))}
       </View>
+
+      {/* Full-Screen Landscape Chart Modal */}
+      {fullscreen ? (
+        <Modal
+          visible={fullscreen}
+          transparent={false}
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setFullscreen(false)}
+        >
+          {(() => {
+            const landW = Math.max(winW, winH);
+            const landH = Math.min(winW, winH);
+            const fsPadH = 28;
+            const fsSvgW = Math.max(320, landW - fsPadH * 2);
+            const fsSvgH = Math.max(160, landH - 116);
+            const fsPadLeft = 40;
+            const fsPadRight = 14;
+            const fsPadTop = 14;
+            const fsPadBottom = 26;
+            const fsPlotW = fsSvgW - fsPadLeft - fsPadRight;
+            const fsPlotH = fsSvgH - fsPadTop - fsPadBottom;
+            const fx = (sec: number) =>
+              fsPadLeft + Math.max(0, Math.min(1, sec / totalSec)) * fsPlotW;
+            const fy = (bpm: number) =>
+              fsPadTop +
+              fsPlotH -
+              Math.max(
+                0,
+                Math.min(1, (bpm - minBpm) / Math.max(1, maxBpm - minBpm))
+              ) *
+                fsPlotH;
+            const fsPoints = hrSeries
+              .map((pt) => `${fx(pt.t).toFixed(1)},${fy(pt.bpm).toFixed(1)}`)
+              .join(' ');
+
+            // Build clean 5-minute X ticks
+            const tickStepMin = totalMin <= 20 ? 2 : totalMin <= 45 ? 5 : 10;
+            const ticks: number[] = [];
+            for (let m = 0; m <= totalMin; m += tickStepMin) {
+              ticks.push(m);
+            }
+            if (ticks[ticks.length - 1] !== totalMin) {
+              ticks.push(totalMin);
+            }
+
+            return (
+              <View style={styles.fsRoot}>
+                <View
+                  style={[
+                    styles.fsRotated,
+                    {
+                      width: landW,
+                      height: landH,
+                      transform: [{ rotate: '90deg' }],
+                    },
+                  ]}
+                >
+                  {/* Top Bar */}
+                  <View style={styles.fsHeader}>
+                    <View style={styles.kpiIconRow}>
+                      <Ionicons name="pulse" size={18} color="#FB7185" />
+                      <Text style={styles.fsTitle}>
+                        {segments.length > 0
+                          ? 'Heart Rate & Intervals'
+                          : 'Heart Rate Over Time'}
+                      </Text>
+                      {clippedFromSec ? (
+                        <Text style={styles.fsClipped}>
+                          · {formatDuration(durationSec)}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.fsStatsRow}>
+                      {intervalAvgs?.run ? (
+                        <Text style={[styles.fsStatChip, { color: '#10B981' }]}>
+                          Run {intervalAvgs.run}
+                        </Text>
+                      ) : null}
+                      {intervalAvgs?.walk ? (
+                        <Text style={[styles.fsStatChip, { color: '#38BDF8' }]}>
+                          Walk {intervalAvgs.walk}
+                        </Text>
+                      ) : null}
+                      {peakPoint ? (
+                        <Text style={[styles.fsStatChip, { color: '#FB7185' }]}>
+                          Peak {peakPoint.bpm} bpm
+                        </Text>
+                      ) : null}
+                      <Pressable
+                        onPress={() => setFullscreen(false)}
+                        style={styles.fsCloseBtn}
+                      >
+                        <Ionicons
+                          name="contract-outline"
+                          size={18}
+                          color={COLORS.textPrimary}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* Landscape SVG Chart */}
+                  <Svg width={fsSvgW} height={fsSvgH}>
+                    {segments.map((seg, i) => {
+                      const x1 = fx(seg.startSec);
+                      const x2 = fx(seg.endSec);
+                      return (
+                        <Rect
+                          key={i}
+                          x={x1}
+                          y={fsPadTop}
+                          width={Math.max(1, x2 - x1)}
+                          height={fsPlotH}
+                          fill={SEGMENT_COLORS[seg.type].fill}
+                        />
+                      );
+                    })}
+
+                    {[0, 0.25, 0.5, 0.75, 1].map((frac, idx) => {
+                      const y = fsPadTop + frac * fsPlotH;
+                      const val = Math.round(maxBpm - frac * (maxBpm - minBpm));
+                      return (
+                        <React.Fragment key={idx}>
+                          <Line
+                            x1={fsPadLeft}
+                            y1={y}
+                            x2={fsPadLeft + fsPlotW}
+                            y2={y}
+                            stroke={COLORS.border}
+                            strokeWidth={1}
+                            strokeDasharray="3,3"
+                          />
+                          <SvgText
+                            x={fsPadLeft - 6}
+                            y={y + 4}
+                            fontSize={11}
+                            fill={COLORS.textMuted}
+                            textAnchor="end"
+                          >
+                            {val}
+                          </SvgText>
+                        </React.Fragment>
+                      );
+                    })}
+
+                    {hrSeries.length > 1 ? (
+                      <Polyline
+                        points={fsPoints}
+                        fill="none"
+                        stroke="#FB7185"
+                        strokeWidth={2.8}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                    ) : null}
+
+                    {peakPoint ? (
+                      <Circle
+                        cx={fx(peakPoint.t)}
+                        cy={fy(peakPoint.bpm)}
+                        r={5}
+                        fill="#FB7185"
+                        stroke={COLORS.bg}
+                        strokeWidth={2}
+                      />
+                    ) : null}
+
+                    {ticks.map((m) => (
+                      <SvgText
+                        key={m}
+                        x={fx(m * 60)}
+                        y={fsSvgH - 6}
+                        fontSize={11}
+                        fill={COLORS.textMuted}
+                        textAnchor={
+                          m === 0
+                            ? 'start'
+                            : m === totalMin
+                              ? 'end'
+                              : 'middle'
+                        }
+                      >
+                        {m}m
+                      </SvgText>
+                    ))}
+                  </Svg>
+
+                  {/* Bottom Legend */}
+                  <View style={styles.fsLegendRow}>
+                    {segments.length > 0 ? (
+                      <>
+                        {(['warmup', 'run', 'walk', 'cooldown'] as const).map(
+                          (t) => (
+                            <View key={t} style={styles.hrLegendItem}>
+                              <View
+                                style={[
+                                  styles.hrLegendSwatch,
+                                  { backgroundColor: SEGMENT_COLORS[t].dot },
+                                ]}
+                              />
+                              <Text style={styles.hrLegendText}>
+                                {SEGMENT_COLORS[t].label}
+                              </Text>
+                            </View>
+                          )
+                        )}
+                      </>
+                    ) : null}
+                    <View style={styles.hrLegendItem}>
+                      <View
+                        style={[
+                          styles.hrLegendLine,
+                          { backgroundColor: '#FB7185' },
+                        ]}
+                      />
+                      <Text style={styles.hrLegendText}>Heart Rate (bpm)</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          })()}
+        </Modal>
+      ) : null}
     </View>
   );
 };
@@ -971,6 +1209,74 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.textPrimary,
+  },
+  hrHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  expandBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fsRoot: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fsRotated: {
+    backgroundColor: COLORS.bg,
+    paddingHorizontal: 28,
+    paddingVertical: 18,
+    justifyContent: 'space-between',
+  },
+  fsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  fsTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  fsClipped: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  fsStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  fsStatChip: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  fsCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fsLegendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
   },
   hrPeakBadge: {
     fontSize: 11,
