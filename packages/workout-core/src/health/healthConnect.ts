@@ -480,35 +480,38 @@ export async function syncGarminWorkoutsFromHealthConnect(
         continue;
       }
 
-      const range = {
-        timeRangeFilter: {
-          operator: 'between' as const,
-          startTime: rec.startTime,
-          endTime: rec.endTime,
-        },
+      const timeRangeFilter = {
+        operator: 'between' as const,
+        startTime: rec.startTime,
+        endTime: rec.endTime,
       };
+      const sessionOrigin = rec.metadata?.dataOrigin;
+      const dataOriginFilter = sessionOrigin ? [sessionOrigin] : undefined;
 
       let avgHr: number | null = null;
       let maxHr: number | null = null;
       if (canReadHr) {
         try {
-          const hrRes = await hc.readRecords('HeartRate', range);
-          let sum = 0;
-          let count = 0;
-          let peak = 0;
-          for (const hrRec of hrRes?.records ?? []) {
-            for (const sample of hrRec.samples ?? []) {
-              const bpm = Number(sample?.beatsPerMinute);
-              if (Number.isFinite(bpm) && bpm > 30 && bpm < 240) {
-                sum += bpm;
-                count += 1;
-                if (bpm > peak) peak = bpm;
-              }
-            }
+          const hrAgg = await hc.aggregateRecord({
+            recordType: 'HeartRate',
+            timeRangeFilter,
+            dataOriginFilter,
+          });
+          if (
+            typeof hrAgg?.BPM_AVG === 'number' &&
+            Number.isFinite(hrAgg.BPM_AVG) &&
+            hrAgg.BPM_AVG > 30 &&
+            hrAgg.BPM_AVG < 240
+          ) {
+            avgHr = Math.round(hrAgg.BPM_AVG);
           }
-          if (count > 0) {
-            avgHr = Math.round(sum / count);
-            maxHr = Math.round(peak);
+          if (
+            typeof hrAgg?.BPM_MAX === 'number' &&
+            Number.isFinite(hrAgg.BPM_MAX) &&
+            hrAgg.BPM_MAX > 30 &&
+            hrAgg.BPM_MAX < 240
+          ) {
+            maxHr = Math.round(hrAgg.BPM_MAX);
           }
         } catch {
           // Ignore individual metric errors
@@ -518,25 +521,21 @@ export async function syncGarminWorkoutsFromHealthConnect(
       let distanceMiles: number | null = null;
       if (canReadDist) {
         try {
-          const distRes = await hc.readRecords('Distance', range);
-          let miles = 0;
-          for (const dRec of distRes?.records ?? []) {
-            const d = dRec.distance;
-            if (!d) continue;
-            if (typeof d.inMiles === 'number' && Number.isFinite(d.inMiles)) {
-              miles += d.inMiles;
-            } else if (
-              typeof d.inMeters === 'number' &&
-              Number.isFinite(d.inMeters)
-            ) {
-              miles += d.inMeters / 1609.344;
-            } else if (
-              typeof d.inKilometers === 'number' &&
-              Number.isFinite(d.inKilometers)
-            ) {
-              miles += d.inKilometers * 0.621371;
-            }
-          }
+          const distAgg = await hc.aggregateRecord({
+            recordType: 'Distance',
+            timeRangeFilter,
+            dataOriginFilter,
+          });
+          const d = distAgg?.DISTANCE;
+          const miles =
+            typeof d?.inMiles === 'number' && Number.isFinite(d.inMiles)
+              ? d.inMiles
+              : typeof d?.inMeters === 'number' && Number.isFinite(d.inMeters)
+                ? d.inMeters / 1609.344
+                : typeof d?.inKilometers === 'number' &&
+                    Number.isFinite(d.inKilometers)
+                  ? d.inKilometers * 0.621371
+                  : 0;
           if (miles >= 0.01) {
             distanceMiles = Math.round(miles * 100) / 100;
           }
@@ -546,28 +545,45 @@ export async function syncGarminWorkoutsFromHealthConnect(
       }
 
       let calories: number | null = null;
-      if (canReadActiveCal || canReadTotalCal) {
+      if (canReadActiveCal) {
         try {
-          const calType = canReadActiveCal
-            ? 'ActiveCaloriesBurned'
-            : 'TotalCaloriesBurned';
-          const calRes = await hc.readRecords(calType, range);
-          let kcal = 0;
-          for (const cRec of calRes?.records ?? []) {
-            const e = cRec.energy;
-            if (!e) continue;
-            if (
-              typeof e.inKilocalories === 'number' &&
-              Number.isFinite(e.inKilocalories)
-            ) {
-              kcal += e.inKilocalories;
-            } else if (
-              typeof e.inCalories === 'number' &&
-              Number.isFinite(e.inCalories)
-            ) {
-              kcal += e.inCalories / 1000;
-            }
+          const calAgg = await hc.aggregateRecord({
+            recordType: 'ActiveCaloriesBurned',
+            timeRangeFilter,
+            dataOriginFilter,
+          });
+          const e = calAgg?.ACTIVE_CALORIES_TOTAL;
+          const kcal =
+            typeof e?.inKilocalories === 'number' &&
+            Number.isFinite(e.inKilocalories)
+              ? e.inKilocalories
+              : typeof e?.inCalories === 'number' &&
+                  Number.isFinite(e.inCalories)
+                ? e.inCalories / 1000
+                : 0;
+          if (kcal >= 1) {
+            calories = Math.round(kcal);
           }
+        } catch {
+          // Ignore individual metric errors
+        }
+      }
+      if (calories === null && canReadTotalCal) {
+        try {
+          const calAgg = await hc.aggregateRecord({
+            recordType: 'TotalCaloriesBurned',
+            timeRangeFilter,
+            dataOriginFilter,
+          });
+          const e = calAgg?.ENERGY_TOTAL;
+          const kcal =
+            typeof e?.inKilocalories === 'number' &&
+            Number.isFinite(e.inKilocalories)
+              ? e.inKilocalories
+              : typeof e?.inCalories === 'number' &&
+                  Number.isFinite(e.inCalories)
+                ? e.inCalories / 1000
+                : 0;
           if (kcal >= 1) {
             calories = Math.round(kcal);
           }
