@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import {
   configureCoachAudio,
   formatDurationSpoken,
@@ -48,10 +49,16 @@ export async function announceWorkoutComplete(
 }
 
 export async function announceTestCue(settings: UserSettings): Promise<void> {
+  if (!settings.voiceEnabled) {
+    Alert.alert('Voice Coach is Off', 'Turn on the Voice Coach switch above to hear spoken cues.');
+  }
   await playCoachCue({
     settings,
     chimeKind: 'run',
     spokenText: 'Start jogging for 60 seconds. You got this!',
     speechDelayMs: 360,
+    onSpeechError: (err) => {
+      Alert.alert('Voice Coach Error', err);
+    },
   });
 }

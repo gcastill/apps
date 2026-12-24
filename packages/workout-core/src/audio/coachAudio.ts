@@ -82,33 +82,44 @@ export async function triggerHaptic(kind: HapticKind): Promise<void> {
   }
 }
 
-export function speakText(text: string, delayMs = 0, rate = 0.98): void {
+export function speakText(
+  text: string,
+  delayMs = 0,
+  rate = 0.98,
+  onError?: (err: string) => void
+): void {
   if (pendingSpeechTimeout) {
     clearTimeout(pendingSpeechTimeout);
     pendingSpeechTimeout = null;
   }
 
-  const runSpeech = () => {
+  const runSpeech = async () => {
     try {
-      Speech.stop();
+      const speaking = await Speech.isSpeakingAsync().catch(() => false);
+      if (speaking) {
+        await Speech.stop().catch(() => {});
+      }
       Speech.speak(text, {
         language: 'en-US',
         rate,
         pitch: 1.0,
         useApplicationAudioSession: false,
+        onError: (e) => {
+          onError?.(e?.message || 'Speech engine error');
+        },
       });
-    } catch {
-      // Ignore speech errors
+    } catch (e) {
+      onError?.(e instanceof Error ? e.message : String(e));
     }
   };
 
   if (delayMs > 0) {
     pendingSpeechTimeout = setTimeout(() => {
       pendingSpeechTimeout = null;
-      runSpeech();
+      void runSpeech();
     }, delayMs);
   } else {
-    runSpeech();
+    void runSpeech();
   }
 }
 
@@ -131,6 +142,7 @@ export interface CoachCueOptions {
   spokenText?: string;
   speechDelayMs?: number;
   speechRate?: number;
+  onSpeechError?: (err: string) => void;
 }
 
 export async function playCoachCue({
@@ -140,6 +152,7 @@ export async function playCoachCue({
   spokenText,
   speechDelayMs = 360,
   speechRate = 0.98,
+  onSpeechError,
 }: CoachCueOptions): Promise<void> {
   const effectiveHaptic = hapticKind ?? chimeKind;
 
@@ -151,6 +164,6 @@ export async function playCoachCue({
   }
   if (settings.voiceEnabled && spokenText) {
     const delay = settings.chimesEnabled && chimeKind ? speechDelayMs : 0;
-    speakText(spokenText, delay, speechRate);
+    speakText(spokenText, delay, speechRate, onSpeechError);
   }
 }
