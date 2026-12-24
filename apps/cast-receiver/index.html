@@ -714,159 +714,15 @@
 
     let lastStripKey = '';
 
-    // --- TV Speaker Audio Engine (Web Audio Chimes/Beeps + Polly Neural Voice Clips) ---
-    let audioCtx = null;
-    const voiceClips = {};
-    ['warmup', 'base', 'push', 'allout', 'wr', 'cooldown', 'halfway', 'complete'].forEach((k) => {
-      const a = new Audio('audio/' + k + '.mp3');
-      a.preload = 'auto';
-      voiceClips[k] = a;
+    // Prevent unhandled errors from crashing the Cast Web Receiver runtime.
+    window.addEventListener('error', (e) => {
+      console.error('Receiver error:', e.message);
+      e.preventDefault();
     });
-
-    function getAudioCtx() {
-      if (!audioCtx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (Ctx) audioCtx = new Ctx();
-      }
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-      return audioCtx;
-    }
-
-    function playTone(freq, startOffsetSec, durationSec, gainPeak = 0.24, type = 'sine') {
-      const ctx = getAudioCtx();
-      if (!ctx) return;
-      const schedule = () => {
-        const now = ctx.currentTime + startOffsetSec;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + durationSec + 0.02);
-      };
-      if (ctx.state === 'suspended') {
-        ctx.resume().then(schedule).catch(() => {});
-      } else {
-        schedule();
-      }
-    }
-
-    function playZoneChime(zoneKey) {
-      if (zoneKey === 'allout') {
-        playTone(659.25, 0, 0.14, 0.28, 'triangle');
-        playTone(880.0, 0.13, 0.14, 0.30, 'triangle');
-        playTone(1046.5, 0.26, 0.28, 0.32, 'triangle');
-      } else if (zoneKey === 'push') {
-        playTone(587.33, 0, 0.16, 0.26, 'triangle');
-        playTone(880.0, 0.15, 0.26, 0.28, 'triangle');
-      } else {
-        playTone(523.25, 0, 0.16, 0.22, 'sine');
-        playTone(659.25, 0.15, 0.26, 0.22, 'sine');
-      }
-    }
-
-    function playCountdownBeep(secLeft) {
-      const freq = secLeft === 1 ? 987.77 : 659.25;
-      playTone(freq, 0, 0.12, 0.24, 'sine');
-    }
-
-    function playCompleteFanfare() {
-      playTone(523.25, 0, 0.16, 0.25, 'triangle');
-      playTone(659.25, 0.14, 0.16, 0.26, 'triangle');
-      playTone(783.99, 0.28, 0.16, 0.27, 'triangle');
-      playTone(1046.5, 0.42, 0.42, 0.30, 'triangle');
-    }
-
-    let currentVoice = null;
-    function playVoice(clipKey, delayMs = 260) {
-      const clip = voiceClips[clipKey];
-      if (!clip) return;
-      setTimeout(() => {
-        try {
-          if (currentVoice && !currentVoice.paused) {
-            currentVoice.pause();
-            currentVoice.currentTime = 0;
-          }
-          clip.currentTime = 0;
-          currentVoice = clip;
-          clip.play().catch(() => {});
-        } catch (_) {}
-      }, delayMs);
-    }
-
-    let audioWorkoutKey = '';
-    let lastAnnouncedInterval = -1;
-    let lastCountdownKey = '';
-    let halfwayAnnounced = false;
-    let completeAnnounced = false;
-
-    function resetAudioTracking() {
-      audioWorkoutKey = '';
-      lastAnnouncedInterval = -1;
-      lastCountdownKey = '';
-      halfwayAnnounced = false;
-      completeAnnounced = false;
-    }
-
-    function handleAudioForState(msg) {
-      if (!msg || msg.type === 'idle') {
-        resetAudioTracking();
-        return;
-      }
-
-      if (msg.type === 'complete') {
-        if (!completeAnnounced) {
-          completeAnnounced = true;
-          playCompleteFanfare();
-          playVoice('complete', 420);
-        }
-        return;
-      }
-
-      const wkKey = (msg.workoutTitle || '') + ':' + (msg.totalDurationSec || 0);
-      if (wkKey !== audioWorkoutKey) {
-        resetAudioTracking();
-        audioWorkoutKey = wkKey;
-      }
-
-      if (msg.isPaused) return;
-
-      // Announce new interval transitions
-      if (typeof msg.intervalIndex === 'number' && msg.intervalIndex !== lastAnnouncedInterval) {
-        lastAnnouncedInterval = msg.intervalIndex;
-        playZoneChime(msg.zone === 'run' ? 'push' : msg.zone);
-        const voiceKey = msg.zone === 'run' ? 'base' : msg.zone === 'walk' ? 'wr' : msg.zone;
-        playVoice(voiceKey, 320);
-        return;
-      }
-
-      // 3-2-1 countdown beeps before next transition
-      const secLeft = Math.ceil(Number(msg.intervalRemainingSec) || 0);
-      if (secLeft >= 1 && secLeft <= 3) {
-        const cdKey = msg.intervalIndex + ':' + secLeft;
-        if (cdKey !== lastCountdownKey) {
-          lastCountdownKey = cdKey;
-          playCountdownBeep(secLeft);
-        }
-        return;
-      }
-
-      // Halfway announcement (avoid colliding with transition or countdown)
-      const total = Number(msg.totalDurationSec) || 0;
-      const elapsed = total - (Number(msg.totalRemainingSec) || 0);
-      if (!halfwayAnnounced && total >= 240 && elapsed >= total / 2 && secLeft > 5) {
-        halfwayAnnounced = true;
-        playTone(659.25, 0, 0.14, 0.2, 'sine');
-        playVoice('halfway', 220);
-      }
-    }
+    window.addEventListener('unhandledrejection', (e) => {
+      console.error('Receiver rejection:', e.reason);
+      e.preventDefault();
+    });
 
     function applyZone(zoneKey) {
       const z = ZONES[zoneKey] || ZONES.push;
@@ -976,10 +832,12 @@
       els.board.classList.toggle('countdown-pulse', isCountdown);
 
       if (msg.next) {
-        els.nextTitle.textContent = msg.next.label;
+        els.nextTitle.textContent = msg.next.label || '';
+        const nextSpeed = typeof msg.next.speedMph === 'number' ? msg.next.speedMph.toFixed(1) : '--';
+        const nextInc = typeof msg.next.inclinePct === 'number' ? msg.next.inclinePct : 1;
         els.nextTarget.textContent = isC25k
           ? (msg.next.subtitle || 'Keep your rhythm steady')
-          : msg.next.speedMph.toFixed(1) + ' mph · ' + msg.next.inclinePct + '% incline';
+          : nextSpeed + ' mph · ' + nextInc + '% incline';
         els.nextDur.textContent = formatHuman(msg.next.durationSec);
       } else {
         els.nextTitle.textContent = 'Finish Line';

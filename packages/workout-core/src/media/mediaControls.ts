@@ -1,6 +1,13 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Linking, Platform } from 'react-native';
-import { getCachedSpotifyNowPlaying } from './spotifyAuth';
+import {
+  fetchSpotifyNowPlaying,
+  getCachedSpotifyNowPlaying,
+  isSpotifyConnected,
+  spotifyNextTrack,
+  spotifyPlayPause,
+  spotifyPreviousTrack,
+} from './spotifyAuth';
 
 export interface NowPlayingInfo {
   title: string;
@@ -117,5 +124,36 @@ export function openMediaApp(preferredPackage?: string | null): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function dispatchRemoteMediaAction(action: string): Promise<void> {
+  if (action === 'volumeUp') {
+    mediaVolumeUp();
+    return;
+  }
+  if (action === 'volumeDown') {
+    mediaVolumeDown();
+    return;
+  }
+
+  const spotify = await isSpotifyConnected();
+  if (action === 'next') {
+    const ok = spotify ? await spotifyNextTrack() : false;
+    if (!ok) mediaNextTrack();
+  } else if (action === 'previous') {
+    const ok = spotify ? await spotifyPreviousTrack() : false;
+    if (!ok) mediaPreviousTrack();
+  } else if (action === 'playPause') {
+    const wasPlaying =
+      getCachedSpotifyNowPlaying()?.isPlaying ?? isMediaMusicActive();
+    const ok = spotify ? await spotifyPlayPause(wasPlaying) : false;
+    if (!ok) mediaPlayPause();
+  }
+
+  if (spotify) {
+    setTimeout(() => {
+      void fetchSpotifyNowPlaying();
+    }, 450);
   }
 }

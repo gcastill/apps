@@ -1,9 +1,5 @@
 import {
-  mediaNextTrack,
-  mediaPlayPause,
-  mediaPreviousTrack,
-  mediaVolumeDown,
-  mediaVolumeUp,
+  dispatchRemoteMediaAction,
   type NowPlayingInfo,
 } from '@running/workout-core';
 import React, { useCallback, useEffect, useRef } from 'react';
@@ -91,12 +87,8 @@ export function useC25kCast() {
           typeof rawMessage === 'string'
             ? (JSON.parse(rawMessage) as { type?: string; action?: string })
             : (rawMessage as { type?: string; action?: string });
-        if (parsed?.type === 'media') {
-          if (parsed.action === 'next') mediaNextTrack();
-          else if (parsed.action === 'previous') mediaPreviousTrack();
-          else if (parsed.action === 'playPause') mediaPlayPause();
-          else if (parsed.action === 'volumeUp') mediaVolumeUp();
-          else if (parsed.action === 'volumeDown') mediaVolumeDown();
+        if (parsed?.type === 'media' && typeof parsed.action === 'string') {
+          void dispatchRemoteMediaAction(parsed.action);
         }
       } catch {
         // Ignore malformed messages

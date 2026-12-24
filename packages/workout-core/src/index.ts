@@ -108,6 +108,7 @@ export {
   type StripSegment,
 } from './ui/IntervalStrip';
 export {
+  dispatchRemoteMediaAction,
   getNowPlaying,
   hasMediaNotificationAccess,
   isMediaControlsSupported,
