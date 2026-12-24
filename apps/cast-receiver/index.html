@@ -531,7 +531,7 @@
   </style>
 </head>
 <body tabindex="0">
-  <div id="board" class="board">
+  <div id="board" class="board" tabindex="0">
     <!-- IDLE STATE -->
     <div id="idleScreen" class="state-screen">
       <div class="brand-pill">WORKOUT · LIVE TV BOARD</div>
@@ -927,6 +927,7 @@
         sendMediaActionToPhone('volumeDown', '🔉 Phone Volume Down');
       } else if (
         k === 'Enter' ||
+        k === 'Select' ||
         k === ' ' ||
         k === 'MediaPlayPause' ||
         k === 'MediaPlay' ||
@@ -941,8 +942,17 @@
       }
     }
 
-    // Listen in capture phase on document so CAF never swallows remote D-pad keys
+    // Listen in capture phase on both window and document so CAF never swallows remote D-pad keys
+    window.addEventListener('keydown', handleRemoteKey, true);
     document.addEventListener('keydown', handleRemoteKey, true);
+
+    function ensureRemoteFocus() {
+      try {
+        if (els.board && document.activeElement !== els.board) {
+          els.board.focus();
+        }
+      } catch (_) {}
+    }
 
     // Start Google Cast Web Receiver if running on a Chromecast
     if (window.cast && window.cast.framework) {
@@ -951,6 +961,7 @@
       const onCastMessage = (ns) => (event) => {
         lastNamespace = ns;
         if (event && event.senderId) lastSenderId = event.senderId;
+        ensureRemoteFocus();
         try {
           const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
           renderState(data);
@@ -961,11 +972,41 @@
       context.addCustomMessageListener(NAMESPACE, onCastMessage(NAMESPACE));
       context.addCustomMessageListener(LEGACY_NAMESPACE, onCastMessage(LEGACY_NAMESPACE));
 
+      // Register CAF media command interceptors safely (without <cast-media-player>)
+      // so Chromecast / Google TV forwards hardware remote media keys to us.
+      try {
+        const playerManager = context.getPlayerManager();
+        const MsgType = cast.framework.messages && cast.framework.messages.MessageType;
+        if (playerManager && MsgType) {
+          if (MsgType.PLAY) {
+            playerManager.setMessageInterceptor(MsgType.PLAY, () => {
+              sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
+              return null;
+            });
+          }
+          if (MsgType.PAUSE) {
+            playerManager.setMessageInterceptor(MsgType.PAUSE, () => {
+              sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
+              return null;
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Skipping optional player interceptors:', err);
+      }
+
       const options = new cast.framework.CastReceiverOptions();
       options.disableIdleTimeout = true;
       options.maxInactivity = 3600;
+      try {
+        const Cmd = cast.framework.messages && cast.framework.messages.Command;
+        if (Cmd && Cmd.ALL_BASIC_MEDIA) {
+          options.supportedCommands =
+            Cmd.ALL_BASIC_MEDIA | (Cmd.QUEUE_NEXT || 0) | (Cmd.QUEUE_PREV || 0);
+        }
+      } catch (_) {}
       context.start(options);
-      try { document.body.focus(); } catch (_) {}
+      ensureRemoteFocus();
     }
 
     // Autonomous TV countdown ticker: if the phone is backgrounded (e.g. locked or in Spotify),
