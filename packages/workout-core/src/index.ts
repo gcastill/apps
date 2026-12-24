@@ -107,6 +107,17 @@ export {
   type IntervalStripProps,
   type StripSegment,
 } from './ui/IntervalStrip';
+export {
+  isMediaControlsSupported,
+  isMediaMusicActive,
+  mediaNextTrack,
+  mediaPlayPause,
+  mediaPreviousTrack,
+} from './media/mediaControls';
+export {
+  MediaControlsBar,
+  type MediaControlsBarProps,
+} from './ui/MediaControlsBar';
 export { COLORS } from './ui/theme';
 export {
   DEFAULT_COACH_SETTINGS,

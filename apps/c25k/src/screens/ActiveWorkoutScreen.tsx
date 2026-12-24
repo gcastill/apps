@@ -1,5 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { CircularTimer, useWorkoutTimer } from '@running/workout-core';
+import {
+  CircularTimer,
+  MediaControlsBar,
+  useWorkoutTimer,
+} from '@running/workout-core';
 import React from 'react';
 import {
   Alert,
@@ -311,6 +315,9 @@ const ActiveWorkoutContent: React.FC<{
           <Ionicons name="play-skip-forward" size={26} color={COLORS.textPrimary} />
         </Pressable>
       </View>
+
+      {/* Android Music Controls (Spotify, YouTube Music, etc.) */}
+      <MediaControlsBar accentColor={phase.color} />
 
       {/* Subtle status / restart action */}
       <View style={styles.bottomHintRow}>

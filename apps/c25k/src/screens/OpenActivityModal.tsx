@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { formatClock } from '@running/workout-core';
+import { formatClock, MediaControlsBar } from '@running/workout-core';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -245,6 +245,9 @@ const OpenActivityContent: React.FC<{
           save.
         </Text>
       </View>
+
+      {/* Android Music Controls (Spotify, YouTube Music, etc.) */}
+      <MediaControlsBar accentColor={accent} />
 
       {/* Bottom Controls */}
       <View style={styles.controlsRow}>

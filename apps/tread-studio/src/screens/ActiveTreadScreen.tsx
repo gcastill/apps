@@ -3,6 +3,7 @@ import {
   CircularTimer,
   formatClock,
   formatDurationHuman,
+  MediaControlsBar,
   useWorkoutTimer,
 } from '@running/workout-core';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -517,6 +518,9 @@ const ActiveTreadContent: React.FC<{
           <Ionicons name="play-skip-forward" size={25} color={COLORS.textPrimary} />
         </Pressable>
       </View>
+
+      {/* Android Music Controls (Spotify, YouTube Music, etc.) */}
+      <MediaControlsBar accentColor={zone.color} />
 
       {/* Bottom status / restart */}
       <View style={styles.bottomHintRow}>
