@@ -28,6 +28,7 @@ import { WorkoutPreviewModal } from './src/screens/WorkoutPreviewModal';
 import { configureCoachAudio } from './src/services/coachAudio';
 import {
   grantLocalUnlock,
+  initPurchases,
   isWeekAccessible,
   loadEntitlementState,
   setPreviewFreeTier,
@@ -62,7 +63,7 @@ function MainApp() {
   const [openActivityKind, setOpenActivityKind] =
     useState<OpenActivityKind | null>(null);
   const [entitlement, setEntitlement] = useState<EntitlementState>({
-    isUnlocked: true,
+    isUnlocked: false,
     previewFreeTier: false,
   });
   const [unlockModalWeek, setUnlockModalWeek] = useState<number | null>(null);
@@ -207,7 +208,13 @@ function MainApp() {
   }, [cloudSync, settings]);
 
   useEffect(() => {
-    setAnalyticsUser(cloudSync.session?.user?.userId ?? null);
+    const uid = cloudSync.session?.user?.userId ?? null;
+    setAnalyticsUser(uid);
+    void initPurchases(uid).then((liveUnlocked) => {
+      if (liveUnlocked !== null) {
+        setEntitlement((prev) => ({ ...prev, isUnlocked: liveUnlocked }));
+      }
+    });
   }, [cloudSync.session?.user?.userId]);
 
   const handleStartWorkout = useCallback(

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { trackEvent } from '@running/workout-core';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import {
+  fetchUnlockPriceString,
   FREE_MAX_WEEK,
   purchaseFullUnlock,
   restoreFullUnlock,
@@ -58,6 +59,18 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
   onUnlocked,
 }) => {
   const [busy, setBusy] = useState(false);
+  const [displayPrice, setDisplayPrice] = useState(UNLOCK_DISPLAY_PRICE);
+
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    void fetchUnlockPriceString().then((price) => {
+      if (active) setDisplayPrice(price);
+    });
+    return () => {
+      active = false;
+    };
+  }, [visible]);
 
   const handlePurchase = async () => {
     trackEvent('unlock_tapped', { locked_week: lockedWeek ?? 0 });
@@ -68,7 +81,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
         trackEvent('unlock_purchased', { locked_week: lockedWeek ?? 0 });
         onUnlocked();
         onClose();
-      } else {
+      } else if (!res.cancelled) {
         Alert.alert('One-Time Unlock', res.message);
       }
     } finally {
@@ -173,7 +186,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
                 <>
                   <Ionicons name="lock-open" size={18} color={COLORS.white} />
                   <Text style={styles.unlockBtnText}>
-                    Unlock Forever · {UNLOCK_DISPLAY_PRICE}
+                    Unlock Forever · {displayPrice}
                   </Text>
                 </>
               )}

@@ -41,6 +41,7 @@ export function notifyHealthSyncComplete(): void {
 
 const OWN_ANDROID_PACKAGES = new Set([
   'com.c25k.runner',
+  'com.twistedmixes.couchto5k',
   'com.pushup100.trainer',
   'com.treadstudio.hiit',
 ]);

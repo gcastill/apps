@@ -10,7 +10,7 @@
     "backgroundColor": "#0B101B",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.c25k.runner",
+      "bundleIdentifier": "com.twistedmixes.couchto5k",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
@@ -18,7 +18,7 @@
       }
     },
     "android": {
-      "package": "com.c25k.runner",
+      "package": "com.twistedmixes.couchto5k",
       "adaptiveIcon": {
         "backgroundColor": "#0B101B",
         "foregroundImage": "./assets/android-icon-foreground.png",
