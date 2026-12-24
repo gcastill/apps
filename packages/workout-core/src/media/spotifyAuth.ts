@@ -368,7 +368,43 @@ export async function spotifyPlayPause(
       method: 'PUT',
       headers: { authorization: `Bearer ${token}` },
     });
-    return res.ok;
+    if (res.ok) return true;
+
+    // When no active device is selected (404), pick an available device and start playback on it.
+    if (!currentlyPlaying && res.status === 404) {
+      const devRes = await fetch(`${SPOTIFY_API_BASE}/me/player/devices`, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!devRes.ok) return false;
+      const devJson = (await devRes.json()) as {
+        devices?: Array<{
+          id?: string | null;
+          is_active?: boolean;
+          is_restricted?: boolean;
+          type?: string;
+        }>;
+      };
+      const usable = (devJson.devices ?? []).filter(
+        (d) => d.id && !d.is_restricted
+      );
+      const target =
+        usable.find((d) => d.is_active) ??
+        usable.find((d) => d.type === 'Smartphone') ??
+        usable[0];
+      if (!target?.id) return false;
+
+      const retryRes = await fetch(
+        `${SPOTIFY_API_BASE}/me/player/play?device_id=${encodeURIComponent(target.id)}`,
+        {
+          method: 'PUT',
+          headers: { authorization: `Bearer ${token}` },
+        }
+      );
+      return retryRes.ok;
+    }
+
+    return false;
   } catch {
     return false;
   }

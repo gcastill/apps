@@ -160,12 +160,34 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
     setPlaying(!wasPlaying);
     if (spotifyConnected) {
       void spotifyPlayPause(wasPlaying).then((ok) => {
-        if (!ok && nativeSupported) mediaPlayPause();
+        if (ok) {
+          scheduleRefresh();
+          return;
+        }
+        if (nativeSupported) {
+          mediaPlayPause();
+          if (!wasPlaying && !nowPlaying?.title) {
+            // If Spotify is completely asleep (no active device & media key didn't wake it), open Spotify so the user can start playback.
+            setTimeout(() => {
+              if (!isMediaMusicActive()) {
+                openMediaApp('com.spotify.music');
+              }
+              void refreshState();
+            }, 650);
+            return;
+          }
+        } else if (!wasPlaying && !nowPlaying?.title) {
+          // On iOS when Spotify has no active device, open Spotify directly.
+          openMediaApp('com.spotify.music');
+        }
+        scheduleRefresh();
       });
     } else if (nativeSupported) {
       mediaPlayPause();
+      scheduleRefresh();
+    } else {
+      scheduleRefresh();
     }
-    scheduleRefresh();
   };
 
   const handleNext = () => {
