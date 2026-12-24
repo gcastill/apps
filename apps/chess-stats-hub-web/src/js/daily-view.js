@@ -1,0 +1,766 @@
+// ============================================================================
+// Today / Daily Breakdown Tab + Active Day Switcher + End-of-Day AI Coach
+// ============================================================================
+
+import { state, callbacks } from './state.js';
+import {
+  fetchSavedDailyAiCoach,
+  getCloudSession,
+  requestDailyAiCoach
+} from './cloud.js';
+import {
+  buildEloDeltaMap,
+  escapeHtml,
+  getActiveSourceGames,
+  pct,
+  refreshIcons,
+  showToast
+} from './utils.js';
+import {
+  formatDuration,
+  getBreakBetweenGamesMs,
+  getGameTimeStats
+} from './time-stats.js';
+import { openGameInAnalyzer, replayAnalyzerPly } from './analyzer-ui.js';
+
+const SESSION_GAP_MS = 45 * 60 * 1000;
+const dailyCoachCache = new Map(); // dateIso -> { coaching, createdAt, loaded: true }
+let selectedDayIso = null;
+let dailyBusy = false;
+let bound = false;
+
+export function toLocalIsoDate(dateOrMs) {
+  const d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getTodayIso() {
+  return toLocalIsoDate(new Date());
+}
+
+function parseLocalIsoDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0);
+}
+
+function shiftLocalIsoDate(iso, deltaDays) {
+  const d = parseLocalIsoDate(iso);
+  d.setDate(d.getDate() + deltaDays);
+  return toLocalIsoDate(d);
+}
+
+function formatDayHeading(iso) {
+  const today = getTodayIso();
+  const yesterday = shiftLocalIsoDate(today, -1);
+  const d = parseLocalIsoDate(iso);
+  const formatted = d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined
+  });
+  if (iso === today) return `Today · ${formatted}`;
+  if (iso === yesterday) return `Yesterday · ${formatted}`;
+  return formatted;
+}
+
+function formatClockTime(ms) {
+  return new Date(ms).toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+function extractPliesFromPgn(pgn, maxPlies = 70) {
+  if (!pgn || typeof pgn !== 'string') return [];
+  const cleaned = pgn
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(1-0|0-1|1\/2-1\/2|\*)\b/g, ' ')
+    .replace(/\b\d+\.(\.\.)?/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  return cleaned
+    .split(' ')
+    .filter((tok) => tok && !/^\$\d+$/.test(tok))
+    .slice(0, maxPlies)
+    .map((san, idx) => ({
+      ply: idx + 1,
+      moveNum: Math.floor(idx / 2) + 1,
+      side: idx % 2 === 0 ? 'W' : 'B',
+      san
+    }));
+}
+
+function getBaseGamesForDailyView() {
+  // Respect account, timeClass, color, and rated filters, but NOT dateRange
+  // so users can browse any day cleanly using the day switcher.
+  const source = getActiveSourceGames();
+  const { accountId, timeClass, color, rated } = state.filters;
+  return source.filter((g) => {
+    if (!g.endTime) return false;
+    if (accountId !== 'all' && g.accountId !== accountId) return false;
+    if (timeClass !== 'all' && g.timeClass !== timeClass) return false;
+    if (color !== 'all' && g.color !== color) return false;
+    if (rated === 'rated' && !g.rated) return false;
+    if (rated === 'unrated' && g.rated) return false;
+    return true;
+  });
+}
+
+function findMostRecentActiveDay(games, { completedOnly = false } = {}) {
+  const today = getTodayIso();
+  let best = null;
+  for (const g of games) {
+    const iso = toLocalIsoDate(g.endTime);
+    if (completedOnly && iso >= today) continue;
+    if (!best || iso > best) best = iso;
+  }
+  return best;
+}
+
+function buildDailyStats(dayGames, deltaMap) {
+  const chrono = [...dayGames].sort((a, b) => a.endTime - b.endTime);
+  let wins = 0;
+  let draws = 0;
+  let losses = 0;
+  let netElo = 0;
+  let totalSec = 0;
+  let accSum = 0;
+  let accCount = 0;
+  let sessions = 0;
+  let afterLossG = 0;
+  let afterLossW = 0;
+  let afterWinG = 0;
+  let afterWinW = 0;
+
+  const byColor = { white: { w: 0, d: 0, l: 0 }, black: { w: 0, d: 0, l: 0 } };
+  const byTimeClass = {};
+  const openingsMap = new Map();
+  const timeline = [];
+
+  let prev = null;
+  for (const g of chrono) {
+    const rk = g.result === 'win' ? 'w' : g.result === 'draw' ? 'd' : 'l';
+    if (g.result === 'win') wins++;
+    else if (g.result === 'draw') draws++;
+    else losses++;
+
+    byColor[g.color][rk]++;
+    byTimeClass[g.timeClass] = (byTimeClass[g.timeClass] || 0) + 1;
+
+    const delta = deltaMap.get(g.id) ?? 0;
+    netElo += delta;
+
+    const ts = getGameTimeStats(g);
+    if (ts && Number.isFinite(ts.totalSec)) totalSec += ts.totalSec;
+    if (typeof g.myAccuracy === 'number') {
+      accSum += g.myAccuracy;
+      accCount++;
+    }
+
+    const opName = (g.openingName || 'Unknown Opening').split(':')[0].trim();
+    const opKey = `${g.color}:${opName}`;
+    const opEntry = openingsMap.get(opKey) || {
+      color: g.color,
+      name: opName,
+      eco: g.eco || '',
+      w: 0,
+      d: 0,
+      l: 0,
+      g: 0
+    };
+    opEntry.g++;
+    opEntry[rk]++;
+    openingsMap.set(opKey, opEntry);
+
+    let breakMs = null;
+    let isNewSession = false;
+    if (!prev) {
+      sessions = 1;
+      isNewSession = true;
+    } else {
+      breakMs = getBreakBetweenGamesMs(prev, g);
+      if (breakMs <= SESSION_GAP_MS) {
+        if (prev.result === 'loss') {
+          afterLossG++;
+          if (g.result === 'win') afterLossW++;
+        } else if (prev.result === 'win') {
+          afterWinG++;
+          if (g.result === 'win') afterWinW++;
+        }
+      } else {
+        sessions++;
+        isNewSession = true;
+      }
+    }
+
+    timeline.push({ game: g, delta, ts, breakMs, isNewSession });
+    prev = g;
+  }
+
+  const ratedChrono = chrono.filter((g) => g.rated && g.myRating);
+  const startRating = ratedChrono[0]?.myRating ?? null;
+  const endRating = ratedChrono[ratedChrono.length - 1]?.myRating ?? null;
+  const openings = [...openingsMap.values()].sort((a, b) => b.g - a.g);
+
+  return {
+    chrono,
+    timeline,
+    total: chrono.length,
+    wins,
+    draws,
+    losses,
+    winPct: chrono.length ? pct(wins, chrono.length) : 0,
+    netElo,
+    startRating,
+    endRating,
+    totalSec,
+    avgAccuracy: accCount > 0 ? Math.round((accSum / accCount) * 10) / 10 : null,
+    sessions,
+    afterLossG,
+    afterLossW,
+    afterWinG,
+    afterWinW,
+    byColor,
+    byTimeClass,
+    openings
+  };
+}
+
+function buildDailyCoachPayload(dateIso, stats) {
+  const withPgn = stats.chrono.filter((g) => g.pgn && g.pgn.trim().length > 10);
+  const losses = withPgn.filter((g) => g.result === 'loss').slice(0, 4);
+  const wins = withPgn.filter((g) => g.result === 'win').slice(0, 2);
+  const notable = [...losses, ...wins].slice(0, 6);
+
+  return {
+    date: dateIso,
+    localToday: getTodayIso(),
+    dayLabel: formatDayHeading(dateIso),
+    totalGames: stats.total,
+    record: {
+      wins: stats.wins,
+      draws: stats.draws,
+      losses: stats.losses,
+      winPct: stats.winPct
+    },
+    netElo: stats.netElo,
+    ratingRange: { start: stats.startRating, end: stats.endRating },
+    totalMinutesPlayed: Math.round(stats.totalSec / 60),
+    avgAccuracy: stats.avgAccuracy,
+    sessions: stats.sessions,
+    tilt: {
+      afterWinPct: stats.afterWinG ? pct(stats.afterWinW, stats.afterWinG) : null,
+      afterWinGames: stats.afterWinG,
+      afterLossPct: stats.afterLossG ? pct(stats.afterLossW, stats.afterLossG) : null,
+      afterLossGames: stats.afterLossG
+    },
+    byColor: stats.byColor,
+    byTimeClass: stats.byTimeClass,
+    topOpenings: stats.openings.slice(0, 6),
+    notableGames: notable.map((g) => ({
+      gameId: g.id,
+      timeClass: g.timeClass,
+      color: g.color,
+      result: g.result,
+      termination: g.termination,
+      myRating: g.myRating,
+      oppName: g.oppName,
+      oppRating: g.oppRating,
+      opening: `${g.eco || ''} ${g.openingName || ''}`.trim(),
+      moves: g.moves,
+      myAccuracy: g.myAccuracy ?? null,
+      plies: extractPliesFromPgn(g.pgn, 64)
+    }))
+  };
+}
+
+function renderDailyCoachHtml(dateIso, stats, lastCompletedIso) {
+  const todayIso = getTodayIso();
+  const isComplete = dateIso < todayIso;
+
+  if (!isComplete) {
+    return `
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1">
+          <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-full px-2.5 py-0.5">
+            <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+            Day in progress
+          </div>
+          <p class="text-xs sm:text-sm text-slate-300">
+            Daily Coach unlocks automatically once today is complete. Switch to any past day to get an end-of-day coaching recap.
+          </p>
+        </div>
+        ${
+          lastCompletedIso
+            ? `<button type="button" id="daily-jump-completed-btn" data-date="${lastCompletedIso}" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                 Review ${escapeHtml(formatDayHeading(lastCompletedIso))}
+               </button>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  if (stats.total === 0) {
+    return `
+      <p class="text-xs sm:text-sm text-slate-400">
+        No games matched your current filters on this day, so there is nothing to coach yet.
+      </p>
+    `;
+  }
+
+  const session = getCloudSession();
+  if (!session) {
+    return `
+      <p class="text-xs sm:text-sm text-slate-400">
+        Sign in with Google to generate and save your daily chess coaching recap.
+      </p>
+    `;
+  }
+
+  const cached = dailyCoachCache.get(dateIso);
+  if (dailyBusy) {
+    return `
+      <div class="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-300 py-2">
+        <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
+        <span>Analyzing your games from ${escapeHtml(formatDayHeading(dateIso))}…</span>
+      </div>
+    `;
+  }
+
+  if (!cached || !cached.coaching) {
+    return `
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1">
+          <div class="text-sm font-semibold text-white">End-of-Day Coach Recap Ready</div>
+          <p class="text-xs text-slate-400">
+            Get a personalized breakdown of what worked, your main leak, tilt check, and one concrete focus for tomorrow — saved forever once generated.
+          </p>
+        </div>
+        <button type="button" id="daily-coach-generate-btn" class="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          Generate Daily Coach
+        </button>
+      </div>
+    `;
+  }
+
+  const c = cached.coaching;
+  const momentsHtml = Array.isArray(c.notableMoments) && c.notableMoments.length > 0
+    ? `
+      <div class="space-y-2 pt-2 border-t border-slate-800/80">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Key Moments</div>
+        <div class="space-y-2">
+          ${c.notableMoments
+            .map(
+              (m) => `
+              <div class="rounded-xl bg-board-950/70 border border-slate-800 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="space-y-0.5 min-w-0">
+                  <div class="text-xs font-semibold text-white">${escapeHtml(m.title || 'Key Moment')}</div>
+                  <div class="text-xs text-slate-300 leading-relaxed">${escapeHtml(m.note || '')}</div>
+                </div>
+                ${
+                  m.gameId
+                    ? `<button type="button" class="daily-moment-jump shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition cursor-pointer" data-game-id="${escapeHtml(m.gameId)}" data-ply="${Number(m.ply) || 0}">
+                         <i data-lucide="grid-3x3" class="w-3 h-3"></i>
+                         ${escapeHtml(m.moveLabel || 'Inspect')}
+                       </button>`
+                    : ''
+                }
+              </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  return `
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="text-sm sm:text-base font-bold text-white">${escapeHtml(c.headline || 'Daily Recap')}</div>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">${escapeHtml(c.summary || '')}</p>
+        </div>
+        <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Saved</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="rounded-xl bg-emerald-500/5 border border-emerald-500/20 p-3">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 mb-1">What Worked</div>
+          <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(c.whatWorked || '')}</p>
+        </div>
+        <div class="rounded-xl bg-rose-500/5 border border-rose-500/20 p-3">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-rose-400 mb-1">Main Leak</div>
+          <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(c.mainLeak || '')}</p>
+        </div>
+        <div class="rounded-xl bg-amber-500/5 border border-amber-500/20 p-3">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-amber-300 mb-1">Pace &amp; Tilt</div>
+          <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(c.tiltNote || '')}</p>
+        </div>
+        <div class="rounded-xl bg-sky-500/5 border border-sky-500/20 p-3">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-300 mb-1">Next Session Focus</div>
+          <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(c.tomorrowFocus || '')}</p>
+        </div>
+      </div>
+
+      ${momentsHtml}
+    </div>
+  `;
+}
+
+async function ensureSavedDailyCoachLoaded(dateIso) {
+  if (dateIso >= getTodayIso()) return;
+  if (dailyCoachCache.has(dateIso)) return;
+  if (!getCloudSession()) return;
+
+  dailyCoachCache.set(dateIso, { coaching: null, loaded: true });
+  try {
+    const res = await fetchSavedDailyAiCoach(dateIso);
+    if (res?.coaching) {
+      dailyCoachCache.set(dateIso, {
+        coaching: res.coaching,
+        createdAt: res.createdAt || null,
+        loaded: true
+      });
+      if (state.settings.activeTab === 'today' && selectedDayIso === dateIso) {
+        renderTodayTab();
+      }
+    }
+  } catch {
+    // Allow retry if network failed
+    dailyCoachCache.delete(dateIso);
+  }
+}
+
+async function generateDailyCoachForSelectedDay() {
+  if (dailyBusy || !selectedDayIso) return;
+  const dateIso = selectedDayIso;
+  if (dateIso >= getTodayIso()) {
+    showToast('Daily Coach is available once the day is complete.', 'info');
+    return;
+  }
+
+  const allGames = getBaseGamesForDailyView();
+  const deltaMap = buildEloDeltaMap(getActiveSourceGames());
+  const dayGames = allGames.filter((g) => toLocalIsoDate(g.endTime) === dateIso);
+  if (dayGames.length === 0) return;
+
+  const stats = buildDailyStats(dayGames, deltaMap);
+  const payload = buildDailyCoachPayload(dateIso, stats);
+
+  dailyBusy = true;
+  renderTodayTab();
+  try {
+    const res = await requestDailyAiCoach(payload);
+    if (res?.coaching) {
+      dailyCoachCache.set(dateIso, {
+        coaching: res.coaching,
+        createdAt: res.createdAt || new Date().toISOString(),
+        loaded: true
+      });
+      showToast(res.cached ? 'Loaded saved daily coaching' : 'Daily coaching ready!', 'success');
+    } else {
+      showToast('Could not generate daily coaching.', 'error');
+    }
+  } catch (err) {
+    showToast(err?.message || 'Failed to generate daily coaching', 'error');
+  } finally {
+    dailyBusy = false;
+    renderTodayTab();
+  }
+}
+
+export function setSelectedDayIso(iso) {
+  const today = getTodayIso();
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    selectedDayIso = today;
+  } else {
+    selectedDayIso = iso > today ? today : iso;
+  }
+  renderTodayTab();
+}
+
+export function bindTodayTabEvents() {
+  if (bound) return;
+  bound = true;
+
+  document.getElementById('today-prev-day-btn')?.addEventListener('click', () => {
+    const cur = selectedDayIso || getTodayIso();
+    setSelectedDayIso(shiftLocalIsoDate(cur, -1));
+  });
+
+  document.getElementById('today-next-day-btn')?.addEventListener('click', () => {
+    const cur = selectedDayIso || getTodayIso();
+    const next = shiftLocalIsoDate(cur, 1);
+    if (next <= getTodayIso()) setSelectedDayIso(next);
+  });
+
+  document.getElementById('today-date-input')?.addEventListener('change', (e) => {
+    if (e.target.value) setSelectedDayIso(e.target.value);
+  });
+
+  document.getElementById('today-jump-today-btn')?.addEventListener('click', () => {
+    setSelectedDayIso(getTodayIso());
+  });
+
+  document.getElementById('tab-today')?.addEventListener('click', (e) => {
+    const genBtn = e.target.closest('#daily-coach-generate-btn');
+    if (genBtn) {
+      void generateDailyCoachForSelectedDay();
+      return;
+    }
+
+    const jumpDateBtn = e.target.closest('#daily-jump-completed-btn, #today-jump-last-active-btn');
+    if (jumpDateBtn) {
+      const targetDate = jumpDateBtn.getAttribute('data-date');
+      if (targetDate) setSelectedDayIso(targetDate);
+      return;
+    }
+
+    const momentBtn = e.target.closest('.daily-moment-jump');
+    if (momentBtn) {
+      const gid = momentBtn.getAttribute('data-game-id');
+      const ply = parseInt(momentBtn.getAttribute('data-ply') || '0', 10);
+      const game = getActiveSourceGames().find((g) => g.id === gid);
+      if (game) {
+        openGameInAnalyzer(game, callbacks.renderAll);
+        if (ply > 0) {
+          setTimeout(() => replayAnalyzerPly(ply), 80);
+        }
+      }
+      return;
+    }
+
+    const analyzeBtn = e.target.closest('.daily-analyze-game-btn');
+    if (analyzeBtn) {
+      const gid = analyzeBtn.getAttribute('data-game-id');
+      const game = getActiveSourceGames().find((g) => g.id === gid);
+      if (game) {
+        openGameInAnalyzer(game, callbacks.renderAll);
+      }
+    }
+  });
+}
+
+export function renderTodayTab() {
+  const container = document.getElementById('tab-today');
+  if (!container) return;
+
+  const todayIso = getTodayIso();
+  if (!selectedDayIso) selectedDayIso = todayIso;
+  if (selectedDayIso > todayIso) selectedDayIso = todayIso;
+
+  const allGames = getBaseGamesForDailyView();
+  const deltaMap = buildEloDeltaMap(getActiveSourceGames());
+  const dayGames = allGames.filter((g) => toLocalIsoDate(g.endTime) === selectedDayIso);
+  const stats = buildDailyStats(dayGames, deltaMap);
+  const lastActiveIso = findMostRecentActiveDay(allGames);
+  const lastCompletedIso = findMostRecentActiveDay(allGames, { completedOnly: true });
+
+  // Header & Date Controls
+  const headingEl = document.getElementById('today-day-heading');
+  const dateInput = document.getElementById('today-date-input');
+  const nextBtn = document.getElementById('today-next-day-btn');
+  const jumpTodayBtn = document.getElementById('today-jump-today-btn');
+
+  if (headingEl) headingEl.textContent = formatDayHeading(selectedDayIso);
+  if (dateInput) {
+    dateInput.max = todayIso;
+    if (dateInput.value !== selectedDayIso) dateInput.value = selectedDayIso;
+  }
+  if (nextBtn) {
+    const isToday = selectedDayIso >= todayIso;
+    nextBtn.disabled = isToday;
+    nextBtn.classList.toggle('opacity-40', isToday);
+    nextBtn.classList.toggle('cursor-not-allowed', isToday);
+  }
+  if (jumpTodayBtn) {
+    jumpTodayBtn.classList.toggle('hidden', selectedDayIso === todayIso);
+  }
+
+  // KPI Cards
+  const recordEl = document.getElementById('today-kpi-record');
+  const recordSubEl = document.getElementById('today-kpi-record-sub');
+  const eloEl = document.getElementById('today-kpi-elo');
+  const eloSubEl = document.getElementById('today-kpi-elo-sub');
+  const timeEl = document.getElementById('today-kpi-time');
+  const timeSubEl = document.getElementById('today-kpi-time-sub');
+  const tiltEl = document.getElementById('today-kpi-tilt');
+  const tiltSubEl = document.getElementById('today-kpi-tilt-sub');
+
+  if (recordEl) recordEl.textContent = stats.total ? `${stats.wins}–${stats.draws}–${stats.losses}` : '0–0–0';
+  if (recordSubEl) {
+    recordSubEl.textContent = stats.total
+      ? `${stats.winPct}% win rate · ${stats.total} game${stats.total === 1 ? '' : 's'}`
+      : 'No games played';
+  }
+
+  if (eloEl && eloSubEl) {
+    if (state.settings.zenMode) {
+      eloEl.textContent = 'Zen';
+      eloEl.className = 'text-2xl sm:text-3xl font-bold text-slate-300';
+      eloSubEl.textContent = 'Ratings hidden';
+    } else if (!stats.total) {
+      eloEl.textContent = '—';
+      eloEl.className = 'text-2xl sm:text-3xl font-bold text-slate-400';
+      eloSubEl.textContent = 'No rated games';
+    } else {
+      const sign = stats.netElo > 0 ? '+' : '';
+      eloEl.textContent = `${sign}${stats.netElo}`;
+      eloEl.className = `text-2xl sm:text-3xl font-bold ${
+        stats.netElo > 0 ? 'text-emerald-400' : stats.netElo < 0 ? 'text-rose-400' : 'text-slate-200'
+      }`;
+      eloSubEl.textContent =
+        stats.startRating && stats.endRating
+          ? `${stats.startRating} → ${stats.endRating}`
+          : 'Unrated / mixed';
+    }
+  }
+
+  if (timeEl) timeEl.textContent = stats.totalSec > 0 ? formatDuration(stats.totalSec) : '—';
+  if (timeSubEl) {
+    timeSubEl.textContent =
+      stats.avgAccuracy !== null
+        ? `Avg accuracy ${stats.avgAccuracy}%`
+        : stats.total > 0
+          ? `${stats.byColor.white.w + stats.byColor.white.d + stats.byColor.white.l}W / ${stats.byColor.black.w + stats.byColor.black.d + stats.byColor.black.l}B`
+          : 'Time at the board';
+  }
+
+  if (tiltEl && tiltSubEl) {
+    if (stats.afterLossG > 0) {
+      const afterLossPct = pct(stats.afterLossW, stats.afterLossG);
+      tiltEl.textContent = `${afterLossPct}%`;
+      tiltSubEl.textContent = `After loss (${stats.afterLossW}/${stats.afterLossG}) · ${stats.sessions} sess`;
+    } else {
+      tiltEl.textContent = stats.sessions ? `${stats.sessions}` : '0';
+      tiltSubEl.textContent = stats.sessions === 1 ? '1 session · no tilt streak' : `${stats.sessions} sessions`;
+    }
+  }
+
+  // Daily Coach Card
+  const coachBody = document.getElementById('today-daily-coach-body');
+  if (coachBody) {
+    coachBody.innerHTML = renderDailyCoachHtml(selectedDayIso, stats, lastCompletedIso);
+  }
+  if (selectedDayIso < todayIso && stats.total > 0) {
+    void ensureSavedDailyCoachLoaded(selectedDayIso);
+  }
+
+  // Breakdown Strip (Color + Top Openings)
+  const breakdownEl = document.getElementById('today-breakdown-strip');
+  if (breakdownEl) {
+    if (!stats.total) {
+      breakdownEl.classList.add('hidden');
+    } else {
+      breakdownEl.classList.remove('hidden');
+      const wTotal = stats.byColor.white.w + stats.byColor.white.d + stats.byColor.white.l;
+      const bTotal = stats.byColor.black.w + stats.byColor.black.d + stats.byColor.black.l;
+      const openingPills = stats.openings
+        .slice(0, 4)
+        .map(
+          (op) => `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-board-950/70 border border-slate-800 text-xs text-slate-300">
+            <span class="w-2 h-2 rounded-full ${op.color === 'white' ? 'bg-slate-100' : 'bg-slate-600 border border-slate-400'}"></span>
+            <span class="truncate max-w-[140px]">${escapeHtml(op.name)}</span>
+            <span class="text-slate-400 font-semibold">${op.w}-${op.d}-${op.l}</span>
+          </span>`
+        )
+        .join('');
+
+      breakdownEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/70 border border-slate-700 text-xs text-slate-200 font-medium">
+            <span class="w-2 h-2 rounded-full bg-white"></span>
+            White ${stats.byColor.white.w}-${stats.byColor.white.d}-${stats.byColor.white.l}${wTotal ? ` (${pct(stats.byColor.white.w, wTotal)}%)` : ''}
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/70 border border-slate-700 text-xs text-slate-200 font-medium">
+            <span class="w-2 h-2 rounded-full bg-slate-600 border border-slate-400"></span>
+            Black ${stats.byColor.black.w}-${stats.byColor.black.d}-${stats.byColor.black.l}${bTotal ? ` (${pct(stats.byColor.black.w, bTotal)}%)` : ''}
+          </span>
+          ${openingPills}
+        </div>
+      `;
+    }
+  }
+
+  // Chronological Game Timeline
+  const listEl = document.getElementById('today-games-list');
+  if (listEl) {
+    if (!stats.total) {
+      listEl.innerHTML = `
+        <div class="text-center py-8 space-y-3">
+          <p class="text-sm text-slate-400">No games recorded on ${escapeHtml(formatDayHeading(selectedDayIso))}.</p>
+          ${
+            lastActiveIso && lastActiveIso !== selectedDayIso
+              ? `<button type="button" id="today-jump-last-active-btn" data-date="${lastActiveIso}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+                   <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>
+                   Jump to last active day (${escapeHtml(formatDayHeading(lastActiveIso))})
+                 </button>`
+              : ''
+          }
+        </div>
+      `;
+    } else {
+      listEl.innerHTML = stats.timeline
+        .map(({ game: g, delta, ts, breakMs, isNewSession }, idx) => {
+          const resBadge =
+            g.result === 'win'
+              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+              : g.result === 'draw'
+                ? 'bg-slate-500/15 text-slate-300 border-slate-500/30'
+                : 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+          const deltaText =
+            state.settings.zenMode || !g.rated
+              ? ''
+              : `<span class="text-xs font-semibold ${delta > 0 ? 'text-emerald-400' : delta < 0 ? 'text-rose-400' : 'text-slate-400'}">${delta > 0 ? '+' : ''}${delta}</span>`;
+          const divider =
+            idx > 0 && isNewSession && breakMs !== null
+              ? `<div class="flex items-center gap-2 py-1 text-[11px] text-slate-500">
+                   <div class="h-px flex-1 bg-slate-800"></div>
+                   <span>New session · ${formatDuration(Math.round(breakMs / 1000))} break</span>
+                   <div class="h-px flex-1 bg-slate-800"></div>
+                 </div>`
+              : '';
+          return `
+            ${divider}
+            <div class="rounded-xl bg-board-950/70 border border-slate-800/90 p-3 flex items-center justify-between gap-3">
+              <div class="min-w-0 space-y-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold uppercase border ${resBadge}">${escapeHtml(g.result)}</span>
+                  ${deltaText}
+                  <span class="text-xs font-semibold text-white truncate">vs ${escapeHtml(g.oppName || 'Opponent')}</span>
+                  ${!state.settings.zenMode && g.oppRating ? `<span class="text-[11px] text-slate-400">(${g.oppRating})</span>` : ''}
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                  <span>${escapeHtml(formatClockTime(g.endTime))}</span>
+                  <span>·</span>
+                  <span class="uppercase">${escapeHtml(g.timeClass)}</span>
+                  <span>·</span>
+                  <span class="truncate max-w-[180px]">${escapeHtml((g.openingName || '').split(':')[0] || 'Opening')}</span>
+                  ${ts?.totalSec ? `<span>· ${formatDuration(ts.totalSec)}</span>` : ''}
+                  ${typeof g.myAccuracy === 'number' ? `<span>· ${g.myAccuracy}% acc</span>` : ''}
+                </div>
+              </div>
+              <button type="button" class="daily-analyze-game-btn shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer" data-game-id="${escapeHtml(g.id)}">
+                <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i>
+                Analyze
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  refreshIcons();
+}

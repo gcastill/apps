@@ -188,6 +188,21 @@ export function getGameTimeStats(game) {
   return computed;
 }
 
+export function getGameStartTimeMs(game) {
+  if (!game || !Number.isFinite(game.endTime)) return 0;
+  const ts = getGameTimeStats(game);
+  if (ts && Number.isFinite(ts.totalSec) && ts.totalSec > 0) {
+    return game.endTime - ts.totalSec * 1000;
+  }
+  return game.endTime;
+}
+
+export function getBreakBetweenGamesMs(prevGame, currGame) {
+  if (!prevGame || !currGame) return Infinity;
+  const currStart = getGameStartTimeMs(currGame);
+  return Math.max(0, currStart - prevGame.endTime);
+}
+
 export function formatDuration(totalSec) {
   if (!Number.isFinite(totalSec) || totalSec <= 0) return '0s';
   const s = Math.round(totalSec);

@@ -137,6 +137,10 @@ export class AppsApiStack extends cdk.Stack {
         methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       },
       {
+        path: '/ai/chess-daily',
+        methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      },
+      {
         path: '/ai/chess-game',
         methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       },

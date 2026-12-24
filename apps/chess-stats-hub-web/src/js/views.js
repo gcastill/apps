@@ -18,7 +18,7 @@ import {
   getFilteredGames
 } from './utils.js';
 import { openDrilldown } from './drilldown.js';
-import { getGameTimeStats, formatDuration, formatMoveSeconds } from './time-stats.js';
+import { getGameTimeStats, getBreakBetweenGamesMs, formatDuration, formatMoveSeconds } from './time-stats.js';
 
 export function renderAccountsGrid() {
   const grid = document.getElementById('accounts-grid');
@@ -1350,7 +1350,7 @@ export function renderTimeTiltTab(games) {
       if (g.result === 'win') dw.w++;
     }
 
-    if (prevGame && g.endTime - prevGame.endTime <= SESSION_GAP_MS) {
+    if (prevGame && getBreakBetweenGamesMs(prevGame, g) <= SESSION_GAP_MS) {
       sessionIdx++;
       if (prevGame.result === 'win') {
         afterWinGames.push(g);

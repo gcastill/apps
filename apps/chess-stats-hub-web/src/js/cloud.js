@@ -349,6 +349,20 @@ export async function requestGameAiCoach(payload) {
   });
 }
 
+export async function fetchSavedDailyAiCoach(dateIso) {
+  if (!dateIso) return null;
+  return authedApiFetch(`/ai/chess-daily?date=${encodeURIComponent(dateIso)}`, {
+    method: 'GET'
+  });
+}
+
+export async function requestDailyAiCoach(payload) {
+  return authedApiFetch('/ai/chess-daily', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function signOutCloud() {
   if (saveTimer) {
     clearTimeout(saveTimer);

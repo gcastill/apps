@@ -99,6 +99,22 @@ export interface WeeklyCoachResponse {
   studyPlan: string[];
 }
 
+export interface DailyCoachResponse {
+  headline: string;
+  summary: string;
+  whatWorked: string;
+  mainLeak: string;
+  tiltNote: string;
+  tomorrowFocus: string;
+  notableMoments: Array<{
+    title: string;
+    note: string;
+    gameId?: string;
+    ply?: number;
+    moveLabel?: string;
+  }>;
+}
+
 export interface GameCoachResponse {
   verdict: string;
   openingReview: string;
@@ -162,6 +178,62 @@ export async function generateWeeklyChessCoach(
   };
 
   return callGeminiJson<WeeklyCoachResponse>(
+    systemInstruction,
+    userPrompt,
+    schema
+  );
+}
+
+export async function generateDailyChessCoach(
+  payload: unknown
+): Promise<DailyCoachResponse> {
+  const systemInstruction = [
+    'You are a sharp, encouraging chess coach writing a concise end-of-day recap for a single completed day of chess.',
+    'Reference the player’s actual games, openings, rating swing, clock/tilt patterns, and opponents from that day.',
+    'Whenever you highlight a moment from `notableGames`, include its exact `gameId`, exact 1-based `ply` from that game’s `plies` list, and `moveLabel` (e.g., "12... Qxe4") so the user can tap to jump directly to that move on the board.',
+    'Never invent moves, openings, ratings, or gameIds not present in the input. Keep every section punchy, practical, and easy to scan on mobile.',
+  ].join(' ');
+
+  const userPrompt = `Write a daily chess coaching recap for this completed day:\n\n${JSON.stringify(
+    payload
+  )}`;
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      headline: { type: 'STRING' },
+      summary: { type: 'STRING' },
+      whatWorked: { type: 'STRING' },
+      mainLeak: { type: 'STRING' },
+      tiltNote: { type: 'STRING' },
+      tomorrowFocus: { type: 'STRING' },
+      notableMoments: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            note: { type: 'STRING' },
+            gameId: { type: 'STRING' },
+            ply: { type: 'INTEGER' },
+            moveLabel: { type: 'STRING' },
+          },
+          required: ['title', 'note'],
+        },
+      },
+    },
+    required: [
+      'headline',
+      'summary',
+      'whatWorked',
+      'mainLeak',
+      'tiltNote',
+      'tomorrowFocus',
+      'notableMoments',
+    ],
+  };
+
+  return callGeminiJson<DailyCoachResponse>(
     systemInstruction,
     userPrompt,
     schema

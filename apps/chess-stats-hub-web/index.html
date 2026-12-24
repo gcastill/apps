@@ -171,6 +171,10 @@
       <!-- Tabs Row -->
       <div id="web-tabs-row" class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Analytics Views">
+          <button type="button" role="tab" data-tab="today" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="calendar-days" class="w-4 h-4"></i>
+            <span>Today</span>
+          </button>
           <button type="button" role="tab" data-tab="overview" aria-selected="true" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
             <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
             <span>Overview</span>
@@ -246,6 +250,88 @@
         </button>
       </div>
     </section>
+
+    <!-- TAB 0: TODAY / DAILY BREAKDOWN -->
+    <div id="tab-today" class="hidden space-y-4">
+      <!-- Active Day Selector Bar -->
+      <div class="glass-card rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center justify-between sm:justify-start gap-2">
+          <button id="today-prev-day-btn" type="button" class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-board-950/80 border border-slate-800 hover:border-slate-600 text-slate-200 transition cursor-pointer" aria-label="Previous day">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <div class="text-center sm:text-left min-w-[160px]">
+            <div class="text-[10px] uppercase tracking-wider font-semibold text-emerald-400">Daily Breakdown</div>
+            <div id="today-day-heading" class="text-sm sm:text-base font-bold text-white">Today</div>
+          </div>
+          <button id="today-next-day-btn" type="button" class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-board-950/80 border border-slate-800 hover:border-slate-600 text-slate-200 transition cursor-pointer" aria-label="Next day">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="today-date-input" type="date" class="flex-1 sm:flex-none bg-board-950/80 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer" aria-label="Choose active day" />
+          <button id="today-jump-today-btn" type="button" class="hidden px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+            Today
+          </button>
+        </div>
+      </div>
+
+      <!-- Daily KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Record</span>
+            <i data-lucide="trophy" class="w-4 h-4 text-emerald-400"></i>
+          </div>
+          <div id="today-kpi-record" class="text-2xl sm:text-3xl font-bold text-white">0–0–0</div>
+          <div id="today-kpi-record-sub" class="text-xs text-slate-400 mt-1">No games played</div>
+        </div>
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Net ELO</span>
+            <i data-lucide="trending-up" class="w-4 h-4 text-sky-400"></i>
+          </div>
+          <div id="today-kpi-elo" class="text-2xl sm:text-3xl font-bold text-slate-400">—</div>
+          <div id="today-kpi-elo-sub" class="text-xs text-slate-400 mt-1">No rated games</div>
+        </div>
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Time Played</span>
+            <i data-lucide="clock" class="w-4 h-4 text-amber-400"></i>
+          </div>
+          <div id="today-kpi-time" class="text-2xl sm:text-3xl font-bold text-white">—</div>
+          <div id="today-kpi-time-sub" class="text-xs text-slate-400 mt-1">Time at the board</div>
+        </div>
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Tilt / Sessions</span>
+            <i data-lucide="flame" class="w-4 h-4 text-rose-400"></i>
+          </div>
+          <div id="today-kpi-tilt" class="text-2xl sm:text-3xl font-bold text-white">0</div>
+          <div id="today-kpi-tilt-sub" class="text-xs text-slate-400 mt-1">0 sessions</div>
+        </div>
+      </div>
+
+      <!-- Daily Coach Card -->
+      <div class="glass-card rounded-2xl p-4 border border-emerald-500/20 space-y-3">
+        <div class="flex items-center gap-2">
+          <i data-lucide="sparkles" class="w-4 h-4 text-emerald-400"></i>
+          <h3 class="text-sm font-bold text-white">Daily Coach Feedback</h3>
+        </div>
+        <div id="today-daily-coach-body"></div>
+      </div>
+
+      <!-- Color & Openings Breakdown Strip -->
+      <div id="today-breakdown-strip" class="hidden glass-card rounded-2xl p-3.5"></div>
+
+      <!-- Day's Games Timeline -->
+      <div class="glass-card rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">Games Played</h3>
+          <span class="text-[11px] text-slate-400">Chronological · 45m session breaks</span>
+        </div>
+        <div id="today-games-list" class="space-y-2.5"></div>
+      </div>
+    </div>
 
     <!-- TAB 1: OVERVIEW -->
     <div id="tab-overview" class="space-y-5">

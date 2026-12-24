@@ -36,7 +36,7 @@ const APP_ORIGIN = 'https://chess-stats-hub.twistedmixes.workers.dev';
 const APP_URL = `${APP_ORIGIN}/?app=1`;
 const WEB_SESSION_STORAGE_KEY = 'chess_stats_hub_cloud_session_v1';
 
-type WebTabKey = 'overview' | 'coach' | 'openings' | 'timetilt' | 'games' | 'analyzer';
+type WebTabKey = 'today' | 'overview' | 'coach' | 'openings' | 'timetilt' | 'games' | 'analyzer';
 
 interface NativeUiState {
   authenticated: boolean;
@@ -67,9 +67,10 @@ const TABS: Array<{
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
 }> = [
+  { key: 'today', label: 'Today', icon: 'today' },
   { key: 'overview', label: 'Overview', icon: 'stats-chart' },
   { key: 'openings', label: 'Openings', icon: 'book' },
-  { key: 'timetilt', label: 'Time & Tilt', icon: 'timer' },
+  { key: 'timetilt', label: 'Tilt', icon: 'timer' },
   { key: 'games', label: 'Games', icon: 'list' },
   { key: 'analyzer', label: 'Analyzer', icon: 'grid' },
 ];

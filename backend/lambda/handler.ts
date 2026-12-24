@@ -6,6 +6,7 @@ import { isEmailAllowed } from './allowlist';
 import { query } from './db';
 import {
   GEMINI_MODEL,
+  generateDailyChessCoach,
   generateGameChessCoach,
   generateWeeklyChessCoach,
   generateWorkoutCoach,
@@ -774,6 +775,102 @@ export async function handler(
         nextRefreshAt: new Date(
           Date.parse(createdAt) + WEEKLY_COOLDOWN_MS
         ).toISOString(),
+      });
+    }
+
+    // GET /ai/chess-daily?date=YYYY-MM-DD — Load persisted Daily AI Coach insight (zero AI calls)
+    if (method === 'GET' && rawPath === '/ai/chess-daily') {
+      const dateStr = event.queryStringParameters?.date?.trim() ?? '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        return jsonResponse(400, { error: 'Invalid or missing date (expected YYYY-MM-DD)' });
+      }
+      const insightKey = `daily:${dateStr}`;
+      const res = await query<AiInsightRow>(
+        `SELECT insight_key, kind, model, payload, created_at
+         FROM ai_insights
+         WHERE user_id = $1 AND insight_key = $2`,
+        [user.userId, insightKey]
+      );
+      if (res.rows.length === 0) {
+        return jsonResponse(200, { coaching: null, cached: false, date: dateStr });
+      }
+      const row = res.rows[0];
+      return jsonResponse(200, {
+        coaching: row.payload,
+        cached: true,
+        date: dateStr,
+        model: row.model,
+        createdAt: row.created_at,
+      });
+    }
+
+    // POST /ai/chess-daily — End-of-day Chess Coaching for a completed day (persisted forever per date)
+    if (method === 'POST' && rawPath === '/ai/chess-daily') {
+      const body = parseJsonBody<Record<string, unknown>>(event.body);
+      const dateStr = typeof body?.date === 'string' ? body.date.trim() : '';
+      if (!body || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        return jsonResponse(400, { error: 'Missing valid date (YYYY-MM-DD)' });
+      }
+      const localToday = typeof body.localToday === 'string' ? body.localToday.trim() : '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(localToday) && dateStr >= localToday) {
+        return jsonResponse(400, {
+          error: 'Daily coaching is only available for completed days.',
+        });
+      }
+
+      const insightKey = `daily:${dateStr}`;
+      const forceRefresh = body.forceRefresh === true;
+      if (!forceRefresh) {
+        const existing = await query<AiInsightRow>(
+          `SELECT insight_key, kind, model, payload, created_at
+           FROM ai_insights
+           WHERE user_id = $1 AND insight_key = $2`,
+          [user.userId, insightKey]
+        );
+        if (existing.rows.length > 0) {
+          const row = existing.rows[0];
+          return jsonResponse(200, {
+            coaching: row.payload,
+            cached: true,
+            date: dateStr,
+            model: row.model,
+            createdAt: row.created_at,
+          });
+        }
+      }
+
+      const recentCount = await query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt
+         FROM ai_insights
+         WHERE user_id = $1
+           AND kind = 'chess_daily'
+           AND created_at >= NOW() - INTERVAL '24 hours'`,
+        [user.userId]
+      );
+      if (Number(recentCount.rows[0]?.cnt ?? 0) >= MAX_NEW_GAME_COACH_PER_24H) {
+        return jsonResponse(429, {
+          error: `Daily coaching generation limit reached (${MAX_NEW_GAME_COACH_PER_24H}/day). Already-generated days remain available anytime.`,
+        });
+      }
+
+      const coaching = await generateDailyChessCoach(body);
+      await upsertUser(user);
+      const saved = await query<{ created_at: string }>(
+        `INSERT INTO ai_insights (user_id, insight_key, kind, model, payload, created_at)
+         VALUES ($1, $2, 'chess_daily', $3, $4::jsonb, NOW())
+         ON CONFLICT (user_id, insight_key) DO UPDATE SET
+           model = EXCLUDED.model,
+           payload = EXCLUDED.payload,
+           created_at = NOW()
+         RETURNING created_at`,
+        [user.userId, insightKey, GEMINI_MODEL, JSON.stringify(coaching)]
+      );
+      return jsonResponse(200, {
+        coaching,
+        cached: false,
+        date: dateStr,
+        model: GEMINI_MODEL,
+        createdAt: saved.rows[0]?.created_at ?? new Date().toISOString(),
       });
     }
 

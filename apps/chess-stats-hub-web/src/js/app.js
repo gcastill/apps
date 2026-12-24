@@ -65,6 +65,7 @@ import {
   pauseAnalyzerBackgroundWork
 } from './analyzer-ui.js';
 import { bindAiCoachEvents, loadSavedWeeklyCoach } from './ai-coach.js';
+import { bindTodayTabEvents, renderTodayTab } from './daily-view.js';
 
 function notifyNativeUiState() {
   if (typeof window === 'undefined' || !window.ReactNativeWebView) return;
@@ -102,7 +103,7 @@ function renderAll() {
     zenLabel.textContent = state.settings.zenMode ? 'Zen: On' : 'Zen Mode';
   }
 
-  const tabs = ['overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'];
+  const tabs = ['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'];
   tabs.forEach((t) => {
     const panel = document.getElementById(`tab-${t}`);
     if (panel) panel.classList.toggle('hidden', state.settings.activeTab !== t);
@@ -115,7 +116,8 @@ function renderAll() {
     pauseAnalyzerBackgroundWork();
   }
 
-  if (state.settings.activeTab === 'overview') renderOverview(games);
+  if (state.settings.activeTab === 'today') renderTodayTab();
+  else if (state.settings.activeTab === 'overview') renderOverview(games);
   else if (state.settings.activeTab === 'openings') renderOpeningsTab(games);
   else if (state.settings.activeTab === 'timetilt') renderTimeTiltTab(games);
   else if (state.settings.activeTab === 'games') renderGamesTab(games);
@@ -216,6 +218,7 @@ function bindEvents() {
   bindWdlZoomEvents();
   bindAnalyzerEvents(renderAll);
   bindAiCoachEvents(renderAll);
+  bindTodayTabEvents();
 
   // Tabs
   document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -452,10 +455,10 @@ function bindEvents() {
 
   // Time & Tilt Card drill-downs
   document.getElementById('tilt-card-after-win').addEventListener('click', () => {
-    openDrilldown('Games Played Right After a Win (<45m)', state.chartRefsData.afterWinGames || [], 'all');
+    openDrilldown('Games Played Right After a Win (<45m break)', state.chartRefsData.afterWinGames || [], 'all');
   });
   document.getElementById('tilt-card-after-loss').addEventListener('click', () => {
-    openDrilldown('Games Played Right After a Loss — Tilt Check (<45m)', state.chartRefsData.afterLossGames || [], 'all');
+    openDrilldown('Games Played Right After a Loss — Tilt Check (<45m break)', state.chartRefsData.afterLossGames || [], 'all');
   });
   document.getElementById('tilt-card-best-time').addEventListener('click', () => {
     const lbl = state.chartRefsData.bestTimeLabel || 'Best Time of Day';
@@ -638,7 +641,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 if (typeof window !== 'undefined') {
   window.__chessHubBridge = {
     switchTab(tab) {
-      if (!['overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;
+      if (!['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;
       state.settings.activeTab = tab;
       renderAll();
       window.scrollTo({ top: 0, behavior: 'instant' });

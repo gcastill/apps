@@ -18,7 +18,7 @@ import {
   refreshIcons,
   showToast
 } from './utils.js';
-import { getGameTimeStats } from './time-stats.js';
+import { getGameTimeStats, getBreakBetweenGamesMs } from './time-stats.js';
 import {
   applyGameReviewDiagnostics,
   classifyMoveFromEval,
@@ -116,13 +116,13 @@ function buildWeeklyPayload() {
     }
   }
 
-  // Tilt detection (consecutive games <= 45 min apart)
+  // Tilt detection (consecutive games with <= 45 min break between previous end and next start)
   let afterWinG = 0;
   let afterWinW = 0;
   let afterLossG = 0;
   let afterLossW = 0;
   for (let i = 1; i < chrono.length; i++) {
-    if (chrono[i].endTime - chrono[i - 1].endTime <= 45 * 60000) {
+    if (getBreakBetweenGamesMs(chrono[i - 1], chrono[i]) <= 45 * 60000) {
       if (chrono[i - 1].result === 'win') {
         afterWinG++;
         if (chrono[i].result === 'win') afterWinW++;
