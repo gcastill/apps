@@ -372,7 +372,8 @@ const ActiveWorkoutContent: React.FC<{
           onPress={timer.skipPrevious}
           accessibilityLabel="Previous interval"
         >
-          <Ionicons name="play-skip-back" size={26} color={COLORS.textPrimary} />
+          <Ionicons name="chevron-back" size={22} color={COLORS.textPrimary} />
+          <Text style={styles.skipBtnSub}>PREV</Text>
         </Pressable>
 
         <Pressable
@@ -397,7 +398,8 @@ const ActiveWorkoutContent: React.FC<{
           onPress={timer.skipNext}
           accessibilityLabel="Next interval"
         >
-          <Ionicons name="play-skip-forward" size={26} color={COLORS.textPrimary} />
+          <Ionicons name="chevron-forward" size={22} color={COLORS.textPrimary} />
+          <Text style={styles.skipBtnSub}>NEXT</Text>
         </Pressable>
       </View>
 
@@ -579,6 +581,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  skipBtnSub: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: COLORS.textSecondary,
+    letterSpacing: 0.4,
+    marginTop: -2,
   },
   playPauseBtn: {
     width: 86,

@@ -488,7 +488,8 @@ const ActiveTreadContent: React.FC<{
           onPress={timer.skipPrevious}
           accessibilityLabel="Previous interval"
         >
-          <Ionicons name="play-skip-back" size={25} color={COLORS.textPrimary} />
+          <Ionicons name="chevron-back" size={20} color={COLORS.textPrimary} />
+          <Text style={styles.skipBtnSub}>PREV</Text>
         </Pressable>
 
         <Pressable
@@ -513,7 +514,8 @@ const ActiveTreadContent: React.FC<{
           onPress={timer.skipNext}
           accessibilityLabel="Next interval"
         >
-          <Ionicons name="play-skip-forward" size={25} color={COLORS.textPrimary} />
+          <Ionicons name="chevron-forward" size={20} color={COLORS.textPrimary} />
+          <Text style={styles.skipBtnSub}>NEXT</Text>
         </Pressable>
       </View>
 
@@ -748,6 +750,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  skipBtnSub: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    letterSpacing: 0.6,
+    marginTop: -2,
   },
   playPauseBtn: {
     width: 80,

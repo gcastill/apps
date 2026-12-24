@@ -144,32 +144,38 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
 
   const handlePrev = () => {
     tapHaptic();
-    if (nativeSupported) {
+    if (spotifyConnected) {
+      void spotifyPreviousTrack().then((ok) => {
+        if (!ok && nativeSupported) mediaPreviousTrack();
+      });
+    } else if (nativeSupported) {
       mediaPreviousTrack();
-    } else if (spotifyConnected) {
-      void spotifyPreviousTrack();
     }
     scheduleRefresh();
   };
 
   const handlePlayPause = () => {
     tapHaptic();
-    const nextPlaying = !playing;
-    setPlaying(nextPlaying);
-    if (nativeSupported) {
+    const wasPlaying = playing;
+    setPlaying(!wasPlaying);
+    if (spotifyConnected) {
+      void spotifyPlayPause(wasPlaying).then((ok) => {
+        if (!ok && nativeSupported) mediaPlayPause();
+      });
+    } else if (nativeSupported) {
       mediaPlayPause();
-    } else if (spotifyConnected) {
-      void spotifyPlayPause(playing);
     }
     scheduleRefresh();
   };
 
   const handleNext = () => {
     tapHaptic();
-    if (nativeSupported) {
+    if (spotifyConnected) {
+      void spotifyNextTrack().then((ok) => {
+        if (!ok && nativeSupported) mediaNextTrack();
+      });
+    } else if (nativeSupported) {
       mediaNextTrack();
-    } else if (spotifyConnected) {
-      void spotifyNextTrack();
     }
     scheduleRefresh();
   };
@@ -309,18 +315,18 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
             style={({ pressed }) => [
               styles.playBtn,
               {
-                borderColor: `${accentColor}55`,
-                backgroundColor: `${accentColor}1F`,
+                borderColor: `${isSpotify ? SPOTIFY_GREEN : accentColor}66`,
+                backgroundColor: `${isSpotify ? SPOTIFY_GREEN : accentColor}22`,
               },
               pressed && styles.btnPressed,
             ]}
-            hitSlop={8}
+            hitSlop={4}
             accessibilityLabel={playing ? 'Pause music' : 'Play music'}
           >
             <Ionicons
               name={playing ? 'pause' : 'play'}
               size={18}
-              color={accentColor}
+              color={isSpotify ? SPOTIFY_GREEN : accentColor}
               style={!playing ? { marginLeft: 2 } : undefined}
             />
           </Pressable>
@@ -349,12 +355,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    marginTop: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
     borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: 'rgba(29, 185, 84, 0.35)',
   },
   trackWrap: {
     flex: 1,
