@@ -145,10 +145,16 @@ export async function dispatchRemoteMediaAction(action: string): Promise<void> {
     const ok = spotify ? await spotifyPreviousTrack() : false;
     if (!ok) mediaPreviousTrack();
   } else if (action === 'playPause') {
-    const wasPlaying =
-      getCachedSpotifyNowPlaying()?.isPlaying ?? isMediaMusicActive();
-    const ok = spotify ? await spotifyPlayPause(wasPlaying) : false;
-    if (!ok) mediaPlayPause();
+    if (spotify) {
+      // Fetch live playback state first so we never toggle with a stale cache
+      const live = await fetchSpotifyNowPlaying();
+      const wasPlaying =
+        live ? live.isPlaying : (getCachedSpotifyNowPlaying()?.isPlaying ?? isMediaMusicActive());
+      const ok = await spotifyPlayPause(wasPlaying);
+      if (!ok) mediaPlayPause();
+    } else {
+      mediaPlayPause();
+    }
   }
 
   if (spotify) {

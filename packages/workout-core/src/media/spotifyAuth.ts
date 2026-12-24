@@ -368,7 +368,13 @@ export async function spotifyPlayPause(
       method: 'PUT',
       headers: { authorization: `Bearer ${token}` },
     });
-    if (res.ok) return true;
+    if (res.ok) {
+      if (latestNowPlaying) {
+        latestNowPlaying = { ...latestNowPlaying, isPlaying: !currentlyPlaying };
+        notifySpotifyListeners();
+      }
+      return true;
+    }
 
     // When no active device is selected (404), pick an available device and start playback on it.
     if (!currentlyPlaying && res.status === 404) {

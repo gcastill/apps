@@ -905,17 +905,25 @@
     }
 
     function sendMediaActionToPhone(action, toastLabel) {
-      showRemoteToast(toastLabel);
       if (!castContext) {
+        showRemoteToast(toastLabel);
         remoteLog('send_media_skip', { action, reason: 'no_cast_context' });
         return;
       }
+      const senders = typeof castContext.getSenders === 'function' ? castContext.getSenders() : [];
+      if (senders.length === 0) {
+        showRemoteToast('📱 Phone disconnected — reopen app');
+        remoteLog('send_media_skip', { action, reason: 'no_connected_senders' });
+        return;
+      }
+      showRemoteToast(toastLabel);
       try {
-        castContext.sendCustomMessage(lastNamespace, lastSenderId, {
+        // Passing undefined broadcasts to all currently connected senders so a stale senderId never drops commands
+        castContext.sendCustomMessage(lastNamespace, undefined, {
           type: 'media',
           action,
         });
-        remoteLog('send_media', { action, ns: lastNamespace, hasSender: Boolean(lastSenderId) });
+        remoteLog('send_media', { action, ns: lastNamespace, senders: senders.length });
       } catch (err) {
         console.error('Failed to send media action:', err);
         remoteLog('send_media_err', { action, err: String(err) });
@@ -968,9 +976,8 @@
       }
     }
 
-    // Listen in capture phase on both window and document so CAF never swallows remote D-pad keys
+    // Listen in capture phase on window so CAF never swallows remote D-pad keys (and avoid duplicate fires)
     window.addEventListener('keydown', handleRemoteKey, true);
-    document.addEventListener('keydown', handleRemoteKey, true);
 
     function ensureRemoteFocus() {
       try {
