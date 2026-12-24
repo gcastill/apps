@@ -715,13 +715,26 @@
 
     let lastStripKey = '';
 
+    function remoteLog(event, detail) {
+      try {
+        const body = JSON.stringify({ event, ...(detail || {}) });
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon('/api/log', body);
+        } else {
+          fetch('/api/log', { method: 'POST', body, keepalive: true }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+
     // Prevent unhandled errors from crashing the Cast Web Receiver runtime.
     window.addEventListener('error', (e) => {
       console.error('Receiver error:', e.message);
+      remoteLog('error', { message: e.message, line: e.lineno, col: e.colno });
       e.preventDefault();
     });
     window.addEventListener('unhandledrejection', (e) => {
       console.error('Receiver rejection:', e.reason);
+      remoteLog('unhandledrejection', { reason: String(e.reason) });
       e.preventDefault();
     });
 
@@ -893,23 +906,35 @@
 
     function sendMediaActionToPhone(action, toastLabel) {
       showRemoteToast(toastLabel);
-      if (!castContext) return;
+      if (!castContext) {
+        remoteLog('send_media_skip', { action, reason: 'no_cast_context' });
+        return;
+      }
       try {
         castContext.sendCustomMessage(lastNamespace, lastSenderId, {
           type: 'media',
           action,
         });
+        remoteLog('send_media', { action, ns: lastNamespace, hasSender: Boolean(lastSenderId) });
       } catch (err) {
         console.error('Failed to send media action:', err);
+        remoteLog('send_media_err', { action, err: String(err) });
       }
     }
 
     let lastKeyAt = 0;
     function handleRemoteKey(e) {
-      const now = Date.now();
-      if (now - lastKeyAt < 180) return;
       const k = e.key || '';
       const kc = e.keyCode || 0;
+      remoteLog('keydown', {
+        key: k,
+        code: e.code || '',
+        keyCode: kc,
+        target: e.target ? e.target.tagName : '',
+        active: document.activeElement ? document.activeElement.tagName : '',
+      });
+      const now = Date.now();
+      if (now - lastKeyAt < 180) return;
       if (k === 'ArrowRight' || k === 'MediaTrackNext' || kc === 39 || kc === 176 || kc === 228) {
         lastKeyAt = now;
         e.preventDefault();
@@ -956,22 +981,46 @@
     }
 
     // Start Google Cast Web Receiver if running on a Chromecast
+    remoteLog('boot', {
+      hasCast: Boolean(window.cast && window.cast.framework),
+      ua: navigator.userAgent.slice(0, 120),
+    });
     if (window.cast && window.cast.framework) {
       const context = cast.framework.CastReceiverContext.getInstance();
       castContext = context;
+      let loggedFirstMsg = false;
       const onCastMessage = (ns) => (event) => {
         lastNamespace = ns;
         if (event && event.senderId) lastSenderId = event.senderId;
         ensureRemoteFocus();
         try {
           const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          if (!loggedFirstMsg) {
+            loggedFirstMsg = true;
+            remoteLog('first_cast_msg', { ns, type: data && data.type, appMode: data && data.appMode });
+          }
           renderState(data);
         } catch (err) {
           console.error('Bad cast payload:', err);
+          remoteLog('bad_cast_payload', { err: String(err) });
         }
       };
       context.addCustomMessageListener(NAMESPACE, onCastMessage(NAMESPACE));
       context.addCustomMessageListener(LEGACY_NAMESPACE, onCastMessage(LEGACY_NAMESPACE));
+
+      try {
+        const Evt = cast.framework.system && cast.framework.system.EventType;
+        if (Evt) {
+          context.addEventListener(Evt.READY, () => remoteLog('caf_ready'));
+          context.addEventListener(Evt.SENDER_CONNECTED, (e) =>
+            remoteLog('caf_sender_connected', { senderId: e && e.senderId })
+          );
+          context.addEventListener(Evt.SENDER_DISCONNECTED, (e) =>
+            remoteLog('caf_sender_disconnected', { reason: e && e.reason })
+          );
+          context.addEventListener(Evt.SHUTDOWN, () => remoteLog('caf_shutdown'));
+        }
+      } catch (_) {}
 
       // Register CAF media command interceptors safely (without <cast-media-player>)
       // so Chromecast / Google TV forwards hardware remote media keys to us.
@@ -981,12 +1030,14 @@
         if (playerManager && MsgType) {
           if (MsgType.PLAY) {
             playerManager.setMessageInterceptor(MsgType.PLAY, () => {
+              remoteLog('caf_interceptor', { cmd: 'PLAY' });
               sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
               return null;
             });
           }
           if (MsgType.PAUSE) {
             playerManager.setMessageInterceptor(MsgType.PAUSE, () => {
+              remoteLog('caf_interceptor', { cmd: 'PAUSE' });
               sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
               return null;
             });
@@ -994,6 +1045,7 @@
         }
       } catch (err) {
         console.warn('Skipping optional player interceptors:', err);
+        remoteLog('caf_interceptor_err', { err: String(err) });
       }
 
       const options = new cast.framework.CastReceiverOptions();
