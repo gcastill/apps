@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
   CircularTimer,
+  getNowPlaying,
   MediaControlsBar,
   useWorkoutTimer,
 } from '@running/workout-core';
@@ -131,6 +132,7 @@ const ActiveWorkoutContent: React.FC<{
           }
         : null,
       segments: castSegments,
+      nowPlaying: getNowPlaying(),
     });
   }, [
     cast,

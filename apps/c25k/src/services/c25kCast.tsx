@@ -2,6 +2,9 @@ import {
   mediaNextTrack,
   mediaPlayPause,
   mediaPreviousTrack,
+  mediaVolumeDown,
+  mediaVolumeUp,
+  type NowPlayingInfo,
 } from '@running/workout-core';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -36,6 +39,7 @@ export interface C25kCastTickPayload {
     durationSec: number;
   } | null;
   segments: Array<{ zone: IntervalType; durationSec: number }>;
+  nowPlaying?: NowPlayingInfo | null;
 }
 
 export interface C25kCastCompletePayload {
@@ -91,6 +95,8 @@ export function useC25kCast() {
           if (parsed.action === 'next') mediaNextTrack();
           else if (parsed.action === 'previous') mediaPreviousTrack();
           else if (parsed.action === 'playPause') mediaPlayPause();
+          else if (parsed.action === 'volumeUp') mediaVolumeUp();
+          else if (parsed.action === 'volumeDown') mediaVolumeDown();
         }
       } catch {
         // Ignore malformed messages
@@ -117,7 +123,10 @@ export function useC25kCast() {
   const sendTick = useCallback(
     (payload: C25kCastTickPayload) => {
       if (!channel) return;
-      const key = `${payload.intervalIndex}:${Math.ceil(payload.intervalRemainingSec)}:${payload.isPaused ? 1 : 0}`;
+      const npKey = payload.nowPlaying
+        ? `${payload.nowPlaying.title}|${payload.nowPlaying.isPlaying ? 1 : 0}`
+        : '';
+      const key = `${payload.intervalIndex}:${Math.ceil(payload.intervalRemainingSec)}:${payload.isPaused ? 1 : 0}:${npKey}`;
       if (key === lastSentKeyRef.current) return;
       lastSentKeyRef.current = key;
       sendMessage(payload);

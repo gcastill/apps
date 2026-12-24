@@ -3,6 +3,7 @@ import {
   CircularTimer,
   formatClock,
   formatDurationHuman,
+  getNowPlaying,
   MediaControlsBar,
   useWorkoutTimer,
 } from '@running/workout-core';
@@ -156,6 +157,7 @@ const ActiveTreadContent: React.FC<{
             }
           : null,
       segments: castSegments,
+      nowPlaying: getNowPlaying(),
     });
   }, [
     cast,

@@ -108,11 +108,17 @@ export {
   type StripSegment,
 } from './ui/IntervalStrip';
 export {
+  getNowPlaying,
+  hasMediaNotificationAccess,
   isMediaControlsSupported,
   isMediaMusicActive,
   mediaNextTrack,
   mediaPlayPause,
   mediaPreviousTrack,
+  mediaVolumeDown,
+  mediaVolumeUp,
+  openMediaNotificationAccessSettings,
+  type NowPlayingInfo,
 } from './media/mediaControls';
 export {
   MediaControlsBar,

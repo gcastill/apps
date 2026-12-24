@@ -429,20 +429,55 @@
       transition: left 0.4s linear;
     }
 
-    /* TV Remote Media Controls Hint Bar + Toast */
+    /* TV Remote Media Controls Hint Bar + Now Playing + Toast */
     .remote-bar {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 2.2vw;
+      justify-content: space-between;
+      gap: 2vw;
       margin-top: 0.6vh;
-      padding: 0.9vh 2vw;
+      padding: 1vh 1.8vw;
       border-radius: 14px;
-      background: rgba(18, 24, 38, 0.72);
+      background: rgba(18, 24, 38, 0.78);
       border: 1px solid var(--border);
-      font-size: 1.7vh;
+      font-size: 1.65vh;
       font-weight: 700;
       color: var(--text-secondary);
+    }
+
+    .now-playing-box {
+      display: flex;
+      align-items: center;
+      gap: 0.8vw;
+      min-width: 0;
+      max-width: 44vw;
+    }
+
+    .now-playing-note {
+      color: var(--zone-color);
+      font-size: 2vh;
+      flex-shrink: 0;
+    }
+
+    .now-playing-text {
+      color: var(--text-primary);
+      font-size: 1.85vh;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .now-playing-artist {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .remote-keys {
+      display: flex;
+      align-items: center;
+      gap: 1.4vw;
+      flex-shrink: 0;
     }
 
     .remote-key {
@@ -487,7 +522,9 @@
     }
   </style>
 </head>
-<body>
+<body tabindex="0">
+  <!-- Required by CAF v3 so hardware TV remote D-pad & media keys are delivered to the receiver -->
+  <cast-media-player style="display:none;"></cast-media-player>
   <div id="board" class="board">
     <!-- IDLE STATE -->
     <div id="idleScreen" class="state-screen">
@@ -567,9 +604,16 @@
           <div id="playhead" class="playhead" style="left:0%"></div>
         </div>
         <div class="remote-bar">
-          <span class="remote-key"><span class="remote-pill">◀</span> Prev Song</span>
-          <span class="remote-key"><span class="remote-pill">OK</span> Play / Pause Music</span>
-          <span class="remote-key"><span class="remote-pill">▶</span> Next Song</span>
+          <div class="now-playing-box">
+            <span class="now-playing-note">♪</span>
+            <span id="nowPlayingText" class="now-playing-text">Music Controls Ready</span>
+          </div>
+          <div class="remote-keys">
+            <span class="remote-key"><span class="remote-pill">◀</span> Prev</span>
+            <span class="remote-key"><span class="remote-pill">OK</span> Play/Pause</span>
+            <span class="remote-key"><span class="remote-pill">▶</span> Next</span>
+            <span class="remote-key"><span class="remote-pill">▲▼</span> Phone Vol</span>
+          </div>
         </div>
       </div>
     </div>
@@ -646,6 +690,7 @@
       targetUnit2: document.getElementById('targetUnit2'),
       speedVal: document.getElementById('speedVal'),
       inclineVal: document.getElementById('inclineVal'),
+      nowPlayingText: document.getElementById('nowPlayingText'),
       remoteToast: document.getElementById('remoteToast'),
       nextTitle: document.getElementById('nextTitle'),
       nextTarget: document.getElementById('nextTarget'),
@@ -931,6 +976,16 @@
       els.elapsedLabel.textContent = 'Elapsed ' + formatClock(elapsed);
       els.progressPct.textContent = Math.round((elapsed / total) * 100) + '% Complete';
 
+      if (els.nowPlayingText) {
+        if (msg.nowPlaying && msg.nowPlaying.title) {
+          const prefix = msg.nowPlaying.isPlaying === false ? 'Paused · ' : '';
+          const artistPart = msg.nowPlaying.artist ? ' — ' + msg.nowPlaying.artist : '';
+          els.nowPlayingText.textContent = prefix + msg.nowPlaying.title + artistPart;
+        } else {
+          els.nowPlayingText.textContent = 'Music Controls Ready';
+        }
+      }
+
       renderStrip(msg.segments, msg.intervalIndex, total, elapsed);
     }
 
@@ -962,16 +1017,28 @@
       }
     }
 
-    // Listen for Google TV / Android TV remote D-pad & media keys
-    window.addEventListener('keydown', (e) => {
+    let lastKeyAt = 0;
+    function handleRemoteKey(e) {
+      const now = Date.now();
+      if (now - lastKeyAt < 180) return;
       const k = e.key || '';
       const kc = e.keyCode || 0;
-      if (k === 'ArrowRight' || k === 'MediaTrackNext' || kc === 39 || kc === 176) {
+      if (k === 'ArrowRight' || k === 'MediaTrackNext' || kc === 39 || kc === 176 || kc === 228) {
+        lastKeyAt = now;
         e.preventDefault();
         sendMediaActionToPhone('next', '⏭ Next Song');
-      } else if (k === 'ArrowLeft' || k === 'MediaTrackPrevious' || kc === 37 || kc === 177) {
+      } else if (k === 'ArrowLeft' || k === 'MediaTrackPrevious' || kc === 37 || kc === 177 || kc === 227) {
+        lastKeyAt = now;
         e.preventDefault();
         sendMediaActionToPhone('previous', '⏮ Previous Song');
+      } else if (k === 'ArrowUp' || kc === 38) {
+        lastKeyAt = now;
+        e.preventDefault();
+        sendMediaActionToPhone('volumeUp', '🔊 Phone Volume Up');
+      } else if (k === 'ArrowDown' || kc === 40) {
+        lastKeyAt = now;
+        e.preventDefault();
+        sendMediaActionToPhone('volumeDown', '🔉 Phone Volume Down');
       } else if (
         k === 'Enter' ||
         k === ' ' ||
@@ -982,14 +1049,19 @@
         kc === 23 ||
         kc === 179
       ) {
+        lastKeyAt = now;
         e.preventDefault();
         sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
       }
-    });
+    }
+
+    // Listen in capture phase on document so CAF never swallows remote D-pad keys
+    document.addEventListener('keydown', handleRemoteKey, true);
 
     // Start Google Cast Web Receiver if running on a Chromecast
     if (window.cast && window.cast.framework) {
       const context = cast.framework.CastReceiverContext.getInstance();
+      const playerManager = context.getPlayerManager();
       castContext = context;
       const onCastMessage = (ns) => (event) => {
         lastNamespace = ns;
@@ -1004,10 +1076,33 @@
       context.addCustomMessageListener(NAMESPACE, onCastMessage(NAMESPACE));
       context.addCustomMessageListener(LEGACY_NAMESPACE, onCastMessage(LEGACY_NAMESPACE));
 
+      // Also intercept CAF media commands (e.g., dedicated Play/Pause/Next/Prev remote buttons)
+      const MsgType = cast.framework.messages.MessageType;
+      playerManager.setMessageInterceptor(MsgType.PLAY, () => {
+        sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
+        return null;
+      });
+      playerManager.setMessageInterceptor(MsgType.PAUSE, () => {
+        sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
+        return null;
+      });
+      playerManager.setMessageInterceptor(MsgType.QUEUE_NEXT, () => {
+        sendMediaActionToPhone('next', '⏭ Next Song');
+        return null;
+      });
+      playerManager.setMessageInterceptor(MsgType.QUEUE_PREV, () => {
+        sendMediaActionToPhone('previous', '⏮ Previous Song');
+        return null;
+      });
+
+      const Cmd = cast.framework.messages.Command;
       const options = new cast.framework.CastReceiverOptions();
       options.disableIdleTimeout = true;
       options.maxInactivity = 3600;
+      options.supportedCommands =
+        Cmd.ALL_BASIC_MEDIA | Cmd.QUEUE_NEXT | Cmd.QUEUE_PREV;
       context.start(options);
+      document.body.focus();
       getAudioCtx();
     }
 
