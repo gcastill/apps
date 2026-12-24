@@ -63,17 +63,13 @@ const ActiveWorkoutContent: React.FC<{
     keepAwakeEnabled: settings.keepAwakeEnabled,
     keepAwakeTag: 'c25k-active-workout',
     onIntervalStart: (interval) => {
-      if (isCastingRef.current) return;
       announceInterval(interval, settings);
     },
     onHalfway: () => {
-      if (isCastingRef.current) return;
       announceHalfway(settings);
     },
     onWorkoutComplete: (completed) => {
-      if (!isCastingRef.current) {
-        announceWorkoutComplete(completed, settings);
-      }
+      announceWorkoutComplete(completed, settings);
       onWorkoutComplete(completed);
     },
   });

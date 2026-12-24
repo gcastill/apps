@@ -84,19 +84,15 @@ const ActiveTreadContent: React.FC<{
     keepAwakeTag: 'tread-studio-active',
     countdownSeconds: settings.countdownEnabled ? COUNTDOWN_MARKS : undefined,
     onIntervalStart: (interval) => {
-      if (isCastingRef.current) return;
       announceTreadInterval(interval, profile, settings);
     },
     onCountdownTick: (secondsLeft, nextInterval) => {
-      if (isCastingRef.current) return;
       announceCountdown(secondsLeft, nextInterval, settings);
     },
     onHalfway: () => {
-      if (isCastingRef.current) return;
       announceTreadHalfway(settings);
     },
     onWorkoutComplete: (completed) => {
-      if (isCastingRef.current) return;
       announceTreadComplete(completed, settings);
     },
   });

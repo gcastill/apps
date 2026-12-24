@@ -899,7 +899,7 @@
         lastRenderedMsg = msg ? JSON.parse(JSON.stringify(msg)) : null;
         lastMsgReceivedAt = Date.now();
       }
-      handleAudioForState(msg);
+      // Visual-only TV board: audio cues play on the phone/Bluetooth speaker alongside Spotify.
       if (!msg || msg.type === 'idle') {
         els.idle.classList.remove('hidden');
         els.active.classList.add('hidden');
