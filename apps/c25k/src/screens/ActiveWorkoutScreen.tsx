@@ -4,7 +4,7 @@ import {
   MediaControlsBar,
   useWorkoutTimer,
 } from '@running/workout-core';
-import React from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Alert,
   Modal,
@@ -26,6 +26,7 @@ import {
   announceInterval,
   announceWorkoutComplete,
 } from '../services/coachAudio';
+import { C25kCastButton, useC25kCast } from '../services/c25kCast';
 import type { UserSettings } from '../storage/progressStorage';
 import { COLORS, PHASE_STYLES } from '../theme';
 
@@ -53,17 +54,25 @@ const ActiveWorkoutContent: React.FC<{
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
+  const cast = useC25kCast();
+  const isCastingRef = useRef(cast.hasChannel);
+  isCastingRef.current = cast.hasChannel;
+
   const timer = useWorkoutTimer(workout, {
     keepAwakeEnabled: settings.keepAwakeEnabled,
     keepAwakeTag: 'c25k-active-workout',
     onIntervalStart: (interval) => {
+      if (isCastingRef.current) return;
       announceInterval(interval, settings);
     },
     onHalfway: () => {
+      if (isCastingRef.current) return;
       announceHalfway(settings);
     },
     onWorkoutComplete: (completed) => {
-      announceWorkoutComplete(completed, settings);
+      if (!isCastingRef.current) {
+        announceWorkoutComplete(completed, settings);
+      }
       onWorkoutComplete(completed);
     },
   });
@@ -71,6 +80,83 @@ const ActiveWorkoutContent: React.FC<{
   const nextPhase = timer.nextInterval
     ? PHASE_STYLES[timer.nextInterval.type]
     : null;
+
+  const castSegments = useMemo(
+    () =>
+      workout.intervals.map((seg) => ({
+        zone: seg.type,
+        durationSec: seg.durationSec,
+      })),
+    [workout.intervals]
+  );
+
+  // Stream live 1-second updates to TV Cast Board while connected
+  useEffect(() => {
+    if (!cast.hasChannel) return;
+    if (timer.isFinished) {
+      cast.sendComplete({
+        type: 'complete',
+        appMode: 'c25k',
+        workoutTitle: workout.title,
+        totalDurationSec: workout.totalDurationSec,
+        estDistanceLabel: `${formatDurationHuman(workout.runDurationSec)} run`,
+      });
+      return;
+    }
+
+    cast.sendTick({
+      type: 'tick',
+      appMode: 'c25k',
+      workoutTitle: workout.title,
+      blockName: workout.subtitle,
+      zone: timer.currentInterval.type,
+      intervalLabel: timer.currentInterval.label,
+      cueNote: timer.currentInterval.type === 'run'
+        ? 'Keep a conversational jogging pace'
+        : timer.currentInterval.type === 'walk'
+          ? 'Catch your breath with a brisk walk'
+          : undefined,
+      intervalIndex: timer.currentIndex,
+      intervalCount: workout.intervals.length,
+      intervalRemainingSec: timer.intervalRemainingSec,
+      totalRemainingSec: timer.totalRemainingSec,
+      totalDurationSec: workout.totalDurationSec,
+      runTotalSec: workout.runDurationSec,
+      isPaused: !timer.isRunning,
+      next: timer.nextInterval
+        ? {
+            label: timer.nextInterval.label,
+            subtitle: `${formatDurationHuman(timer.nextInterval.durationSec)}`,
+            durationSec: timer.nextInterval.durationSec,
+          }
+        : null,
+      segments: castSegments,
+    });
+  }, [
+    cast,
+    castSegments,
+    timer.currentIndex,
+    timer.currentInterval,
+    timer.intervalRemainingSec,
+    timer.isFinished,
+    timer.isRunning,
+    timer.nextInterval,
+    timer.totalRemainingSec,
+    workout.intervals.length,
+    workout.runDurationSec,
+    workout.subtitle,
+    workout.title,
+    workout.totalDurationSec,
+  ]);
+
+  // Reset TV board to idle when closing the workout screen
+  useEffect(() => {
+    return () => {
+      if (isCastingRef.current) {
+        cast.sendIdle();
+      }
+    };
+  }, [cast.sendIdle]);
 
   const ringSize = Math.min(Math.round(width * 0.72), Math.round(height * 0.36), 284);
 
@@ -185,6 +271,7 @@ const ActiveWorkoutContent: React.FC<{
         </View>
 
         <View style={styles.topRightActions}>
+          <C25kCastButton size={19} />
           <Pressable
             style={[
               styles.iconPillBtn,

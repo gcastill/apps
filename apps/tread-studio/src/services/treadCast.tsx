@@ -1,3 +1,8 @@
+import {
+  mediaNextTrack,
+  mediaPlayPause,
+  mediaPreviousTrack,
+} from '@running/workout-core';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import {
@@ -9,7 +14,7 @@ import {
 import type { TreadZone } from '../theme';
 import { COLORS } from '../theme';
 
-export const TREAD_CAST_NAMESPACE = 'urn:x-cast:com.gcastill.treadstudio';
+export const TREAD_CAST_NAMESPACE = 'urn:x-cast:com.gcastill.workout';
 
 export interface TreadCastTickPayload {
   type: 'tick';
@@ -76,7 +81,26 @@ export const TreadCastButton: React.FC<{ size?: number }> = ({ size = 20 }) => {
 };
 
 export function useTreadCast() {
-  const channel = useCastChannel(TREAD_CAST_NAMESPACE);
+  const handleIncomingMessage = useCallback(
+    (rawMessage: string | Record<string, unknown>) => {
+      try {
+        const parsed =
+          typeof rawMessage === 'string'
+            ? (JSON.parse(rawMessage) as { type?: string; action?: string })
+            : (rawMessage as { type?: string; action?: string });
+        if (parsed?.type === 'media') {
+          if (parsed.action === 'next') mediaNextTrack();
+          else if (parsed.action === 'previous') mediaPreviousTrack();
+          else if (parsed.action === 'playPause') mediaPlayPause();
+        }
+      } catch {
+        // Ignore malformed messages
+      }
+    },
+    []
+  );
+
+  const channel = useCastChannel(TREAD_CAST_NAMESPACE, handleIncomingMessage);
   const castState = useCastState();
   const isConnected = Platform.OS !== 'web' && castState === CastState.CONNECTED;
   const lastSentKeyRef = useRef<string>('');

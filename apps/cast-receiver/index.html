@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tread Studio · TV Board</title>
+  <title>Workout · Live TV Board</title>
   <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
   <style>
     :root {
@@ -428,16 +428,73 @@
       box-shadow: 0 0 10px #ffffff;
       transition: left 0.4s linear;
     }
+
+    /* TV Remote Media Controls Hint Bar + Toast */
+    .remote-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2.2vw;
+      margin-top: 0.6vh;
+      padding: 0.9vh 2vw;
+      border-radius: 14px;
+      background: rgba(18, 24, 38, 0.72);
+      border: 1px solid var(--border);
+      font-size: 1.7vh;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .remote-key {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6vw;
+    }
+
+    .remote-pill {
+      padding: 0.3vh 0.8vw;
+      border-radius: 8px;
+      background: var(--surface-elevated);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text-primary);
+      font-size: 1.5vh;
+      font-weight: 800;
+    }
+
+    .remote-toast {
+      position: fixed;
+      top: 4vh;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      padding: 1.4vh 2.8vw;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 2px solid var(--zone-color);
+      color: #ffffff;
+      font-size: 2.4vh;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 50;
+    }
+
+    .remote-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
   </style>
 </head>
 <body>
   <div id="board" class="board">
     <!-- IDLE STATE -->
     <div id="idleScreen" class="state-screen">
-      <div class="brand-pill">TREAD STUDIO · LIVE TV BOARD</div>
-      <div class="state-title">Ready to Hit the Tread</div>
+      <div class="brand-pill">WORKOUT · LIVE TV BOARD</div>
+      <div class="state-title">Ready to Train</div>
       <div class="state-sub">
-        Start any treadmill workout on your phone and your live zones, speed, incline, and countdown will appear here.
+        Start any Tread Studio or Couch to 5K workout on your phone and your live timer, zones, and remote music controls will appear here.
       </div>
     </div>
 
@@ -446,7 +503,7 @@
       <div class="top-bar">
         <div class="top-left">
           <div class="eyebrow-row">
-            <span class="studio-tag">TREAD STUDIO</span>
+            <span id="studioTag" class="studio-tag">TREAD STUDIO</span>
             <span id="blockPill" class="block-pill hidden"></span>
           </div>
           <div id="workoutTitle" class="workout-title">Workout</div>
@@ -479,14 +536,14 @@
         <div class="right-col">
           <div class="targets-grid">
             <div class="target-card">
-              <div class="target-label">Target Speed</div>
+              <div id="targetLabel1" class="target-label">Target Speed</div>
               <div id="speedVal" class="target-value">5.0</div>
-              <div class="target-unit">MPH</div>
+              <div id="targetUnit1" class="target-unit">MPH</div>
             </div>
             <div class="target-card">
-              <div class="target-label">Incline</div>
+              <div id="targetLabel2" class="target-label">Incline</div>
               <div id="inclineVal" class="target-value">1%</div>
-              <div class="target-unit">GRADE</div>
+              <div id="targetUnit2" class="target-unit">GRADE</div>
             </div>
           </div>
 
@@ -509,8 +566,15 @@
         <div id="stripTrack" class="strip-track">
           <div id="playhead" class="playhead" style="left:0%"></div>
         </div>
+        <div class="remote-bar">
+          <span class="remote-key"><span class="remote-pill">◀</span> Prev Song</span>
+          <span class="remote-key"><span class="remote-pill">OK</span> Play / Pause Music</span>
+          <span class="remote-key"><span class="remote-pill">▶</span> Next Song</span>
+        </div>
       </div>
     </div>
+
+    <div id="remoteToast" class="remote-toast"></div>
 
     <!-- COMPLETE STATE -->
     <div id="completeScreen" class="state-screen hidden">
@@ -531,7 +595,8 @@
   </div>
 
   <script>
-    const NAMESPACE = 'urn:x-cast:com.gcastill.treadstudio';
+    const NAMESPACE = 'urn:x-cast:com.gcastill.workout';
+    const LEGACY_NAMESPACE = 'urn:x-cast:com.gcastill.treadstudio';
 
     const ZONES = {
       warmup: { label: 'WARM-UP', color: '#38BDF8', soft: 'rgba(56, 189, 248, 0.22)' },
@@ -540,6 +605,8 @@
       push: { label: 'PUSH PACE', color: '#FF6B1A', soft: 'rgba(255, 107, 26, 0.26)' },
       allout: { label: 'ALL OUT', color: '#EF4444', soft: 'rgba(239, 68, 68, 0.30)' },
       cooldown: { label: 'COOL-DOWN', color: '#818CF8', soft: 'rgba(129, 140, 248, 0.22)' },
+      run: { label: 'RUN', color: '#10B981', soft: 'rgba(16, 185, 129, 0.26)' },
+      walk: { label: 'BRISK WALK', color: '#38BDF8', soft: 'rgba(56, 189, 248, 0.22)' },
     };
 
     function formatClock(sec) {
@@ -564,6 +631,7 @@
       active: document.getElementById('activeScreen'),
       complete: document.getElementById('completeScreen'),
       workoutTitle: document.getElementById('workoutTitle'),
+      studioTag: document.getElementById('studioTag'),
       blockPill: document.getElementById('blockPill'),
       pausedBadge: document.getElementById('pausedBadge'),
       intervalCount: document.getElementById('intervalCount'),
@@ -572,8 +640,13 @@
       intervalLabel: document.getElementById('intervalLabel'),
       intervalClock: document.getElementById('intervalClock'),
       cueNote: document.getElementById('cueNote'),
+      targetLabel1: document.getElementById('targetLabel1'),
+      targetUnit1: document.getElementById('targetUnit1'),
+      targetLabel2: document.getElementById('targetLabel2'),
+      targetUnit2: document.getElementById('targetUnit2'),
       speedVal: document.getElementById('speedVal'),
       inclineVal: document.getElementById('inclineVal'),
+      remoteToast: document.getElementById('remoteToast'),
       nextTitle: document.getElementById('nextTitle'),
       nextTarget: document.getElementById('nextTarget'),
       nextDur: document.getElementById('nextDur'),
@@ -714,8 +787,9 @@
       // Announce new interval transitions
       if (typeof msg.intervalIndex === 'number' && msg.intervalIndex !== lastAnnouncedInterval) {
         lastAnnouncedInterval = msg.intervalIndex;
-        playZoneChime(msg.zone);
-        playVoice(msg.zone, 320);
+        playZoneChime(msg.zone === 'run' ? 'push' : msg.zone);
+        const voiceKey = msg.zone === 'run' ? 'base' : msg.zone === 'walk' ? 'wr' : msg.zone;
+        playVoice(voiceKey, 320);
         return;
       }
 
@@ -800,8 +874,12 @@
       els.complete.classList.add('hidden');
       els.active.classList.remove('hidden');
 
+      const isC25k = msg.appMode === 'c25k';
+      els.studioTag.textContent = isC25k ? 'COUCH TO 5K' : 'TREAD STUDIO';
+      els.studioTag.style.color = isC25k ? '#10B981' : '#ff6b1a';
+
       applyZone(msg.zone);
-      els.workoutTitle.textContent = msg.workoutTitle || 'Tread Studio';
+      els.workoutTitle.textContent = msg.workoutTitle || (isC25k ? 'Couch to 5K' : 'Tread Studio');
 
       if (msg.blockName) {
         els.blockPill.textContent = msg.blockName;
@@ -817,15 +895,30 @@
       els.intervalClock.textContent = formatClock(msg.intervalRemainingSec);
       els.cueNote.textContent = msg.cueNote || '';
 
-      els.speedVal.textContent = typeof msg.speedMph === 'number' ? msg.speedMph.toFixed(1) : '--';
-      els.inclineVal.textContent = typeof msg.inclinePct === 'number' ? msg.inclinePct + '%' : '1%';
+      if (isC25k) {
+        els.targetLabel1.textContent = 'Running Total';
+        els.speedVal.textContent = formatHuman(msg.runTotalSec || 0);
+        els.targetUnit1.textContent = 'ACTIVE RUN';
+        els.targetLabel2.textContent = 'Phase';
+        els.inclineVal.textContent = msg.zone === 'run' ? 'RUN' : msg.zone === 'walk' ? 'WALK' : msg.zone === 'warmup' ? 'WARM' : 'COOL';
+        els.targetUnit2.textContent = 'CURRENT';
+      } else {
+        els.targetLabel1.textContent = 'Target Speed';
+        els.speedVal.textContent = typeof msg.speedMph === 'number' ? msg.speedMph.toFixed(1) : '--';
+        els.targetUnit1.textContent = 'MPH';
+        els.targetLabel2.textContent = 'Incline';
+        els.inclineVal.textContent = typeof msg.inclinePct === 'number' ? msg.inclinePct + '%' : '1%';
+        els.targetUnit2.textContent = 'GRADE';
+      }
 
       const isCountdown = !msg.isPaused && msg.intervalRemainingSec > 0 && msg.intervalRemainingSec <= 3;
       els.board.classList.toggle('countdown-pulse', isCountdown);
 
       if (msg.next) {
         els.nextTitle.textContent = msg.next.label;
-        els.nextTarget.textContent = msg.next.speedMph.toFixed(1) + ' mph · ' + msg.next.inclinePct + '% incline';
+        els.nextTarget.textContent = isC25k
+          ? (msg.next.subtitle || 'Keep your rhythm steady')
+          : msg.next.speedMph.toFixed(1) + ' mph · ' + msg.next.inclinePct + '% incline';
         els.nextDur.textContent = formatHuman(msg.next.durationSec);
       } else {
         els.nextTitle.textContent = 'Finish Line';
@@ -841,17 +934,75 @@
       renderStrip(msg.segments, msg.intervalIndex, total, elapsed);
     }
 
+    let castContext = null;
+    let lastSenderId = undefined;
+    let lastNamespace = NAMESPACE;
+    let toastTimer = null;
+
+    function showRemoteToast(label) {
+      if (!els.remoteToast) return;
+      els.remoteToast.textContent = label;
+      els.remoteToast.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        els.remoteToast.classList.remove('show');
+      }, 1500);
+    }
+
+    function sendMediaActionToPhone(action, toastLabel) {
+      showRemoteToast(toastLabel);
+      if (!castContext) return;
+      try {
+        castContext.sendCustomMessage(lastNamespace, lastSenderId, {
+          type: 'media',
+          action,
+        });
+      } catch (err) {
+        console.error('Failed to send media action:', err);
+      }
+    }
+
+    // Listen for Google TV / Android TV remote D-pad & media keys
+    window.addEventListener('keydown', (e) => {
+      const k = e.key || '';
+      const kc = e.keyCode || 0;
+      if (k === 'ArrowRight' || k === 'MediaTrackNext' || kc === 39 || kc === 176) {
+        e.preventDefault();
+        sendMediaActionToPhone('next', '⏭ Next Song');
+      } else if (k === 'ArrowLeft' || k === 'MediaTrackPrevious' || kc === 37 || kc === 177) {
+        e.preventDefault();
+        sendMediaActionToPhone('previous', '⏮ Previous Song');
+      } else if (
+        k === 'Enter' ||
+        k === ' ' ||
+        k === 'MediaPlayPause' ||
+        k === 'MediaPlay' ||
+        k === 'MediaPause' ||
+        kc === 13 ||
+        kc === 23 ||
+        kc === 179
+      ) {
+        e.preventDefault();
+        sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
+      }
+    });
+
     // Start Google Cast Web Receiver if running on a Chromecast
     if (window.cast && window.cast.framework) {
       const context = cast.framework.CastReceiverContext.getInstance();
-      context.addCustomMessageListener(NAMESPACE, (event) => {
+      castContext = context;
+      const onCastMessage = (ns) => (event) => {
+        lastNamespace = ns;
+        if (event && event.senderId) lastSenderId = event.senderId;
         try {
           const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
           renderState(data);
         } catch (err) {
           console.error('Bad cast payload:', err);
         }
-      });
+      };
+      context.addCustomMessageListener(NAMESPACE, onCastMessage(NAMESPACE));
+      context.addCustomMessageListener(LEGACY_NAMESPACE, onCastMessage(LEGACY_NAMESPACE));
 
       const options = new cast.framework.CastReceiverOptions();
       options.disableIdleTimeout = true;
