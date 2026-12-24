@@ -21,6 +21,12 @@ import { openDrilldown } from './drilldown.js';
 import { getGameTimeStats, getBreakBetweenGamesMs, formatDuration, formatMoveSeconds } from './time-stats.js';
 
 export function renderAccountsGrid() {
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle(
+      'has-connected-accounts',
+      state.accounts.length > 0 && !state.isSampleMode
+    );
+  }
   const grid = document.getElementById('accounts-grid');
   if (!grid) return;
 

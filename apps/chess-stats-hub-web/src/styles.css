@@ -190,9 +190,10 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Native Expo hybrid shell mode (?app=1): hide desktop header & web tabs */
+/* Native Expo hybrid shell mode (?app=1): hide desktop header, web tabs, and noisy accounts strip once linked */
 html.native-app-mode #app-header,
-html.native-app-mode #web-tabs-row {
+html.native-app-mode #web-tabs-row,
+html.native-app-mode.has-connected-accounts #connected-accounts-section {
   display: none !important;
 }
 

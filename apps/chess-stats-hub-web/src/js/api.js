@@ -146,7 +146,7 @@ async function fetchChessComAccount(acc, monthsCount, sinceMs = null) {
       if (g.rules && g.rules !== 'chess') continue;
       if (!g.white || !g.black) continue;
       const endMs = (g.end_time || 0) * 1000;
-      if (sinceMs && endMs < sinceMs - 60000) continue;
+      if (sinceMs && endMs < sinceMs) continue;
       const isWhite = (g.white.username || '').toLowerCase() === acc.username.toLowerCase();
       const me = isWhite ? g.white : g.black;
       const opp = isWhite ? g.black : g.white;
@@ -222,7 +222,7 @@ async function fetchLichessAccount(acc, monthsCount, sinceMs = null) {
   const userJson = await userRes.json();
 
   const effectiveSince = sinceMs
-    ? Math.max(0, sinceMs - 60000)
+    ? Math.max(0, sinceMs)
     : monthsCount > 0
       ? Date.now() - monthsCount * 31 * 24 * 60 * 60 * 1000
       : null;
@@ -612,7 +612,12 @@ export async function syncAllAccounts(options = {}) {
     const windowCovered =
       prevWindow === 0 || (reqWindow > 0 && prevWindow !== null && prevWindow !== undefined && reqWindow <= prevWindow);
     const canDelta = !forceFull && Boolean(acc.lastSyncedMs) && windowCovered;
-    const sinceMs = canDelta ? acc.lastSyncedMs : null;
+    // Always re-scan at least the last 24 hours on every sync so delayed Chess.com/Lichess
+    // archive games (and newly calculated accuracies) are never missed.
+    const SYNC_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+    const sinceMs = canDelta
+      ? Math.max(0, Math.min(acc.lastSyncedMs, syncStartedAt) - SYNC_LOOKBACK_MS)
+      : null;
 
     if (canDelta) {
       usedIncremental = true;

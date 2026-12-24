@@ -11,6 +11,7 @@ import * as Updates from 'expo-updates';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   BackHandler,
   Image,
   Linking,
@@ -38,6 +39,15 @@ const WEB_SESSION_STORAGE_KEY = 'chess_stats_hub_cloud_session_v1';
 
 type WebTabKey = 'today' | 'overview' | 'coach' | 'openings' | 'timetilt' | 'games' | 'analyzer';
 
+interface ConnectedAccountSummary {
+  id: string;
+  platform: 'chesscom' | 'lichess' | string;
+  username: string;
+  enabled: boolean;
+  gamesCount: number;
+  status: string;
+}
+
 interface NativeUiState {
   authenticated: boolean;
   activeTab: WebTabKey;
@@ -45,6 +55,7 @@ interface NativeUiState {
   syncing: boolean;
   monthsToFetch: number;
   userLabel: string;
+  accounts: ConnectedAccountSummary[];
 }
 
 function buildPreloadSessionScript(session: StoredAuthSession | null): string {
@@ -102,6 +113,7 @@ function ChessStatsHubShell() {
     syncing: false,
     monthsToFetch: 3,
     userLabel: '',
+    accounts: [],
   });
 
   useEffect(() => {
@@ -201,7 +213,7 @@ function ChessStatsHubShell() {
               : prev.authenticated,
           activeTab:
             typeof msg?.activeTab === 'string' &&
-            ['overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(
+            ['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(
               msg.activeTab
             )
               ? (msg.activeTab as WebTabKey)
@@ -216,6 +228,9 @@ function ChessStatsHubShell() {
               : prev.monthsToFetch,
           userLabel:
             typeof msg?.userLabel === 'string' ? msg.userLabel : prev.userLabel,
+          accounts: Array.isArray(msg?.accounts)
+            ? (msg.accounts as ConnectedAccountSummary[])
+            : prev.accounts,
         }));
       } else if (msg?.type === 'GOOGLE_SIGN_IN') {
         try {
@@ -464,6 +479,79 @@ function ChessStatsHubShell() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.accountsHeaderRow}>
+                <Text style={styles.sectionLbl}>Connected Accounts</Text>
+                <Pressable
+                  onPress={() => {
+                    setMenuOpen(false);
+                    callBridge('window.__chessHubBridge.openAddAccount();');
+                  }}
+                  style={styles.addAccMiniBtn}
+                >
+                  <Ionicons name="add" size={14} color="#10B981" />
+                  <Text style={styles.addAccMiniText}>Add</Text>
+                </Pressable>
+              </View>
+
+              {uiState.accounts.length === 0 ? (
+                <Text style={styles.noAccText}>
+                  No accounts linked yet. Tap Add to connect Chess.com or Lichess.
+                </Text>
+              ) : (
+                <View style={styles.accountsList}>
+                  {uiState.accounts.map((acc) => (
+                    <View key={acc.id} style={styles.accountRow}>
+                      <Pressable
+                        style={styles.accountInfo}
+                        onPress={() =>
+                          callBridge(
+                            `window.__chessHubBridge.toggleAccount(${JSON.stringify(acc.id)});`
+                          )
+                        }
+                      >
+                        <Ionicons
+                          name={acc.enabled ? 'checkbox' : 'square-outline'}
+                          size={18}
+                          color={acc.enabled ? '#10B981' : '#64748B'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.accountName} numberOfLines={1}>
+                            {acc.username}
+                          </Text>
+                          <Text style={styles.accountMeta}>
+                            {acc.platform === 'chesscom' ? 'Chess.com' : 'Lichess'} ·{' '}
+                            {acc.gamesCount} game{acc.gamesCount === 1 ? '' : 's'}
+                          </Text>
+                        </View>
+                      </Pressable>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={() =>
+                          Alert.alert(
+                            'Remove Account?',
+                            `Remove ${acc.username} (${acc.platform === 'chesscom' ? 'Chess.com' : 'Lichess'})?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Remove',
+                                style: 'destructive',
+                                onPress: () =>
+                                  callBridge(
+                                    `window.__chessHubBridge.removeAccount(${JSON.stringify(acc.id)});`
+                                  ),
+                              },
+                            ]
+                          )
+                        }
+                        style={styles.removeAccBtn}
+                      >
+                        <Ionicons name="trash-outline" size={15} color="#FB7185" />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+
               <Text style={styles.sectionLbl}>History Fetch Window</Text>
               <View style={styles.pillRow}>
                 {MONTH_OPTIONS.map((opt) => {
@@ -776,5 +864,69 @@ const styles = StyleSheet.create({
     color: '#CBD5E1',
     fontSize: 13,
     fontWeight: '700',
+  },
+  accountsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  addAccMiniBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+  },
+  addAccMiniText: {
+    color: '#10B981',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  noAccText: {
+    color: '#8B9BB2',
+    fontSize: 12,
+    marginBottom: 14,
+  },
+  accountsList: {
+    gap: 8,
+    marginBottom: 14,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#161F2C',
+    borderWidth: 1,
+    borderColor: '#243144',
+    borderRadius: 11,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 8,
+  },
+  accountInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  accountName: {
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  accountMeta: {
+    color: '#8B9BB2',
+    fontSize: 11,
+    marginTop: 1,
+  },
+  removeAccBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(251, 113, 133, 0.12)',
   },
 });

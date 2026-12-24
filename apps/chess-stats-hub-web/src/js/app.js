@@ -80,7 +80,15 @@ function notifyNativeUiState() {
       zenMode: Boolean(state.settings.zenMode),
       syncing: Boolean(state.syncing),
       monthsToFetch: state.settings.monthsToFetch,
-      userLabel: session?.user?.displayName || session?.user?.email || ''
+      userLabel: session?.user?.displayName || session?.user?.email || '',
+      accounts: state.accounts.map((a) => ({
+        id: a.id,
+        platform: a.platform,
+        username: a.username,
+        enabled: Boolean(a.enabled),
+        gamesCount: a.gamesCount || 0,
+        status: a.status || 'idle'
+      }))
     })
   );
 }
@@ -648,6 +656,21 @@ if (typeof window !== 'undefined') {
     },
     openAddAccount() {
       document.getElementById('add-account-btn')?.click();
+    },
+    toggleAccount(id) {
+      const acc = state.accounts.find((a) => a.id === id);
+      if (!acc) return;
+      acc.enabled = !acc.enabled;
+      savePreferences();
+      renderAll();
+    },
+    removeAccount(id) {
+      const idx = state.accounts.findIndex((a) => a.id === id);
+      if (idx === -1) return;
+      state.accounts.splice(idx, 1);
+      state.liveGames = state.liveGames.filter((g) => g.accountId !== id);
+      savePreferences();
+      renderAll();
     },
     toggleZen() {
       document.getElementById('zen-toggle-btn')?.click();
