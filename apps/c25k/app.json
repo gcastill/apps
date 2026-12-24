@@ -19,6 +19,7 @@
     },
     "android": {
       "package": "com.twistedmixes.couchto5k",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0B101B",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -54,6 +55,8 @@
       "expo-secure-store",
       "expo-web-browser",
       "react-native-health-connect",
+      "@react-native-firebase/app",
+      "@react-native-firebase/crashlytics",
       [
         "expo-build-properties",
         {

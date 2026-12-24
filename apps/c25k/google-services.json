@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "534104392822",
+    "project_id": "couch-to-5k-75c6c",
+    "storage_bucket": "couch-to-5k-75c6c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:534104392822:android:aab8ac721621ca36798b57",
+        "android_client_info": {
+          "package_name": "com.twistedmixes.couchto5k"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAS1zT8Dx5fenIKVYdyZCmbqlb2fWSwcTI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
