@@ -1,5 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import { AuthGateScreen, useCloudSync } from '@running/workout-core';
+import {
+  AuthGateScreen,
+  setAnalyticsUser,
+  trackEvent,
+  useCloudSync,
+} from '@running/workout-core';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -201,13 +206,24 @@ function MainApp() {
     cloudSync.backupNow({ completedMap: {}, settings });
   }, [cloudSync, settings]);
 
+  useEffect(() => {
+    setAnalyticsUser(cloudSync.session?.user?.userId ?? null);
+  }, [cloudSync.session?.user?.userId]);
+
   const handleStartWorkout = useCallback(
     (workout: WorkoutDay) => {
       if (!isWeekAccessible(workout.week, entitlement)) {
+        trackEvent('paywall_viewed', { source: 'start_workout', week: workout.week });
         setUnlockModalWeek(workout.week);
         setUnlockModalOpen(true);
         return;
       }
+      trackEvent('workout_started', {
+        app: 'c25k',
+        workout_id: workout.id,
+        week: workout.week,
+        day: workout.day,
+      });
       setPreviewWorkout(null);
       setActiveWorkout(workout);
     },
@@ -217,6 +233,7 @@ function MainApp() {
   const handleSelectWorkout = useCallback(
     (workout: WorkoutDay) => {
       if (!isWeekAccessible(workout.week, entitlement)) {
+        trackEvent('paywall_viewed', { source: 'plan_tab', week: workout.week });
         setUnlockModalWeek(workout.week);
         setUnlockModalOpen(true);
         return;

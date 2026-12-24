@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { trackEvent } from '@running/workout-core';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -59,10 +60,12 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
   const [busy, setBusy] = useState(false);
 
   const handlePurchase = async () => {
+    trackEvent('unlock_tapped', { locked_week: lockedWeek ?? 0 });
     setBusy(true);
     try {
       const res = await purchaseFullUnlock();
       if (res.ok) {
+        trackEvent('unlock_purchased', { locked_week: lockedWeek ?? 0 });
         onUnlocked();
         onClose();
       } else {

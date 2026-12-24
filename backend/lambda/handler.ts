@@ -1045,10 +1045,12 @@ export async function handler(
            AND created_at >= NOW() - INTERVAL '24 hours'`,
         [user.userId]
       );
+      const isAllowlisted = await isEmailAllowed(user.email).catch(() => false);
+      const dailyLimit = isAllowlisted ? MAX_NEW_GAME_COACH_PER_24H : 3;
       const recentCount = Number(recentCountRes.rows[0]?.cnt ?? 0);
-      if (recentCount >= MAX_NEW_GAME_COACH_PER_24H) {
+      if (recentCount >= dailyLimit) {
         return jsonResponse(429, {
-          error: `Daily coaching limit reached (${MAX_NEW_GAME_COACH_PER_24H}/day). Already-generated breakdowns remain available anytime.`,
+          error: `Daily coaching limit reached (${dailyLimit}/day). Already-generated breakdowns remain available anytime.`,
         });
       }
 

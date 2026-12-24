@@ -1,4 +1,9 @@
 export {
+  recordNonFatalError,
+  setAnalyticsUser,
+  trackEvent,
+} from './analytics/analytics';
+export {
   configureCoachAudio,
   playChime,
   playCoachCue,

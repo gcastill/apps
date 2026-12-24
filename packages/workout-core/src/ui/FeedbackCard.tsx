@@ -23,6 +23,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { trackEvent } from '../analytics/analytics';
 import { COLORS } from './theme';
 
 export interface FeedbackCardProps {
@@ -120,6 +121,7 @@ export const FeedbackCard: React.FC<FeedbackCardProps> = ({
       setCategory('feature');
       setComposeOpen(false);
       setItems((prev) => [created, ...prev]);
+      trackEvent('feedback_submitted', { app: appId, category });
       Alert.alert('Thank you!', 'Your feedback has been received.');
     } catch (err) {
       Alert.alert(
