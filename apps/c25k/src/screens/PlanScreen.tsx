@@ -19,6 +19,8 @@ import { COLORS, PHASE_STYLES } from '../theme';
 interface PlanScreenProps {
   nextWorkoutId: string;
   completedMap: CompletedWorkoutsMap;
+  isWeekUnlocked: (week: number) => boolean;
+  onRequestUnlock: (week: number) => void;
   onSelectWorkout: (workout: WorkoutDay) => void;
   onToggleComplete: (workoutId: string) => void;
 }
@@ -26,6 +28,8 @@ interface PlanScreenProps {
 export const PlanScreen: React.FC<PlanScreenProps> = ({
   nextWorkoutId,
   completedMap,
+  isWeekUnlocked,
+  onRequestUnlock,
   onSelectWorkout,
   onToggleComplete,
 }) => {
@@ -102,6 +106,7 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
         showsVerticalScrollIndicator={false}
       >
         {visibleWeeks.map((weekPlan) => {
+          const unlocked = isWeekUnlocked(weekPlan.week);
           const doneInWeek = weekPlan.days.filter((d) =>
             Boolean(completedMap[d.id])
           ).length;
@@ -119,21 +124,31 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
                   </Text>
                   <Text style={styles.weekHeadline}>{weekPlan.headline}</Text>
                 </View>
-                <View
-                  style={[
-                    styles.weekProgressPill,
-                    doneInWeek === 3 && styles.weekProgressPillDone,
-                  ]}
-                >
-                  <Text
+                {!unlocked ? (
+                  <Pressable
+                    onPress={() => onRequestUnlock(weekPlan.week)}
+                    style={styles.lockedWeekPill}
+                  >
+                    <Ionicons name="lock-closed" size={12} color={COLORS.accent} />
+                    <Text style={styles.lockedWeekText}>Unlock</Text>
+                  </Pressable>
+                ) : (
+                  <View
                     style={[
-                      styles.weekProgressText,
-                      doneInWeek === 3 && styles.weekProgressTextDone,
+                      styles.weekProgressPill,
+                      doneInWeek === 3 && styles.weekProgressPillDone,
                     ]}
                   >
-                    {doneInWeek}/3
-                  </Text>
-                </View>
+                    <Text
+                      style={[
+                        styles.weekProgressText,
+                        doneInWeek === 3 && styles.weekProgressTextDone,
+                      ]}
+                    >
+                      {doneInWeek}/3
+                    </Text>
+                  </View>
+                )}
               </View>
               <Text style={styles.weekDesc}>{weekPlan.description}</Text>
 
@@ -152,9 +167,12 @@ export const PlanScreen: React.FC<PlanScreenProps> = ({
                       style={({ pressed }) => [
                         styles.dayCard,
                         isNext && styles.dayCardNext,
+                        !unlocked && styles.dayCardLocked,
                         pressed && styles.dayCardPressed,
                       ]}
-                      onPress={() => onSelectWorkout(day)}
+                      onPress={() =>
+                        unlocked ? onSelectWorkout(day) : onRequestUnlock(weekPlan.week)
+                      }
                     >
                       <View style={styles.dayTopRow}>
                         <View style={styles.dayTitleGroup}>
@@ -336,6 +354,25 @@ const styles = StyleSheet.create({
   weekProgressPillDone: {
     backgroundColor: COLORS.successSoft,
     borderColor: COLORS.success,
+  },
+  dayCardLocked: {
+    opacity: 0.72,
+  },
+  lockedWeekPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 90, 54, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 90, 54, 0.35)',
+  },
+  lockedWeekText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.accent,
   },
   weekProgressText: {
     fontSize: 12,

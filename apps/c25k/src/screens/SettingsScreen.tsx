@@ -18,12 +18,20 @@ import {
 } from 'react-native';
 import { announceTestCue } from '../services/coachAudio';
 import type { UserSettings } from '../storage/progressStorage';
+import {
+  UNLOCK_DISPLAY_PRICE,
+  type EntitlementState,
+} from '../services/entitlements';
 import { COLORS } from '../theme';
 
 interface SettingsScreenProps {
   settings: UserSettings;
   completedCount: number;
   cloudSync: CloudSyncController<any>;
+  entitlement: EntitlementState;
+  onTogglePreviewFreeTier: (enabled: boolean) => void;
+  onOpenUnlock: () => void;
+  onOpenAbout: () => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
   onResetProgress: () => void;
 }
@@ -55,6 +63,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
   completedCount,
   cloudSync,
+  entitlement,
+  onTogglePreviewFreeTier,
+  onOpenUnlock,
+  onOpenAbout,
   onUpdateSettings,
   onResetProgress,
 }) => {
@@ -187,6 +199,66 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         accentColor={COLORS.accent}
       />
 
+      {/* About & One-Time Unlock */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Program Access &amp; Story</Text>
+
+        <View style={[styles.row, styles.rowBorder]}>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>
+              {entitlement.previewFreeTier || !entitlement.isUnlocked
+                ? 'Free Trial (Weeks 1–2)'
+                : 'Full 9-Week Plan Unlocked'}
+            </Text>
+            <Text style={styles.rowSub}>
+              {entitlement.previewFreeTier || !entitlement.isUnlocked
+                ? `Unlock Weeks 3–9 forever with a one-time ${UNLOCK_DISPLAY_PRICE} purchase — no subscription.`
+                : 'All 27 workouts unlocked forever. No subscriptions.'}
+            </Text>
+          </View>
+          {(entitlement.previewFreeTier || !entitlement.isUnlocked) && (
+            <Pressable
+              onPress={onOpenUnlock}
+              style={({ pressed }) => [
+                styles.unlockPillBtn,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Text style={styles.unlockPillBtnText}>Unlock</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={[styles.row, styles.rowBorder]}>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>Preview Free Tier (Weeks 1–2)</Text>
+            <Text style={styles.rowSub}>
+              Test the locked Weeks 3–9 paywall experience locally
+            </Text>
+          </View>
+          <Switch
+            value={entitlement.previewFreeTier}
+            onValueChange={onTogglePreviewFreeTier}
+            trackColor={{ false: COLORS.border, true: COLORS.accent }}
+            thumbColor={COLORS.white}
+          />
+        </View>
+
+        <Pressable
+          style={({ pressed }) => [styles.aboutBtn, pressed && { opacity: 0.8 }]}
+          onPress={onOpenAbout}
+        >
+          <Ionicons name="heart-outline" size={18} color={COLORS.accent} />
+          <Text style={styles.aboutBtnText}>Why I Built This App</Text>
+          <Ionicons
+            name="chevron-forward"
+            size={16}
+            color={COLORS.textMuted}
+            style={{ marginLeft: 'auto' }}
+          />
+        </Pressable>
+      </View>
+
       {/* App Updates */}
       <FeedbackCard appId="c25k" appVersion="1.0.0" accentColor={COLORS.accent} />
 
@@ -311,6 +383,28 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: COLORS.accent,
+  },
+  unlockPillBtn: {
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  unlockPillBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+  aboutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 12,
+  },
+  aboutBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
   },
   tipsList: {
     gap: 14,

@@ -7,6 +7,8 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import { AboutModal } from './src/components/AboutModal';
+import { UnlockModal } from './src/components/UnlockModal';
 import { ALL_WORKOUTS, type WorkoutDay } from './src/data/c25kPlan';
 import { ActiveWorkoutScreen } from './src/screens/ActiveWorkoutScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
@@ -19,6 +21,13 @@ import { PlanScreen } from './src/screens/PlanScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { WorkoutPreviewModal } from './src/screens/WorkoutPreviewModal';
 import { configureCoachAudio } from './src/services/coachAudio';
+import {
+  grantLocalUnlock,
+  isWeekAccessible,
+  loadEntitlementState,
+  setPreviewFreeTier,
+  type EntitlementState,
+} from './src/services/entitlements';
 import {
   DEFAULT_SETTINGS,
   loadCompletedWorkouts,
@@ -47,6 +56,17 @@ function MainApp() {
   const [activeWorkout, setActiveWorkout] = useState<WorkoutDay | null>(null);
   const [openActivityKind, setOpenActivityKind] =
     useState<OpenActivityKind | null>(null);
+  const [entitlement, setEntitlement] = useState<EntitlementState>({
+    isUnlocked: true,
+    previewFreeTier: false,
+  });
+  const [unlockModalWeek, setUnlockModalWeek] = useState<number | null>(null);
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
+  const [aboutModalOpen, setAboutModalOpen] = useState(false);
+
+  useEffect(() => {
+    void loadEntitlementState().then(setEntitlement);
+  }, []);
 
   useEffect(() => {
     configureCoachAudio();
@@ -181,9 +201,34 @@ function MainApp() {
     cloudSync.backupNow({ completedMap: {}, settings });
   }, [cloudSync, settings]);
 
-  const handleStartWorkout = useCallback((workout: WorkoutDay) => {
-    setPreviewWorkout(null);
-    setActiveWorkout(workout);
+  const handleStartWorkout = useCallback(
+    (workout: WorkoutDay) => {
+      if (!isWeekAccessible(workout.week, entitlement)) {
+        setUnlockModalWeek(workout.week);
+        setUnlockModalOpen(true);
+        return;
+      }
+      setPreviewWorkout(null);
+      setActiveWorkout(workout);
+    },
+    [entitlement]
+  );
+
+  const handleSelectWorkout = useCallback(
+    (workout: WorkoutDay) => {
+      if (!isWeekAccessible(workout.week, entitlement)) {
+        setUnlockModalWeek(workout.week);
+        setUnlockModalOpen(true);
+        return;
+      }
+      setPreviewWorkout(workout);
+    },
+    [entitlement]
+  );
+
+  const handleTogglePreviewFreeTier = useCallback((enabled: boolean) => {
+    setEntitlement((prev) => ({ ...prev, previewFreeTier: enabled }));
+    void setPreviewFreeTier(enabled);
   }, []);
 
   const handleFinishOpenActivity = useCallback(
@@ -266,7 +311,12 @@ function MainApp() {
           <PlanScreen
             nextWorkoutId={nextWorkout.id}
             completedMap={completedMap}
-            onSelectWorkout={setPreviewWorkout}
+            isWeekUnlocked={(week) => isWeekAccessible(week, entitlement)}
+            onRequestUnlock={(week) => {
+              setUnlockModalWeek(week);
+              setUnlockModalOpen(true);
+            }}
+            onSelectWorkout={handleSelectWorkout}
             onToggleComplete={handleToggleComplete}
           />
         ) : activeTab === 'history' ? (
@@ -290,6 +340,13 @@ function MainApp() {
             settings={settings}
             completedCount={completedCount}
             cloudSync={cloudSync}
+            entitlement={entitlement}
+            onTogglePreviewFreeTier={handleTogglePreviewFreeTier}
+            onOpenUnlock={() => {
+              setUnlockModalWeek(null);
+              setUnlockModalOpen(true);
+            }}
+            onOpenAbout={() => setAboutModalOpen(true)}
             onUpdateSettings={handleUpdateSettings}
             onResetProgress={handleResetProgress}
           />
@@ -401,6 +458,22 @@ function MainApp() {
         keepAwakeEnabled={settings.keepAwakeEnabled}
         onFinishAndSave={handleFinishOpenActivity}
         onClose={() => setOpenActivityKind(null)}
+      />
+
+      <UnlockModal
+        visible={unlockModalOpen}
+        lockedWeek={unlockModalWeek}
+        onClose={() => setUnlockModalOpen(false)}
+        onOpenAbout={() => setAboutModalOpen(true)}
+        onUnlocked={() => {
+          setEntitlement({ isUnlocked: true, previewFreeTier: false });
+          void grantLocalUnlock();
+        }}
+      />
+
+      <AboutModal
+        visible={aboutModalOpen}
+        onClose={() => setAboutModalOpen(false)}
       />
     </View>
   );
