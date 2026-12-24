@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   AccountSignOutRow,
   AppUpdateCard,
+  FeedbackCard,
   UnifiedStreakCard,
   type CloudSyncController,
 } from '@running/workout-core';
@@ -187,6 +188,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       />
 
       {/* App Updates */}
+      <FeedbackCard appId="c25k" appVersion="1.0.0" accentColor={COLORS.accent} />
+
       <AppUpdateCard accentColor={COLORS.accent} appVersion="1.0.0" />
 
       {/* Account Sign Out */}

@@ -290,3 +290,64 @@ export function generateWorkoutCoachInsight(workoutId: string): Promise<{
     body: JSON.stringify({ workoutId }),
   });
 }
+
+export type FeedbackCategory = 'feature' | 'bug' | 'feedback';
+export type FeedbackStatus = 'new' | 'planned' | 'done' | 'archived';
+
+export interface FeedbackItemRecord {
+  id: string;
+  appId: CloudAppId;
+  category: FeedbackCategory;
+  title: string;
+  message: string;
+  status: FeedbackStatus;
+  appVersion?: string | null;
+  platform?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  userEmail?: string | null;
+  userName?: string | null;
+}
+
+export interface SubmitFeedbackInput {
+  appId: CloudAppId;
+  category: FeedbackCategory;
+  title: string;
+  message: string;
+  appVersion?: string;
+  platform?: string;
+}
+
+export function submitFeedback(
+  input: SubmitFeedbackInput
+): Promise<FeedbackItemRecord> {
+  return authedFetch('/feedback', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchFeedbackList(): Promise<{
+  isAdmin: boolean;
+  items: FeedbackItemRecord[];
+}> {
+  return authedFetch('/feedback', { method: 'GET' });
+}
+
+export function updateFeedbackStatus(
+  id: string,
+  status: FeedbackStatus
+): Promise<{ updated: boolean; id: string; status: FeedbackStatus }> {
+  return authedFetch(`/feedback/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function deleteFeedbackItem(
+  id: string
+): Promise<{ deleted: boolean; id: string }> {
+  return authedFetch(`/feedback/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}

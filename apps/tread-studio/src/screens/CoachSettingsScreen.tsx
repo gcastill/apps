@@ -3,6 +3,7 @@ import {
   AccountSignOutRow,
   AllAppsHistoryCard,
   AppUpdateCard,
+  FeedbackCard,
   formatDurationHuman,
   UnifiedStreakCard,
   WeightWorkoutChartCard,
@@ -374,6 +375,8 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
       </View>
 
       {/* App Updates */}
+      <FeedbackCard appId="tread-studio" appVersion="1.0.0" accentColor={COLORS.accent} />
+
       <AppUpdateCard accentColor={COLORS.accent} appVersion="1.0.0" />
 
       {/* Recent History / Challenge Tracker */}

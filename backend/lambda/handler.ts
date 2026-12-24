@@ -2,7 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyResultV2,
 } from 'aws-lambda';
-import { isEmailAllowed } from './allowlist';
+import { isAdminEmail, isEmailAllowed } from './allowlist';
 import { query } from './db';
 import {
   GEMINI_MODEL,
@@ -1379,6 +1379,168 @@ export async function handler(
       );
       const streak = await getStreakForUser(user.userId, todayIso);
       return jsonResponse(200, { deleted: true, id, streak });
+    }
+
+    // GET /feedback or POST /feedback
+    if (rawPath === '/feedback') {
+      const admin = await isAdminEmail(user.email);
+
+      if (method === 'GET') {
+        interface FeedbackRow {
+          id: string;
+          user_id: string;
+          user_email: string | null;
+          user_name: string | null;
+          app_id: string;
+          category: string;
+          title: string;
+          message: string;
+          status: string;
+          app_version: string | null;
+          platform: string | null;
+          created_at: string;
+          updated_at: string;
+        }
+        const res = admin
+          ? await query<FeedbackRow>(
+              `SELECT id, user_id, user_email, user_name, app_id, category, title, message,
+                      status, app_version, platform, created_at, updated_at
+               FROM feedback_items
+               ORDER BY created_at DESC
+               LIMIT 200`
+            )
+          : await query<FeedbackRow>(
+              `SELECT id, user_id, user_email, user_name, app_id, category, title, message,
+                      status, app_version, platform, created_at, updated_at
+               FROM feedback_items
+               WHERE user_id = $1
+               ORDER BY created_at DESC
+               LIMIT 50`,
+              [user.userId]
+            );
+        return jsonResponse(200, {
+          isAdmin: admin,
+          items: res.rows.map((r) => ({
+            id: r.id,
+            appId: r.app_id,
+            category: r.category,
+            title: r.title,
+            message: r.message,
+            status: r.status,
+            appVersion: r.app_version,
+            platform: r.platform,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+            ...(admin
+              ? { userEmail: r.user_email, userName: r.user_name }
+              : {}),
+          })),
+        });
+      }
+
+      if (method === 'POST') {
+        const body = parseJsonBody<{
+          appId?: string;
+          category?: string;
+          title?: string;
+          message?: string;
+          appVersion?: string;
+          platform?: string;
+        }>(event.body);
+        const appId = typeof body?.appId === 'string' ? body.appId.trim() : '';
+        const category = typeof body?.category === 'string' ? body.category.trim().toLowerCase() : 'feedback';
+        const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 120) : '';
+        const message = typeof body?.message === 'string' ? body.message.trim().slice(0, 2000) : '';
+        const appVersion = typeof body?.appVersion === 'string' ? body.appVersion.trim().slice(0, 40) : null;
+        const platform = typeof body?.platform === 'string' ? body.platform.trim().slice(0, 32) : null;
+
+        if (!ALLOWED_APPS.has(appId)) {
+          return jsonResponse(400, { error: 'Invalid appId' });
+        }
+        if (!['bug', 'feature', 'feedback'].includes(category)) {
+          return jsonResponse(400, { error: 'Invalid category (bug, feature, or feedback)' });
+        }
+        if (title.length < 3 || message.length < 5) {
+          return jsonResponse(400, { error: 'Please include a short title and details.' });
+        }
+
+        const recentCount = await query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt
+           FROM feedback_items
+           WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '24 hours'`,
+          [user.userId]
+        );
+        if (Number(recentCount.rows[0]?.cnt ?? 0) >= 10) {
+          return jsonResponse(429, {
+            error: 'Feedback limit reached for today (10/day). Thanks for sharing!',
+          });
+        }
+
+        const id = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        await upsertUser(user);
+        const saved = await query<{ created_at: string }>(
+          `INSERT INTO feedback_items (
+             id, user_id, user_email, user_name, app_id, category, title, message,
+             status, app_version, platform, created_at, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'new', $9, $10, NOW(), NOW())
+           RETURNING created_at`,
+          [
+            id,
+            user.userId,
+            user.email,
+            user.displayName,
+            appId,
+            category,
+            title,
+            message,
+            appVersion,
+            platform,
+          ]
+        );
+        return jsonResponse(201, {
+          id,
+          appId,
+          category,
+          title,
+          message,
+          status: 'new',
+          appVersion,
+          platform,
+          createdAt: saved.rows[0]?.created_at ?? new Date().toISOString(),
+        });
+      }
+    }
+
+    // PATCH or DELETE /feedback/{id} (admin only)
+    if (
+      (method === 'PATCH' || method === 'DELETE') &&
+      rawPath.startsWith('/feedback/')
+    ) {
+      const admin = await isAdminEmail(user.email);
+      if (!admin) {
+        return jsonResponse(403, { error: 'Admin access required' });
+      }
+      const id = event.pathParameters?.id ?? rawPath.slice('/feedback/'.length);
+      if (!id) {
+        return jsonResponse(400, { error: 'Missing feedback id' });
+      }
+
+      if (method === 'DELETE') {
+        await query(`DELETE FROM feedback_items WHERE id = $1`, [id]);
+        return jsonResponse(200, { deleted: true, id });
+      }
+
+      const body = parseJsonBody<{ status?: string }>(event.body);
+      const status = typeof body?.status === 'string' ? body.status.trim().toLowerCase() : '';
+      if (!['new', 'planned', 'done', 'archived'].includes(status)) {
+        return jsonResponse(400, { error: 'Invalid status (new, planned, done, archived)' });
+      }
+      await query(
+        `UPDATE feedback_items SET status = $2, updated_at = NOW() WHERE id = $1`,
+        [id, status]
+      );
+      return jsonResponse(200, { updated: true, id, status });
     }
 
     return jsonResponse(404, { error: `Not found: ${method} ${rawPath}` });

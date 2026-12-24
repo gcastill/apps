@@ -138,6 +138,7 @@ export {
   MediaControlsBar,
   type MediaControlsBarProps,
 } from './ui/MediaControlsBar';
+export { FeedbackCard, type FeedbackCardProps } from './ui/FeedbackCard';
 export { COLORS } from './ui/theme';
 export {
   DEFAULT_COACH_SETTINGS,
