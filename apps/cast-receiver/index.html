@@ -531,8 +531,6 @@
   </style>
 </head>
 <body tabindex="0">
-  <!-- Required by CAF v3 so hardware TV remote D-pad & media keys are delivered to the receiver -->
-  <cast-media-player style="display:none;"></cast-media-player>
   <div id="board" class="board">
     <!-- IDLE STATE -->
     <div id="idleScreen" class="state-screen">
@@ -1105,41 +1103,11 @@
       context.addCustomMessageListener(NAMESPACE, onCastMessage(NAMESPACE));
       context.addCustomMessageListener(LEGACY_NAMESPACE, onCastMessage(LEGACY_NAMESPACE));
 
-      // Safely intercept CAF media commands if available (never block context.start)
-      try {
-        const playerManager = context.getPlayerManager();
-        const MsgType = cast.framework.messages && cast.framework.messages.MessageType;
-        if (playerManager && MsgType) {
-          if (MsgType.PLAY) {
-            playerManager.setMessageInterceptor(MsgType.PLAY, () => {
-              sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
-              return null;
-            });
-          }
-          if (MsgType.PAUSE) {
-            playerManager.setMessageInterceptor(MsgType.PAUSE, () => {
-              sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
-              return null;
-            });
-          }
-        }
-      } catch (err) {
-        console.warn('Skipping optional player interceptors:', err);
-      }
-
       const options = new cast.framework.CastReceiverOptions();
       options.disableIdleTimeout = true;
       options.maxInactivity = 3600;
-      try {
-        const Cmd = cast.framework.messages && cast.framework.messages.Command;
-        if (Cmd && Cmd.ALL_BASIC_MEDIA) {
-          options.supportedCommands =
-            Cmd.ALL_BASIC_MEDIA | (Cmd.QUEUE_NEXT || 0) | (Cmd.QUEUE_PREV || 0);
-        }
-      } catch (_) {}
       context.start(options);
       try { document.body.focus(); } catch (_) {}
-      getAudioCtx();
     }
 
     // Autonomous TV countdown ticker: if the phone is backgrounded (e.g. locked or in Spotify),
