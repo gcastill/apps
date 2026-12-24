@@ -1,8 +1,19 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import * as Speech from 'expo-speech';
 import { Platform } from 'react-native';
 import type { CoachSettings } from '../types';
+
+interface NativeSpeechModule {
+  speak?: (text: string, rate?: number) => boolean;
+  stopSpeech?: () => boolean;
+}
+
+const nativeSpeechModule =
+  Platform.OS === 'android'
+    ? requireOptionalNativeModule<NativeSpeechModule>('WorkoutMediaControls')
+    : null;
 
 export type ChimeKind = 'run' | 'walk' | 'halfway' | 'complete';
 export type HapticKind = ChimeKind | 'countdown';
@@ -95,6 +106,10 @@ export function speakText(
 
   const runSpeech = async () => {
     try {
+      if (Platform.OS === 'android' && typeof nativeSpeechModule?.speak === 'function') {
+        nativeSpeechModule.speak(text, rate);
+        return;
+      }
       const speaking = await Speech.isSpeakingAsync().catch(() => false);
       if (speaking) {
         await Speech.stop().catch(() => {});
@@ -129,6 +144,10 @@ export function stopCoachSpeech(): void {
     pendingSpeechTimeout = null;
   }
   try {
+    if (Platform.OS === 'android' && typeof nativeSpeechModule?.stopSpeech === 'function') {
+      nativeSpeechModule.stopSpeech();
+      return;
+    }
     Speech.stop();
   } catch {
     // Ignore
