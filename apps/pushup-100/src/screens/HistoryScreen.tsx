@@ -7,6 +7,9 @@ import {
 import React, { useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -43,8 +46,21 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   onDeleteDay,
 }) => {
   const [expandedDateKey, setExpandedDateKey] = useState<string | null>(null);
-  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [editingRepsText, setEditingRepsText] = useState('');
+  const [editModalState, setEditModalState] = useState<{
+    dateKey: string;
+    entryId: string;
+    title: string;
+    repsText: string;
+  } | null>(null);
+
+  const adjustModalReps = (delta: number) => {
+    setEditModalState((prev) => {
+      if (!prev) return null;
+      const cur = parseInt(prev.repsText || '0', 10);
+      const next = Math.max(1, Math.min(500, (Number.isFinite(cur) ? cur : 0) + delta));
+      return { ...prev, repsText: String(next) };
+    });
+  };
   const stats = computeStreaks(logs);
   const currentStreakDays = unifiedStreak?.currentStreakDays ?? stats.currentStreak;
   const bestStreakDays = Math.max(
@@ -195,7 +211,6 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                   <Pressable
                     onPress={() => {
                       setExpandedDateKey(isExpanded ? null : day.dateKey);
-                      setEditingEntryId(null);
                     }}
                     style={styles.logRow}
                   >
@@ -243,94 +258,63 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
                   {isExpanded ? (
                     <View style={styles.expandedDayBox}>
-                      {day.entries.map((entry, idx) => {
-                        const isEditing = editingEntryId === entry.id;
-                        return (
-                          <View key={entry.id} style={styles.expandedEntryRow}>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.expandedEntryTitle}>
-                                {entry.workoutTitle ?? `Set ${idx + 1}`}
-                              </Text>
-                              {isEditing ? (
-                                <View style={styles.inlineEditRow}>
-                                  <TextInput
-                                    style={styles.inlineRepsInput}
-                                    value={editingRepsText}
-                                    onChangeText={setEditingRepsText}
-                                    keyboardType="number-pad"
-                                    autoFocus
-                                  />
-                                  <Pressable
-                                    onPress={() => {
-                                      const parsed = parseInt(editingRepsText, 10);
-                                      if (!Number.isNaN(parsed) && parsed > 0) {
-                                        onEditEntry?.(day.dateKey, entry.id, parsed);
-                                      }
-                                      setEditingEntryId(null);
-                                    }}
-                                    style={styles.inlineSaveBtn}
-                                  >
-                                    <Text style={styles.inlineSaveText}>Save</Text>
-                                  </Pressable>
-                                  <Pressable
-                                    onPress={() => setEditingEntryId(null)}
-                                    style={styles.inlineCancelBtn}
-                                  >
-                                    <Text style={styles.inlineCancelText}>Cancel</Text>
-                                  </Pressable>
-                                </View>
-                              ) : (
-                                <Text style={styles.expandedEntryReps}>
-                                  {entry.reps} reps
-                                </Text>
-                              )}
-                            </View>
-                            {!isEditing ? (
-                              <View style={styles.expandedEntryActions}>
-                                <Pressable
-                                  hitSlop={8}
-                                  onPress={() => {
-                                    setEditingEntryId(entry.id);
-                                    setEditingRepsText(String(entry.reps));
-                                  }}
-                                  style={styles.iconActionBtn}
-                                >
-                                  <Ionicons
-                                    name="create-outline"
-                                    size={15}
-                                    color={COLORS.textSecondary}
-                                  />
-                                </Pressable>
-                                <Pressable
-                                  hitSlop={8}
-                                  onPress={() => {
-                                    Alert.alert(
-                                      'Delete Set?',
-                                      `Remove this ${entry.reps}-rep set from ${formatShortDate(day.dateKey)}?`,
-                                      [
-                                        { text: 'Cancel', style: 'cancel' },
-                                        {
-                                          text: 'Delete',
-                                          style: 'destructive',
-                                          onPress: () =>
-                                            onDeleteEntry?.(day.dateKey, entry.id),
-                                        },
-                                      ]
-                                    );
-                                  }}
-                                  style={styles.iconActionBtn}
-                                >
-                                  <Ionicons
-                                    name="trash-outline"
-                                    size={15}
-                                    color="#FB7185"
-                                  />
-                                </Pressable>
-                              </View>
-                            ) : null}
+                      {day.entries.map((entry, idx) => (
+                        <View key={entry.id} style={styles.expandedEntryRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.expandedEntryTitle}>
+                              {entry.workoutTitle ?? `Set ${idx + 1}`}
+                            </Text>
+                            <Text style={styles.expandedEntryReps}>
+                              {entry.reps} reps
+                            </Text>
                           </View>
-                        );
-                      })}
+                          <View style={styles.expandedEntryActions}>
+                            <Pressable
+                              hitSlop={8}
+                              onPress={() => {
+                                setEditModalState({
+                                  dateKey: day.dateKey,
+                                  entryId: entry.id,
+                                  title: entry.workoutTitle ?? `Set ${idx + 1}`,
+                                  repsText: String(entry.reps),
+                                });
+                              }}
+                              style={styles.iconActionBtn}
+                            >
+                              <Ionicons
+                                name="create-outline"
+                                size={15}
+                                color={COLORS.textSecondary}
+                              />
+                            </Pressable>
+                            <Pressable
+                              hitSlop={8}
+                              onPress={() => {
+                                Alert.alert(
+                                  'Delete Set?',
+                                  `Remove this ${entry.reps}-rep set from ${formatShortDate(day.dateKey)}?`,
+                                  [
+                                    { text: 'Cancel', style: 'cancel' },
+                                    {
+                                      text: 'Delete',
+                                      style: 'destructive',
+                                      onPress: () =>
+                                        onDeleteEntry?.(day.dateKey, entry.id),
+                                    },
+                                  ]
+                                );
+                              }}
+                              style={styles.iconActionBtn}
+                            >
+                              <Ionicons
+                                name="trash-outline"
+                                size={15}
+                                color="#FB7185"
+                              />
+                            </Pressable>
+                          </View>
+                        </View>
+                      ))}
                       {onDeleteDay ? (
                         <Pressable
                           onPress={() => {
@@ -364,6 +348,95 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
           </View>
         )}
       </View>
+      {/* Edit Set Modal (positioned above keyboard) */}
+      <Modal
+        visible={editModalState !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditModalState(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.editModalBackdrop}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setEditModalState(null)}
+          />
+          {editModalState ? (
+            <View style={styles.editModalCard}>
+              <Text style={styles.editModalTitle}>Edit Pushups</Text>
+              <Text style={styles.editModalSub}>
+                {formatShortDate(editModalState.dateKey)} · {editModalState.title}
+              </Text>
+
+              <View style={styles.modalStepperRow}>
+                <Pressable
+                  onPress={() => adjustModalReps(-5)}
+                  style={styles.modalStepBtn}
+                >
+                  <Text style={styles.modalStepText}>-5</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => adjustModalReps(-1)}
+                  style={styles.modalStepBtn}
+                >
+                  <Text style={styles.modalStepText}>-1</Text>
+                </Pressable>
+                <TextInput
+                  style={styles.modalRepsInput}
+                  value={editModalState.repsText}
+                  onChangeText={(v) =>
+                    setEditModalState((prev) =>
+                      prev ? { ...prev, repsText: v } : null
+                    )
+                  }
+                  keyboardType="number-pad"
+                  selectTextOnFocus
+                  autoFocus
+                />
+                <Pressable
+                  onPress={() => adjustModalReps(1)}
+                  style={styles.modalStepBtn}
+                >
+                  <Text style={styles.modalStepText}>+1</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => adjustModalReps(5)}
+                  style={styles.modalStepBtn}
+                >
+                  <Text style={styles.modalStepText}>+5</Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.modalActionsRow}>
+                <Pressable
+                  onPress={() => setEditModalState(null)}
+                  style={styles.modalCancelBtn}
+                >
+                  <Text style={styles.inlineCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    const parsed = parseInt(editModalState.repsText, 10);
+                    if (!Number.isNaN(parsed) && parsed > 0) {
+                      onEditEntry?.(
+                        editModalState.dateKey,
+                        editModalState.entryId,
+                        parsed
+                      );
+                    }
+                    setEditModalState(null);
+                  }}
+                  style={styles.modalSaveBtn}
+                >
+                  <Text style={styles.inlineSaveText}>Save Reps</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+        </KeyboardAvoidingView>
+      </Modal>
     </ScrollView>
   );
 };
@@ -608,6 +681,81 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#FB7185',
+  },
+  editModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 23, 0.72)',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  editModalCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 14,
+  },
+  editModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  editModalSub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: -10,
+  },
+  modalStepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modalStepBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modalStepText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  modalRepsInput: {
+    flex: 1,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1.5,
+    borderColor: COLORS.accent,
+    borderRadius: 12,
+    paddingVertical: 10,
+    fontSize: 20,
+    fontWeight: '900',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  modalActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 2,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  modalSaveBtn: {
+    flex: 2,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
   },
   logDate: {
     fontSize: 15,

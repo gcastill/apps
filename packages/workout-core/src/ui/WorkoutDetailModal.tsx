@@ -10,11 +10,13 @@ import {
   type GarminLinkedMetrics,
   type WorkoutCoachInsight,
 } from '@gcastill/app-core';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -821,6 +823,7 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   useEffect(() => {
     setEditing(false);
@@ -865,6 +868,9 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
     );
     setEditError(null);
     setEditing(true);
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    }, 50);
   };
 
   const adjustReps = (delta: number) => {
@@ -1074,7 +1080,10 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.backdrop}
+      >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.sheet}>
           <View style={styles.handle} />
@@ -1123,6 +1132,7 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
           </View>
 
           <ScrollView
+            ref={scrollRef}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
             keyboardShouldPersistTaps="handled"
@@ -1476,7 +1486,7 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
             </Pressable>
           ) : null}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
