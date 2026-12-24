@@ -891,7 +891,14 @@
       }
     }
 
-    function renderState(msg) {
+    let lastRenderedMsg = null;
+    let lastMsgReceivedAt = 0;
+
+    function renderState(msg, fromLocalTick = false) {
+      if (!fromLocalTick) {
+        lastRenderedMsg = msg ? JSON.parse(JSON.stringify(msg)) : null;
+        lastMsgReceivedAt = Date.now();
+      }
       handleAudioForState(msg);
       if (!msg || msg.type === 'idle') {
         els.idle.classList.remove('hidden');
@@ -1105,6 +1112,57 @@
       document.body.focus();
       getAudioCtx();
     }
+
+    // Autonomous TV countdown ticker: if the phone is backgrounded (e.g. locked or in Spotify),
+    // keep the TV timer, interval transitions, and TV chimes running smoothly without freezing.
+    setInterval(() => {
+      if (!lastRenderedMsg || lastRenderedMsg.type !== 'tick' || lastRenderedMsg.isPaused) return;
+      const elapsedSinceSync = (Date.now() - lastMsgReceivedAt) / 1000;
+      if (elapsedSinceSync < 1.4) return; // Phone is actively streaming ticks
+
+      const nextRem = Math.max(0, (Number(lastRenderedMsg.intervalRemainingSec) || 0) - 1);
+      const nextTotalRem = Math.max(0, (Number(lastRenderedMsg.totalRemainingSec) || 0) - 1);
+
+      if (nextTotalRem <= 0) {
+        lastRenderedMsg = {
+          type: 'complete',
+          appMode: lastRenderedMsg.appMode,
+          workoutTitle: lastRenderedMsg.workoutTitle,
+          totalDurationSec: lastRenderedMsg.totalDurationSec,
+          estDistanceLabel: lastRenderedMsg.appMode === 'c25k' ? formatHuman(lastRenderedMsg.runTotalSec || 0) + ' run' : '—',
+        };
+        renderState(lastRenderedMsg, true);
+        return;
+      }
+
+      if (nextRem <= 0 && Array.isArray(lastRenderedMsg.segments)) {
+        const nextIdx = (lastRenderedMsg.intervalIndex || 0) + 1;
+        if (nextIdx < lastRenderedMsg.segments.length) {
+          const seg = lastRenderedMsg.segments[nextIdx];
+          const upcomingSeg = lastRenderedMsg.segments[nextIdx + 1] || null;
+          lastRenderedMsg.intervalIndex = nextIdx;
+          lastRenderedMsg.zone = seg.zone;
+          lastRenderedMsg.intervalLabel = (ZONES[seg.zone] && ZONES[seg.zone].label) || seg.zone;
+          lastRenderedMsg.intervalRemainingSec = seg.durationSec;
+          lastRenderedMsg.totalRemainingSec = nextTotalRem;
+          lastRenderedMsg.next = upcomingSeg
+            ? {
+                label: (ZONES[upcomingSeg.zone] && ZONES[upcomingSeg.zone].label) || upcomingSeg.zone,
+                speedMph: lastRenderedMsg.next ? lastRenderedMsg.next.speedMph : lastRenderedMsg.speedMph || 0,
+                inclinePct: lastRenderedMsg.next ? lastRenderedMsg.next.inclinePct : lastRenderedMsg.inclinePct || 1,
+                subtitle: formatHuman(upcomingSeg.durationSec),
+                durationSec: upcomingSeg.durationSec,
+              }
+            : null;
+          renderState(lastRenderedMsg, true);
+          return;
+        }
+      }
+
+      lastRenderedMsg.intervalRemainingSec = nextRem;
+      lastRenderedMsg.totalRemainingSec = nextTotalRem;
+      renderState(lastRenderedMsg, true);
+    }, 1000);
 
     // Optional browser preview mode (?demo=1)
     if (new URLSearchParams(window.location.search).get('demo') === '1') {
