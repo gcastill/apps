@@ -214,15 +214,20 @@ export async function handler(
     return jsonResponse(401, { error: 'Unauthorized' });
   }
 
-  try {
-    if (!(await isEmailAllowed(user.email))) {
-      return jsonResponse(403, {
-        error: 'Access is restricted to authorized accounts.',
-      });
+  const isChessRoute =
+    rawPath === '/backups/chess-stats-hub' || rawPath.startsWith('/ai/chess-');
+
+  if (isChessRoute) {
+    try {
+      if (!(await isEmailAllowed(user.email))) {
+        return jsonResponse(403, {
+          error: 'Access to Chess Stats Hub is restricted to authorized accounts.',
+        });
+      }
+    } catch (err) {
+      console.error('Allowlist lookup failed:', err);
+      return jsonResponse(503, { error: 'Authorization check unavailable' });
     }
-  } catch (err) {
-    console.error('Allowlist lookup failed:', err);
-    return jsonResponse(503, { error: 'Authorization check unavailable' });
   }
 
   const todayIso =

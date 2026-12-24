@@ -594,7 +594,16 @@ async function enterAuthenticatedApp(session, justSignedIn = false) {
         'success'
       );
     }
-  } catch {
+  } catch (err) {
+    const msg = err?.message || '';
+    if (msg.includes('(403)')) {
+      await signOutCloud();
+      setAuthGateVisible(
+        true,
+        'Access to Chess Stats Hub is restricted to invited accounts.'
+      );
+      return;
+    }
     // Offline fallback: stay on local cache
   }
 
