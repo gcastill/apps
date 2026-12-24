@@ -15,6 +15,7 @@ export {
   AuthGateScreen,
   CLOUD_CONFIG,
   clearStandaloneGarminWorkouts,
+  deleteCloudWorkout,
   fetchCloudBackup,
   fetchCloudMe,
   fetchCloudWorkouts,

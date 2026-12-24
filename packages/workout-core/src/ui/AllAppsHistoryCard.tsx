@@ -353,6 +353,16 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
         visible={selectedWorkout !== null}
         accentColor={accentColor}
         onClose={() => setSelectedWorkout(null)}
+        onWorkoutUpdated={(updated) => {
+          setWorkouts((prev) =>
+            prev.map((w) => (w.id === updated.id ? updated : w))
+          );
+          setSelectedWorkout(updated);
+        }}
+        onWorkoutDeleted={(deletedId) => {
+          setWorkouts((prev) => prev.filter((w) => w.id !== deletedId));
+          setSelectedWorkout(null);
+        }}
       />
     </View>
   );

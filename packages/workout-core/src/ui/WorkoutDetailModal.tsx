@@ -1,7 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  deleteCloudWorkout,
   fetchWorkoutCoach,
   generateWorkoutCoachInsight,
+  logCloudWorkout,
+  type CloudAppId,
   type CloudWorkoutItem,
   type GarminHrPoint,
   type GarminLinkedMetrics,
@@ -10,11 +13,13 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -25,6 +30,7 @@ import Svg, {
   Rect,
   Text as SvgText,
 } from 'react-native-svg';
+import { notifyHealthSyncComplete } from '../health/healthConnect';
 import { COLORS } from './theme';
 
 export interface WorkoutDetailModalProps {
@@ -34,6 +40,8 @@ export interface WorkoutDetailModalProps {
   onClose: () => void;
   onActionPress?: () => void;
   actionLabel?: string;
+  onWorkoutUpdated?: (updated: CloudWorkoutItem) => void;
+  onWorkoutDeleted?: (deletedId: string) => void;
 }
 
 const APP_META: Record<
@@ -797,14 +805,28 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
   onClose,
   onActionPress,
   actionLabel,
+  onWorkoutUpdated,
+  onWorkoutDeleted,
 }) => {
   const [coachInsight, setCoachInsight] = useState<WorkoutCoachInsight | null>(
     null
   );
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachError, setCoachError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editReps, setEditReps] = useState('');
+  const [editDurationMin, setEditDurationMin] = useState('');
+  const [editRunningMin, setEditRunningMin] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
+    setEditing(false);
+    setEditError(null);
+    setSaving(false);
+    setDeleting(false);
     if (!visible || !workout?.id) {
       setCoachInsight(null);
       setCoachError(null);
@@ -826,6 +848,154 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
       active = false;
     };
   }, [visible, workout?.id]);
+
+  const startEditing = () => {
+    if (!workout) return;
+    setEditTitle(workout.workout_title);
+    setEditReps(workout.reps != null ? String(workout.reps) : '');
+    setEditDurationMin(
+      workout.duration_sec > 0
+        ? String(Math.round(workout.duration_sec / 60))
+        : ''
+    );
+    setEditRunningMin(
+      workout.running_sec != null && workout.running_sec > 0
+        ? String(Math.round(workout.running_sec / 60))
+        : ''
+    );
+    setEditError(null);
+    setEditing(true);
+  };
+
+  const adjustReps = (delta: number) => {
+    const cur = parseInt(editReps || '0', 10);
+    const next = Math.max(0, (Number.isFinite(cur) ? cur : 0) + delta);
+    setEditReps(String(next));
+  };
+
+  const handleSaveEdit = async () => {
+    if (!workout || saving) return;
+    const trimmedTitle = editTitle.trim();
+    if (!trimmedTitle) {
+      setEditError('Please enter a workout title.');
+      return;
+    }
+
+    const showReps = workout.app_id === 'pushup-100' || workout.reps != null;
+    let nextReps: number | null = workout.reps;
+    if (showReps) {
+      const parsedReps = parseInt(editReps.trim() || '0', 10);
+      if (Number.isNaN(parsedReps) || parsedReps < 0) {
+        setEditError('Reps must be a valid number.');
+        return;
+      }
+      nextReps = parsedReps;
+    }
+
+    const initialDurMin =
+      workout.duration_sec > 0 ? Math.round(workout.duration_sec / 60) : 0;
+    const trimmedDur = editDurationMin.trim();
+    let nextDurationSec = workout.duration_sec;
+    if (trimmedDur === '') {
+      nextDurationSec = 0;
+    } else {
+      const parsedDur = Number(trimmedDur);
+      if (Number.isNaN(parsedDur) || parsedDur < 0) {
+        setEditError('Duration must be a valid number of minutes.');
+        return;
+      }
+      if (Math.round(parsedDur) !== initialDurMin) {
+        nextDurationSec = Math.round(parsedDur * 60);
+      }
+    }
+
+    let nextRunningSec = workout.running_sec;
+    if (workout.app_id === 'c25k' && workout.running_sec != null) {
+      const initialRunMin = Math.round(workout.running_sec / 60);
+      const trimmedRun = editRunningMin.trim();
+      if (trimmedRun === '') {
+        nextRunningSec = null;
+      } else {
+        const parsedRun = Number(trimmedRun);
+        if (Number.isNaN(parsedRun) || parsedRun < 0) {
+          setEditError('Running minutes must be a valid number.');
+          return;
+        }
+        if (Math.round(parsedRun) !== initialRunMin) {
+          nextRunningSec = Math.round(parsedRun * 60);
+        }
+      }
+    }
+
+    setSaving(true);
+    setEditError(null);
+    try {
+      await logCloudWorkout({
+        id: workout.id,
+        appId: workout.app_id as CloudAppId,
+        workoutKey: workout.workout_key,
+        workoutTitle: trimmedTitle,
+        completedAt: workout.completed_at,
+        localDate: workout.local_date,
+        durationSec: nextDurationSec,
+        runningSec: nextRunningSec,
+        reps: nextReps,
+        distanceMiles: workout.distance_miles,
+        metadata: workout.metadata ?? undefined,
+      });
+      const updated: CloudWorkoutItem = {
+        ...workout,
+        workout_title: trimmedTitle,
+        duration_sec: nextDurationSec,
+        running_sec: nextRunningSec,
+        reps: nextReps,
+      };
+      onWorkoutUpdated?.(updated);
+      notifyHealthSyncComplete();
+      setEditing(false);
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : 'Could not save workout changes.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeletePress = () => {
+    if (!workout || deleting) return;
+    Alert.alert(
+      'Delete Workout?',
+      `Remove "${workout.workout_title}" from your workout history? Your streak will be recalculated.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setDeleting(true);
+              try {
+                await deleteCloudWorkout(workout.id);
+                onWorkoutDeleted?.(workout.id);
+                notifyHealthSyncComplete();
+                onClose();
+              } catch (err) {
+                Alert.alert(
+                  'Delete Failed',
+                  err instanceof Error
+                    ? err.message
+                    : 'Could not delete workout right now.'
+                );
+              } finally {
+                setDeleting(false);
+              }
+            })();
+          },
+        },
+      ]
+    );
+  };
 
   const handleGenerateCoach = async () => {
     if (!workout?.id || coachLoading) return;
@@ -927,15 +1097,148 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                 <Text style={styles.timeRangeText}>{timeRange}</Text>
               ) : null}
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={COLORS.textSecondary} />
-            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={() => (editing ? setEditing(false) : startEditing())}
+                style={[
+                  styles.closeBtn,
+                  editing && {
+                    backgroundColor: `${accentColor}26`,
+                    borderWidth: 1,
+                    borderColor: accentColor,
+                  },
+                ]}
+                accessibilityLabel="Edit workout"
+              >
+                <Ionicons
+                  name={editing ? 'checkmark-done' : 'create-outline'}
+                  size={18}
+                  color={editing ? accentColor : COLORS.textSecondary}
+                />
+              </Pressable>
+              <Pressable onPress={onClose} style={styles.closeBtn}>
+                <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
           </View>
 
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
+            keyboardShouldPersistTaps="handled"
           >
+            {editing ? (
+              <View style={styles.editCard}>
+                <Text style={styles.editHeading}>Edit Workout</Text>
+
+                <View style={styles.editField}>
+                  <Text style={styles.editLabel}>Workout Title</Text>
+                  <TextInput
+                    style={styles.editInput}
+                    value={editTitle}
+                    onChangeText={setEditTitle}
+                    placeholder="Workout title"
+                    placeholderTextColor={COLORS.textMuted}
+                  />
+                </View>
+
+                {workout.app_id === 'pushup-100' || workout.reps != null ? (
+                  <View style={styles.editField}>
+                    <Text style={styles.editLabel}>Pushup Reps</Text>
+                    <View style={styles.stepperRow}>
+                      <Pressable
+                        onPress={() => adjustReps(-5)}
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepBtnText}>-5</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => adjustReps(-1)}
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepBtnText}>-1</Text>
+                      </Pressable>
+                      <TextInput
+                        style={[styles.editInput, styles.repsInput]}
+                        value={editReps}
+                        onChangeText={setEditReps}
+                        keyboardType="number-pad"
+                        placeholder="0"
+                        placeholderTextColor={COLORS.textMuted}
+                      />
+                      <Pressable
+                        onPress={() => adjustReps(1)}
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepBtnText}>+1</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => adjustReps(5)}
+                        style={styles.stepBtn}
+                      >
+                        <Text style={styles.stepBtnText}>+5</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
+
+                <View style={styles.editDualRow}>
+                  <View style={[styles.editField, { flex: 1 }]}>
+                    <Text style={styles.editLabel}>Duration (min)</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      value={editDurationMin}
+                      onChangeText={setEditDurationMin}
+                      keyboardType="decimal-pad"
+                      placeholder="0"
+                      placeholderTextColor={COLORS.textMuted}
+                    />
+                  </View>
+                  {workout.app_id === 'c25k' && workout.running_sec != null ? (
+                    <View style={[styles.editField, { flex: 1 }]}>
+                      <Text style={styles.editLabel}>Running (min)</Text>
+                      <TextInput
+                        style={styles.editInput}
+                        value={editRunningMin}
+                        onChangeText={setEditRunningMin}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                        placeholderTextColor={COLORS.textMuted}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+
+                {editError ? (
+                  <Text style={styles.coachErrorText}>{editError}</Text>
+                ) : null}
+
+                <View style={styles.editBtnRow}>
+                  <Pressable
+                    onPress={() => setEditing(false)}
+                    disabled={saving}
+                    style={styles.editCancelBtn}
+                  >
+                    <Text style={styles.editCancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => void handleSaveEdit()}
+                    disabled={saving}
+                    style={[
+                      styles.editSaveBtn,
+                      { backgroundColor: accentColor },
+                      saving && { opacity: 0.7 },
+                    ]}
+                  >
+                    {saving ? (
+                      <ActivityIndicator size="small" color="#06121A" />
+                    ) : (
+                      <Text style={styles.editSaveText}>Save Changes</Text>
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
             {/* App-specific highlight strip */}
             {workout.app_id === 'c25k' && workout.running_sec ? (
               <View style={[styles.highlightBanner, { borderColor: `${meta.color}44`, backgroundColor: `${meta.color}14` }]}>
@@ -1139,6 +1442,26 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                 </View>
               )}
             </View>
+
+            {/* Delete Workout Action */}
+            <Pressable
+              onPress={handleDeletePress}
+              disabled={deleting}
+              style={({ pressed }) => [
+                styles.deleteBtn,
+                pressed && { opacity: 0.75 },
+                deleting && { opacity: 0.5 },
+              ]}
+            >
+              {deleting ? (
+                <ActivityIndicator size="small" color="#FB7185" />
+              ) : (
+                <Ionicons name="trash-outline" size={16} color="#FB7185" />
+              )}
+              <Text style={styles.deleteBtnText}>
+                {deleting ? 'Deleting…' : 'Delete Workout'}
+              </Text>
+            </Pressable>
           </ScrollView>
 
           {onActionPress && actionLabel ? (
@@ -1219,6 +1542,11 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: 2,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   closeBtn: {
     width: 32,
     height: 32,
@@ -1226,6 +1554,117 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceSubtle,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  editCard: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  editHeading: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  editField: {
+    gap: 5,
+  },
+  editLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  editInput: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  stepBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  repsInput: {
+    flex: 1,
+    textAlign: 'center',
+  },
+  editDualRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  editBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 2,
+  },
+  editCancelBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  editSaveBtn: {
+    flex: 2,
+    paddingVertical: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editSaveText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#06121A',
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 113, 133, 0.35)',
+    backgroundColor: 'rgba(251, 113, 133, 0.08)',
+    marginTop: 2,
+  },
+  deleteBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FB7185',
   },
   scrollBody: {
     gap: 14,

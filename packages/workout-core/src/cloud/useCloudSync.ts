@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  subscribeHealthSyncComplete,
   syncWorkoutsToHealthConnect,
   writeWorkoutToHealthConnect,
 } from '../health/healthConnect';
@@ -147,6 +148,18 @@ export function useCloudSync<T>({
         setAuthChecked(true);
       });
   }, [localReady, syncWithCloudOnSession]);
+
+  // Refresh unified streak whenever workouts are edited, deleted, or synced
+  useEffect(() => {
+    return subscribeHealthSyncComplete(() => {
+      void loadAuthSession().then((active) => {
+        if (!active) return;
+        void fetchCloudMe()
+          .then((me) => setStreak(me.streak))
+          .catch(() => {});
+      });
+    });
+  }, []);
 
   const signIn = useCallback(async () => {
     setStatus('syncing');

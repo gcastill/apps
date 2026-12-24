@@ -29,7 +29,7 @@ export function subscribeHealthSyncComplete(listener: () => void): () => void {
   };
 }
 
-function notifyHealthSyncComplete(): void {
+export function notifyHealthSyncComplete(): void {
   healthSyncListeners.forEach((fn) => {
     try {
       fn();

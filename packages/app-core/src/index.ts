@@ -1,5 +1,6 @@
 export {
   clearStandaloneGarminWorkouts,
+  deleteCloudWorkout,
   fetchCloudBackup,
   fetchCloudMe,
   fetchCloudWorkouts,

@@ -188,6 +188,15 @@ export function logCloudWorkout(
   });
 }
 
+export function deleteCloudWorkout(
+  id: string
+): Promise<{ deleted: boolean; id: string; streak: UnifiedStreakSummary }> {
+  const today = encodeURIComponent(getLocalDateIso());
+  return authedFetch(`/workouts/${encodeURIComponent(id)}?today=${today}`, {
+    method: 'DELETE',
+  });
+}
+
 export interface GarminHrPoint {
   /** Elapsed seconds since session startTime */
   t: number;

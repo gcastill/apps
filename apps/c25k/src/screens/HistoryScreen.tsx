@@ -17,6 +17,7 @@ interface HistoryScreenProps {
   completedMap: CompletedWorkoutsMap;
   unifiedStreak: UnifiedStreakSummary | null;
   onSelectWorkout: (workout: WorkoutDay) => void;
+  onRemoveCompletedWorkout?: (workoutId: string) => void;
 }
 
 function formatDurationMin(sec: number): string {
@@ -41,6 +42,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   completedMap,
   unifiedStreak,
   onSelectWorkout,
+  onRemoveCompletedWorkout,
 }) => {
   const [cloudRuns, setCloudRuns] = useState<CloudWorkoutItem[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<{
@@ -208,6 +210,28 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
             ? () => onSelectWorkout(selectedDetail.workout)
             : undefined
         }
+        onWorkoutUpdated={(updated) => {
+          setCloudRuns((prev) =>
+            prev.map((c) => (c.id === updated.id ? updated : c))
+          );
+          setSelectedDetail((prev) =>
+            prev ? { ...prev, cloudItem: updated } : null
+          );
+        }}
+        onWorkoutDeleted={(deletedId) => {
+          const targetWorkoutId = selectedDetail?.workout.id;
+          setCloudRuns((prev) => {
+            const next = prev.filter((c) => c.id !== deletedId);
+            if (
+              targetWorkoutId &&
+              !next.some((c) => c.workout_key === targetWorkoutId)
+            ) {
+              onRemoveCompletedWorkout?.(targetWorkoutId);
+            }
+            return next;
+          });
+          setSelectedDetail(null);
+        }}
       />
     </ScrollView>
   );

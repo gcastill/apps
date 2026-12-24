@@ -211,22 +211,84 @@ function MainApp() {
     [appendEntriesToday, profile.variation]
   );
 
-  const handleDeleteTodayEntry = useCallback((entryId: string) => {
-    const key = getDateKey();
-    setLogs((prev) => {
-      const existing = prev[key];
-      if (!existing) return prev;
-      const updated: DailyLogsMap = {
-        ...prev,
-        [key]: {
-          ...existing,
-          entries: existing.entries.filter((e) => e.id !== entryId),
-        },
-      };
-      saveDailyLogs(updated);
-      return updated;
-    });
-  }, []);
+  const handleDeleteDayEntry = useCallback(
+    (dateKey: string, entryId: string) => {
+      setLogs((prev) => {
+        const existing = prev[dateKey];
+        if (!existing) return prev;
+        const remaining = existing.entries.filter((e) => e.id !== entryId);
+        const updated: DailyLogsMap = { ...prev };
+        if (remaining.length === 0) {
+          delete updated[dateKey];
+        } else {
+          updated[dateKey] = { ...existing, entries: remaining };
+        }
+        saveDailyLogs(updated);
+        void cloudSync.backupNow({
+          profile,
+          settings,
+          logs: updated,
+          completedDays,
+        });
+        return updated;
+      });
+    },
+    [cloudSync, completedDays, profile, settings]
+  );
+
+  const handleEditDayEntry = useCallback(
+    (dateKey: string, entryId: string, newReps: number) => {
+      const cleanReps = Math.max(1, Math.min(500, Math.round(newReps)));
+      setLogs((prev) => {
+        const existing = prev[dateKey];
+        if (!existing) return prev;
+        const updated: DailyLogsMap = {
+          ...prev,
+          [dateKey]: {
+            ...existing,
+            entries: existing.entries.map((e) =>
+              e.id === entryId ? { ...e, reps: cleanReps } : e
+            ),
+          },
+        };
+        saveDailyLogs(updated);
+        void cloudSync.backupNow({
+          profile,
+          settings,
+          logs: updated,
+          completedDays,
+        });
+        return updated;
+      });
+    },
+    [cloudSync, completedDays, profile, settings]
+  );
+
+  const handleDeleteDayLog = useCallback(
+    (dateKey: string) => {
+      setLogs((prev) => {
+        if (!prev[dateKey]) return prev;
+        const updated: DailyLogsMap = { ...prev };
+        delete updated[dateKey];
+        saveDailyLogs(updated);
+        void cloudSync.backupNow({
+          profile,
+          settings,
+          logs: updated,
+          completedDays,
+        });
+        return updated;
+      });
+    },
+    [cloudSync, completedDays, profile, settings]
+  );
+
+  const handleDeleteTodayEntry = useCallback(
+    (entryId: string) => {
+      handleDeleteDayEntry(getDateKey(), entryId);
+    },
+    [handleDeleteDayEntry]
+  );
 
   const handleCompleteSession = useCallback(
     (workout: PushupWorkoutDay, completedSets: number[], durationSec = 0) => {
@@ -345,6 +407,9 @@ function MainApp() {
             logs={logs}
             currentDailyGoal={dailyGoal}
             unifiedStreak={cloudSync.streak}
+            onEditEntry={handleEditDayEntry}
+            onDeleteEntry={handleDeleteDayEntry}
+            onDeleteDay={handleDeleteDayLog}
           />
         ) : (
           <CoachScreen

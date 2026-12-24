@@ -4,8 +4,16 @@ import {
   WeightWorkoutChartCard,
   type UnifiedStreakSummary,
 } from '@running/workout-core';
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {
   formatShortDate,
   getRecentDateKeys,
@@ -21,13 +29,22 @@ interface HistoryScreenProps {
   logs: DailyLogsMap;
   currentDailyGoal: number;
   unifiedStreak?: UnifiedStreakSummary | null;
+  onEditEntry?: (dateKey: string, entryId: string, newReps: number) => void;
+  onDeleteEntry?: (dateKey: string, entryId: string) => void;
+  onDeleteDay?: (dateKey: string) => void;
 }
 
 export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   logs,
   currentDailyGoal,
   unifiedStreak,
+  onEditEntry,
+  onDeleteEntry,
+  onDeleteDay,
 }) => {
+  const [expandedDateKey, setExpandedDateKey] = useState<string | null>(null);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [editingRepsText, setEditingRepsText] = useState('');
   const stats = computeStreaks(logs);
   const currentStreakDays = unifiedStreak?.currentStreakDays ?? stats.currentStreak;
   const bestStreakDays = Math.max(
@@ -172,43 +189,175 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
               const total = getDayTotalReps(day);
               const hit100 = total >= 100;
               const hitGoal = total >= day.goalAtTime;
+              const isExpanded = expandedDateKey === day.dateKey;
               return (
-                <View key={day.dateKey} style={styles.logRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.logDate}>
-                      {formatShortDate(day.dateKey)}
-                    </Text>
-                    <Text style={styles.logSets}>
-                      {day.entries.length} set{day.entries.length === 1 ? '' : 's'} ·{' '}
-                      {day.entries.map((e) => e.reps).join(' + ')}
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.logBadge,
-                      hit100
-                        ? { backgroundColor: COLORS.goldSoft }
-                        : hitGoal
-                          ? { backgroundColor: COLORS.accentSoft }
-                          : { backgroundColor: COLORS.surfaceSubtle },
-                    ]}
+                <View key={day.dateKey} style={styles.logDayWrap}>
+                  <Pressable
+                    onPress={() => {
+                      setExpandedDateKey(isExpanded ? null : day.dateKey);
+                      setEditingEntryId(null);
+                    }}
+                    style={styles.logRow}
                   >
-                    {hit100 ? (
-                      <Ionicons name="trophy" size={12} color={COLORS.gold} />
-                    ) : null}
-                    <Text
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.logDate}>
+                        {formatShortDate(day.dateKey)}
+                      </Text>
+                      <Text style={styles.logSets}>
+                        {day.entries.length} set{day.entries.length === 1 ? '' : 's'} ·{' '}
+                        {day.entries.map((e) => e.reps).join(' + ')}
+                      </Text>
+                    </View>
+                    <View
                       style={[
-                        styles.logBadgeText,
+                        styles.logBadge,
                         hit100
-                          ? { color: COLORS.gold }
+                          ? { backgroundColor: COLORS.goldSoft }
                           : hitGoal
-                            ? { color: COLORS.accent }
-                            : { color: COLORS.textSecondary },
+                            ? { backgroundColor: COLORS.accentSoft }
+                            : { backgroundColor: COLORS.surfaceSubtle },
                       ]}
                     >
-                      {total} / {day.goalAtTime}
-                    </Text>
-                  </View>
+                      {hit100 ? (
+                        <Ionicons name="trophy" size={12} color={COLORS.gold} />
+                      ) : null}
+                      <Text
+                        style={[
+                          styles.logBadgeText,
+                          hit100
+                            ? { color: COLORS.gold }
+                            : hitGoal
+                              ? { color: COLORS.accent }
+                              : { color: COLORS.textSecondary },
+                        ]}
+                      >
+                        {total} / {day.goalAtTime}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color={COLORS.textMuted}
+                    />
+                  </Pressable>
+
+                  {isExpanded ? (
+                    <View style={styles.expandedDayBox}>
+                      {day.entries.map((entry, idx) => {
+                        const isEditing = editingEntryId === entry.id;
+                        return (
+                          <View key={entry.id} style={styles.expandedEntryRow}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.expandedEntryTitle}>
+                                {entry.workoutTitle ?? `Set ${idx + 1}`}
+                              </Text>
+                              {isEditing ? (
+                                <View style={styles.inlineEditRow}>
+                                  <TextInput
+                                    style={styles.inlineRepsInput}
+                                    value={editingRepsText}
+                                    onChangeText={setEditingRepsText}
+                                    keyboardType="number-pad"
+                                    autoFocus
+                                  />
+                                  <Pressable
+                                    onPress={() => {
+                                      const parsed = parseInt(editingRepsText, 10);
+                                      if (!Number.isNaN(parsed) && parsed > 0) {
+                                        onEditEntry?.(day.dateKey, entry.id, parsed);
+                                      }
+                                      setEditingEntryId(null);
+                                    }}
+                                    style={styles.inlineSaveBtn}
+                                  >
+                                    <Text style={styles.inlineSaveText}>Save</Text>
+                                  </Pressable>
+                                  <Pressable
+                                    onPress={() => setEditingEntryId(null)}
+                                    style={styles.inlineCancelBtn}
+                                  >
+                                    <Text style={styles.inlineCancelText}>Cancel</Text>
+                                  </Pressable>
+                                </View>
+                              ) : (
+                                <Text style={styles.expandedEntryReps}>
+                                  {entry.reps} reps
+                                </Text>
+                              )}
+                            </View>
+                            {!isEditing ? (
+                              <View style={styles.expandedEntryActions}>
+                                <Pressable
+                                  hitSlop={8}
+                                  onPress={() => {
+                                    setEditingEntryId(entry.id);
+                                    setEditingRepsText(String(entry.reps));
+                                  }}
+                                  style={styles.iconActionBtn}
+                                >
+                                  <Ionicons
+                                    name="create-outline"
+                                    size={15}
+                                    color={COLORS.textSecondary}
+                                  />
+                                </Pressable>
+                                <Pressable
+                                  hitSlop={8}
+                                  onPress={() => {
+                                    Alert.alert(
+                                      'Delete Set?',
+                                      `Remove this ${entry.reps}-rep set from ${formatShortDate(day.dateKey)}?`,
+                                      [
+                                        { text: 'Cancel', style: 'cancel' },
+                                        {
+                                          text: 'Delete',
+                                          style: 'destructive',
+                                          onPress: () =>
+                                            onDeleteEntry?.(day.dateKey, entry.id),
+                                        },
+                                      ]
+                                    );
+                                  }}
+                                  style={styles.iconActionBtn}
+                                >
+                                  <Ionicons
+                                    name="trash-outline"
+                                    size={15}
+                                    color="#FB7185"
+                                  />
+                                </Pressable>
+                              </View>
+                            ) : null}
+                          </View>
+                        );
+                      })}
+                      {onDeleteDay ? (
+                        <Pressable
+                          onPress={() => {
+                            Alert.alert(
+                              'Delete Day Log?',
+                              `Remove all ${day.entries.length} set${day.entries.length === 1 ? '' : 's'} logged on ${formatShortDate(day.dateKey)}?`,
+                              [
+                                { text: 'Cancel', style: 'cancel' },
+                                {
+                                  text: 'Delete Day',
+                                  style: 'destructive',
+                                  onPress: () => {
+                                    onDeleteDay(day.dateKey);
+                                    setExpandedDateKey(null);
+                                  },
+                                },
+                              ]
+                            );
+                          }}
+                          style={styles.deleteDayBtn}
+                        >
+                          <Ionicons name="trash-outline" size={14} color="#FB7185" />
+                          <Text style={styles.deleteDayText}>Delete Entire Day</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
               );
             })}
@@ -351,14 +500,114 @@ const styles = StyleSheet.create({
     marginTop: 10,
     gap: 10,
   },
+  logDayWrap: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceElevated,
+  },
   logRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.surfaceElevated,
+    paddingVertical: 10,
     gap: 10,
+  },
+  expandedDayBox: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 10,
+    gap: 8,
+  },
+  expandedEntryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingVertical: 4,
+  },
+  expandedEntryTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  expandedEntryReps: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  expandedEntryActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  iconActionBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  inlineRepsInput: {
+    width: 70,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.accent,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  inlineSaveBtn: {
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  inlineSaveText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#06121A',
+  },
+  inlineCancelBtn: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  inlineCancelText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  deleteDayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 113, 133, 0.35)',
+    backgroundColor: 'rgba(251, 113, 133, 0.08)',
+    marginTop: 2,
+  },
+  deleteDayText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FB7185',
   },
   logDate: {
     fontSize: 15,

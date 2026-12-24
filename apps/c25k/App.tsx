@@ -274,6 +274,16 @@ function MainApp() {
             completedMap={completedMap}
             unifiedStreak={cloudSync.streak}
             onSelectWorkout={setPreviewWorkout}
+            onRemoveCompletedWorkout={(workoutId) => {
+              setCompletedMap((prev) => {
+                if (!prev[workoutId]) return prev;
+                const updated = { ...prev };
+                delete updated[workoutId];
+                saveCompletedWorkouts(updated);
+                void cloudSync.backupNow({ completedMap: updated, settings });
+                return updated;
+              });
+            }}
           />
         ) : (
           <SettingsScreen
