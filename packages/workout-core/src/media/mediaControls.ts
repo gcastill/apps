@@ -1,9 +1,11 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import { getCachedSpotifyNowPlaying } from './spotifyAuth';
 
 export interface NowPlayingInfo {
   title: string;
   artist: string;
+  albumArtUrl?: string | null;
   isPlaying: boolean;
   packageName?: string;
 }
@@ -97,6 +99,8 @@ export function openMediaNotificationAccessSettings(): boolean {
 }
 
 export function getNowPlaying(): NowPlayingInfo | null {
+  const spotify = getCachedSpotifyNowPlaying();
+  if (spotify) return spotify;
   try {
     return nativeModule?.getNowPlaying?.() ?? null;
   } catch {
@@ -106,7 +110,11 @@ export function getNowPlaying(): NowPlayingInfo | null {
 
 export function openMediaApp(preferredPackage?: string | null): boolean {
   try {
-    return nativeModule?.openMediaApp?.(preferredPackage ?? null) ?? false;
+    if (Platform.OS === 'android' && nativeModule?.openMediaApp) {
+      return nativeModule.openMediaApp(preferredPackage ?? null);
+    }
+    void Linking.openURL('spotify://').catch(() => {});
+    return true;
   } catch {
     return false;
   }

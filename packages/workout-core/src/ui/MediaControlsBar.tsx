@@ -1,204 +1,344 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import {
   getNowPlaying,
-  hasMediaNotificationAccess,
   isMediaControlsSupported,
   isMediaMusicActive,
   mediaNextTrack,
   mediaPlayPause,
   mediaPreviousTrack,
   openMediaApp,
-  openMediaNotificationAccessSettings,
   type NowPlayingInfo,
 } from '../media/mediaControls';
+import {
+  connectSpotify,
+  disconnectSpotify,
+  fetchSpotifyNowPlaying,
+  isSpotifyConnected,
+  spotifyNextTrack,
+  spotifyPlayPause,
+  spotifyPreviousTrack,
+  subscribeSpotifyState,
+  type SpotifyAppScheme,
+} from '../media/spotifyAuth';
 import { COLORS } from './theme';
 
 export interface MediaControlsBarProps {
   accentColor?: string;
+  scheme?: SpotifyAppScheme;
 }
+
+const SPOTIFY_GREEN = '#1DB954';
 
 export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
   accentColor = COLORS.accent,
+  scheme = 'c25k',
 }) => {
-  const supported = isMediaControlsSupported();
+  const nativeSupported = isMediaControlsSupported();
+  const [spotifyConnected, setSpotifyConnected] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [playing, setPlaying] = useState(() =>
-    supported ? isMediaMusicActive() : false
+    nativeSupported ? isMediaMusicActive() : false
   );
   const [nowPlaying, setNowPlaying] = useState<NowPlayingInfo | null>(() =>
-    supported ? getNowPlaying() : null
-  );
-  const [hasAccess, setHasAccess] = useState(() =>
-    supported ? hasMediaNotificationAccess() : false
+    getNowPlaying()
   );
 
-  const refreshState = useCallback(() => {
-    if (!supported) return;
-    const access = hasMediaNotificationAccess();
-    setHasAccess(access);
-    const info = access ? getNowPlaying() : null;
-    setNowPlaying(info);
-    setPlaying(info ? info.isPlaying : isMediaMusicActive());
-  }, [supported]);
+  const refreshState = useCallback(async () => {
+    const connected = await isSpotifyConnected();
+    setSpotifyConnected(connected);
+
+    if (connected) {
+      const spotifyInfo = await fetchSpotifyNowPlaying();
+      if (spotifyInfo) {
+        setNowPlaying(spotifyInfo);
+        setPlaying(spotifyInfo.isPlaying);
+        return;
+      }
+    }
+
+    const fallback = getNowPlaying();
+    setNowPlaying(fallback);
+    if (fallback) {
+      setPlaying(fallback.isPlaying);
+    } else if (nativeSupported) {
+      setPlaying(isMediaMusicActive());
+    }
+  }, [nativeSupported]);
 
   useEffect(() => {
-    if (!supported) return;
-    refreshState();
-    const id = setInterval(refreshState, 2000);
+    if (Platform.OS === 'web') return;
+    void refreshState();
+    const unsub = subscribeSpotifyState(() => {
+      void refreshState();
+    });
+    const id = setInterval(() => {
+      void refreshState();
+    }, 4000);
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refreshState();
+      if (state === 'active') void refreshState();
     });
     return () => {
+      unsub();
       clearInterval(id);
       sub.remove();
     };
-  }, [supported, refreshState]);
+  }, [refreshState]);
 
-  if (!supported) return null;
+  if (Platform.OS === 'web') return null;
 
   const scheduleRefresh = () => {
-    setTimeout(refreshState, 400);
+    setTimeout(() => {
+      void refreshState();
+    }, 500);
   };
 
   const tapHaptic = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
   };
 
+  const handleConnectSpotify = async () => {
+    if (connecting) return;
+    tapHaptic();
+    setConnecting(true);
+    try {
+      const res = await connectSpotify(scheme);
+      if (!res.ok && res.error && !res.error.includes('cancelled')) {
+        Alert.alert('Spotify Connect', res.error);
+      }
+      await refreshState();
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const handleLongPressTrack = () => {
+    if (!spotifyConnected) return;
+    Alert.alert(
+      'Disconnect Spotify?',
+      'Stop showing Spotify Now Playing info in this app?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: () => {
+            void disconnectSpotify().then(() => refreshState());
+          },
+        },
+      ]
+    );
+  };
+
   const handlePrev = () => {
     tapHaptic();
-    mediaPreviousTrack();
+    if (nativeSupported) {
+      mediaPreviousTrack();
+    } else if (spotifyConnected) {
+      void spotifyPreviousTrack();
+    }
     scheduleRefresh();
   };
 
   const handlePlayPause = () => {
     tapHaptic();
-    mediaPlayPause();
-    setPlaying((prev) => !prev);
+    const nextPlaying = !playing;
+    setPlaying(nextPlaying);
+    if (nativeSupported) {
+      mediaPlayPause();
+    } else if (spotifyConnected) {
+      void spotifyPlayPause(playing);
+    }
     scheduleRefresh();
   };
 
   const handleNext = () => {
     tapHaptic();
-    mediaNextTrack();
+    if (nativeSupported) {
+      mediaNextTrack();
+    } else if (spotifyConnected) {
+      void spotifyNextTrack();
+    }
     scheduleRefresh();
   };
-
-  const isSpotify = nowPlaying?.packageName === 'com.spotify.music';
-  const noteColor = isSpotify
-    ? '#1DB954'
-    : playing
-      ? accentColor
-      : COLORS.textMuted;
 
   const handleOpenApp = () => {
     tapHaptic();
     openMediaApp(nowPlaying?.packageName ?? 'com.spotify.music');
   };
 
+  const isSpotify =
+    spotifyConnected || nowPlaying?.packageName === 'com.spotify.music';
+  const showTransport = nativeSupported || spotifyConnected;
+
   return (
     <View style={styles.bar}>
-      <Pressable
-        onPress={
-          nowPlaying?.title
-            ? handleOpenApp
-            : !hasAccess
-              ? () => openMediaNotificationAccessSettings()
-              : handleOpenApp
-        }
-        style={({ pressed }) => [
-          styles.trackWrap,
-          pressed && { opacity: 0.72 },
-        ]}
-        hitSlop={6}
-        accessibilityLabel={
-          isSpotify ? 'Open Spotify' : 'Open music app'
-        }
-      >
-        <View
-          style={[
-            styles.appIconPill,
-            isSpotify && {
-              backgroundColor: 'rgba(29, 185, 84, 0.18)',
-              borderColor: 'rgba(29, 185, 84, 0.45)',
-            },
+      {!spotifyConnected && !nowPlaying?.title ? (
+        <Pressable
+          onPress={() => void handleConnectSpotify()}
+          disabled={connecting}
+          style={({ pressed }) => [
+            styles.trackWrap,
+            pressed && { opacity: 0.75 },
           ]}
+          hitSlop={6}
         >
-          <Ionicons name="musical-notes" size={14} color={noteColor} />
-        </View>
-        {nowPlaying?.title ? (
+          <View
+            style={[
+              styles.appIconPill,
+              {
+                backgroundColor: 'rgba(29, 185, 84, 0.18)',
+                borderColor: 'rgba(29, 185, 84, 0.45)',
+              },
+            ]}
+          >
+            {connecting ? (
+              <ActivityIndicator size="small" color={SPOTIFY_GREEN} />
+            ) : (
+              <Ionicons name="musical-notes" size={14} color={SPOTIFY_GREEN} />
+            )}
+          </View>
           <View style={styles.trackTextWrap}>
-            <View style={styles.trackTitleRow}>
-              <Text style={styles.trackTitle} numberOfLines={1}>
-                {nowPlaying.title}
-              </Text>
+            <Text style={[styles.connectTitle, { color: SPOTIFY_GREEN }]}>
+              {connecting ? 'Connecting…' : 'Connect Spotify'}
+            </Text>
+            <Text style={styles.trackArtist} numberOfLines={1}>
+              Show song &amp; album art
+            </Text>
+          </View>
+        </Pressable>
+      ) : (
+        <Pressable
+          onPress={handleOpenApp}
+          onLongPress={handleLongPressTrack}
+          style={({ pressed }) => [
+            styles.trackWrap,
+            pressed && { opacity: 0.72 },
+          ]}
+          hitSlop={6}
+          accessibilityLabel={isSpotify ? 'Open Spotify' : 'Open music app'}
+        >
+          {nowPlaying?.albumArtUrl ? (
+            <Image
+              source={{ uri: nowPlaying.albumArtUrl }}
+              style={styles.albumArt}
+            />
+          ) : (
+            <View
+              style={[
+                styles.appIconPill,
+                isSpotify && {
+                  backgroundColor: 'rgba(29, 185, 84, 0.18)',
+                  borderColor: 'rgba(29, 185, 84, 0.45)',
+                },
+              ]}
+            >
               <Ionicons
-                name="open-outline"
-                size={11}
-                color={isSpotify ? '#1DB954' : COLORS.textMuted}
+                name="musical-notes"
+                size={14}
+                color={isSpotify ? SPOTIFY_GREEN : accentColor}
               />
             </View>
-            {nowPlaying.artist ? (
+          )}
+
+          {nowPlaying?.title ? (
+            <View style={styles.trackTextWrap}>
+              <View style={styles.trackTitleRow}>
+                <Text style={styles.trackTitle} numberOfLines={1}>
+                  {nowPlaying.title}
+                </Text>
+                <Ionicons
+                  name="open-outline"
+                  size={11}
+                  color={isSpotify ? SPOTIFY_GREEN : COLORS.textMuted}
+                />
+              </View>
               <Text style={styles.trackArtist} numberOfLines={1}>
-                {isSpotify ? `Spotify · ${nowPlaying.artist}` : nowPlaying.artist}
+                {nowPlaying.artist || (isSpotify ? 'Spotify' : 'Playing')}
               </Text>
-            ) : isSpotify ? (
-              <Text style={styles.trackArtist}>Spotify</Text>
-            ) : null}
-          </View>
-        ) : !hasAccess ? (
-          <View style={styles.enableSongBtn}>
-            <Text style={[styles.enableSongText, { color: accentColor }]}>
-              Show song title
-            </Text>
-            <Ionicons name="chevron-forward" size={12} color={accentColor} />
-          </View>
-        ) : (
-          <View style={styles.enableSongBtn}>
-            <Text style={styles.label}>{playing ? 'Playing' : 'Spotify'}</Text>
-            <Ionicons name="open-outline" size={11} color={COLORS.textMuted} />
-          </View>
-        )}
-      </Pressable>
-
-      <View style={styles.buttons}>
-        <Pressable
-          onPress={handlePrev}
-          style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
-          hitSlop={8}
-          accessibilityLabel="Previous song"
-        >
-          <Ionicons name="play-skip-back" size={18} color={COLORS.textPrimary} />
+            </View>
+          ) : (
+            <View style={styles.trackTextWrap}>
+              <View style={styles.trackTitleRow}>
+                <Text style={styles.trackTitle} numberOfLines={1}>
+                  Open Spotify
+                </Text>
+                <Ionicons
+                  name="open-outline"
+                  size={11}
+                  color={SPOTIFY_GREEN}
+                />
+              </View>
+              <Text style={styles.trackArtist} numberOfLines={1}>
+                {playing ? 'Playing' : 'Tap to pick a playlist'}
+              </Text>
+            </View>
+          )}
         </Pressable>
+      )}
 
-        <Pressable
-          onPress={handlePlayPause}
-          style={({ pressed }) => [
-            styles.playBtn,
-            { borderColor: `${accentColor}55`, backgroundColor: `${accentColor}1F` },
-            pressed && styles.btnPressed,
-          ]}
-          hitSlop={8}
-          accessibilityLabel={playing ? 'Pause music' : 'Play music'}
-        >
-          <Ionicons
-            name={playing ? 'pause' : 'play'}
-            size={18}
-            color={accentColor}
-            style={!playing ? { marginLeft: 2 } : undefined}
-          />
-        </Pressable>
+      {showTransport ? (
+        <View style={styles.buttons}>
+          <Pressable
+            onPress={handlePrev}
+            style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+            hitSlop={8}
+            accessibilityLabel="Previous song"
+          >
+            <Ionicons
+              name="play-skip-back"
+              size={18}
+              color={COLORS.textPrimary}
+            />
+          </Pressable>
 
-        <Pressable
-          onPress={handleNext}
-          style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
-          hitSlop={8}
-          accessibilityLabel="Next song"
-        >
-          <Ionicons name="play-skip-forward" size={18} color={COLORS.textPrimary} />
-        </Pressable>
-      </View>
+          <Pressable
+            onPress={handlePlayPause}
+            style={({ pressed }) => [
+              styles.playBtn,
+              {
+                borderColor: `${accentColor}55`,
+                backgroundColor: `${accentColor}1F`,
+              },
+              pressed && styles.btnPressed,
+            ]}
+            hitSlop={8}
+            accessibilityLabel={playing ? 'Pause music' : 'Play music'}
+          >
+            <Ionicons
+              name={playing ? 'pause' : 'play'}
+              size={18}
+              color={accentColor}
+              style={!playing ? { marginLeft: 2 } : undefined}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={handleNext}
+            style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+            hitSlop={8}
+            accessibilityLabel="Next song"
+          >
+            <Ionicons
+              name="play-skip-forward"
+              size={18}
+              color={COLORS.textPrimary}
+            />
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 };
@@ -211,7 +351,7 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: 'rgba(15, 23, 42, 0.78)',
     borderRadius: 16,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -221,17 +361,23 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
   },
   appIconPill: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     backgroundColor: COLORS.surfaceSubtle,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  albumArt: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: COLORS.surfaceSubtle,
   },
   trackTextWrap: {
     flex: 1,
@@ -248,26 +394,15 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.textPrimary,
   },
+  connectTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
   trackArtist: {
     fontSize: 10,
     fontWeight: '600',
     color: COLORS.textSecondary,
     marginTop: 1,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-    letterSpacing: 0.3,
-  },
-  enableSongBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  enableSongText: {
-    fontSize: 11,
-    fontWeight: '700',
   },
   buttons: {
     flexDirection: 'row',

@@ -7,15 +7,4 @@
       <category android:name="android.intent.category.APP_MUSIC" />
     </intent>
   </queries>
-  <application>
-    <service
-      android:name="com.running.workoutcore.WorkoutMediaListenerService"
-      android:label="Workout Now Playing"
-      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-      android:exported="true">
-      <intent-filter>
-        <action android:name="android.service.notification.NotificationListenerService" />
-      </intent-filter>
-    </service>
-  </application>
 </manifest>

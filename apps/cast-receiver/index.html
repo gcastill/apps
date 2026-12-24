@@ -459,6 +459,14 @@
       flex-shrink: 0;
     }
 
+    .now-playing-art {
+      width: 3.6vh;
+      height: 3.6vh;
+      border-radius: 6px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
     .now-playing-text {
       color: var(--text-primary);
       font-size: 1.85vh;
@@ -605,7 +613,8 @@
         </div>
         <div class="remote-bar">
           <div class="now-playing-box">
-            <span class="now-playing-note">♪</span>
+            <img id="nowPlayingArt" class="now-playing-art hidden" alt="" />
+            <span id="nowPlayingNote" class="now-playing-note">♪</span>
             <span id="nowPlayingText" class="now-playing-text">Music Controls Ready</span>
           </div>
           <div class="remote-keys">
@@ -690,6 +699,8 @@
       targetUnit2: document.getElementById('targetUnit2'),
       speedVal: document.getElementById('speedVal'),
       inclineVal: document.getElementById('inclineVal'),
+      nowPlayingArt: document.getElementById('nowPlayingArt'),
+      nowPlayingNote: document.getElementById('nowPlayingNote'),
       nowPlayingText: document.getElementById('nowPlayingText'),
       remoteToast: document.getElementById('remoteToast'),
       nextTitle: document.getElementById('nextTitle'),
@@ -988,8 +999,20 @@
           const prefix = msg.nowPlaying.isPlaying === false ? 'Paused · ' : '';
           const artistPart = msg.nowPlaying.artist ? ' — ' + msg.nowPlaying.artist : '';
           els.nowPlayingText.textContent = prefix + msg.nowPlaying.title + artistPart;
+          if (els.nowPlayingArt && msg.nowPlaying.albumArtUrl) {
+            if (els.nowPlayingArt.src !== msg.nowPlaying.albumArtUrl) {
+              els.nowPlayingArt.src = msg.nowPlaying.albumArtUrl;
+            }
+            els.nowPlayingArt.classList.remove('hidden');
+            if (els.nowPlayingNote) els.nowPlayingNote.classList.add('hidden');
+          } else {
+            if (els.nowPlayingArt) els.nowPlayingArt.classList.add('hidden');
+            if (els.nowPlayingNote) els.nowPlayingNote.classList.remove('hidden');
+          }
         } else {
           els.nowPlayingText.textContent = 'Music Controls Ready';
+          if (els.nowPlayingArt) els.nowPlayingArt.classList.add('hidden');
+          if (els.nowPlayingNote) els.nowPlayingNote.classList.remove('hidden');
         }
       }
 

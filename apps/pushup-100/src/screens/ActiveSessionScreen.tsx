@@ -420,8 +420,8 @@ const ActiveSessionContent: React.FC<{
         </View>
       )}
 
-      {/* Android Music Controls (Spotify, YouTube Music, etc.) */}
-      <MediaControlsBar accentColor={COLORS.accent} />
+      {/* Music Controls (Spotify OAuth + Native Android Controls) */}
+      <MediaControlsBar accentColor={COLORS.accent} scheme="pushup100" />
 
       {/* Bottom Action */}
       <View style={styles.footer}>

@@ -122,6 +122,18 @@ export {
   type NowPlayingInfo,
 } from './media/mediaControls';
 export {
+  connectSpotify,
+  disconnectSpotify,
+  fetchSpotifyNowPlaying,
+  getCachedSpotifyNowPlaying,
+  isSpotifyConnected,
+  spotifyNextTrack,
+  spotifyPlayPause,
+  spotifyPreviousTrack,
+  type SpotifyAppScheme,
+  type SpotifyNowPlaying,
+} from './media/spotifyAuth';
+export {
   MediaControlsBar,
   type MediaControlsBarProps,
 } from './ui/MediaControlsBar';

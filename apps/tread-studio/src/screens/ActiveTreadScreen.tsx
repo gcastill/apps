@@ -517,8 +517,8 @@ const ActiveTreadContent: React.FC<{
         </Pressable>
       </View>
 
-      {/* Android Music Controls (Spotify, YouTube Music, etc.) */}
-      <MediaControlsBar accentColor={zone.color} />
+      {/* Music Controls (Spotify OAuth + Native Android Controls) */}
+      <MediaControlsBar accentColor={zone.color} scheme="treadstudio" />
 
       {/* Bottom status / restart */}
       <View style={styles.bottomHintRow}>
