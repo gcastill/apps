@@ -669,6 +669,17 @@ export async function handler(
       return jsonResponse(200, { cleared: true, streak });
     }
 
+    // DELETE /me — permanently delete all user data across all tables
+    if (method === 'DELETE' && rawPath === '/me') {
+      await query(`DELETE FROM workout_sessions WHERE user_id = $1`, [user.userId]);
+      await query(`DELETE FROM app_backups WHERE user_id = $1`, [user.userId]);
+      await query(`DELETE FROM weight_entries WHERE user_id = $1`, [user.userId]);
+      await query(`DELETE FROM ai_insights WHERE user_id = $1`, [user.userId]);
+      await query(`DELETE FROM feedback_items WHERE user_id = $1`, [user.userId]);
+      await query(`DELETE FROM users WHERE user_id = $1`, [user.userId]);
+      return jsonResponse(200, { deleted: true, userId: user.userId });
+    }
+
     // GET /me — profile + unified cross-app streak
     if (method === 'GET' && rawPath === '/me') {
       await upsertUser(user);

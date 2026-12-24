@@ -39,7 +39,7 @@ const APP_META: Record<
   c25k: { label: 'C25K', color: '#10B981', icon: 'footsteps' },
   'pushup-100': { label: 'Pushup 100', color: '#F59E0B', icon: 'barbell' },
   'tread-studio': { label: 'Tread Studio', color: '#FB7185', icon: 'flame' },
-  garmin: { label: 'Garmin', color: '#06B6D4', icon: 'watch' },
+  garmin: { label: 'Watch', color: '#06B6D4', icon: 'watch' },
 };
 
 type FilterKey = 'all' | 'c25k' | 'pushup-100' | 'tread-studio' | 'garmin';
@@ -166,7 +166,7 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
         { key: 'c25k', label: 'C25K' },
         { key: 'pushup-100', label: 'Pushups' },
         { key: 'tread-studio', label: 'Tread' },
-        { key: 'garmin', label: 'Garmin' },
+        { key: 'garmin', label: 'Watch' },
       ]
     : [
         { key: 'all', label: 'All' },
@@ -205,7 +205,7 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
         <View style={styles.garminOptsBox}>
           <View style={styles.garminOptRow}>
             <View style={styles.garminOptText}>
-              <Text style={styles.garminOptTitle}>Link Garmin watch metrics</Text>
+              <Text style={styles.garminOptTitle}>Link watch metrics</Text>
               <Text style={styles.garminOptSub}>
                 Attach HR, distance, pace &amp; calories to matching runs
               </Text>
@@ -220,9 +220,9 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
           </View>
           <View style={styles.garminOptRow}>
             <View style={styles.garminOptText}>
-              <Text style={styles.garminOptTitle}>Import standalone Garmin</Text>
+              <Text style={styles.garminOptTitle}>Import standalone watch workouts</Text>
               <Text style={styles.garminOptSub}>
-                Show unmatched Garmin workouts in History &amp; Streaks
+                Show unmatched Health Connect workouts in History &amp; Streaks
               </Text>
             </View>
             <Switch
@@ -324,7 +324,7 @@ export const AllAppsHistoryCard: React.FC<AllAppsHistoryCardProps> = ({
                     {garmin && item.app_id !== 'garmin' ? (
                       <View style={styles.garminLinkedPill}>
                         <Ionicons name="watch" size={10} color="#06B6D4" />
-                        <Text style={styles.garminLinkedText}>Garmin</Text>
+                        <Text style={styles.garminLinkedText}>Watch</Text>
                       </View>
                     ) : null}
                   </View>

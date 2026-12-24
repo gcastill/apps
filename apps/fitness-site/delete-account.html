@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delete Account &amp; Data · Fitness Apps</title>
+  <style>
+    :root { --bg: #0b101b; --surface: #121a2a; --border: #243144; --text: #f8fafc; --muted: #94a3b8; --danger: #f43f5e; --green: #10b981; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; padding: 32px 20px; }
+    .wrap { max-width: 620px; margin: 0 auto; }
+    a { color: #38bdf8; }
+    h1 { font-size: 26px; font-weight: 800; margin-top: 12px; margin-bottom: 10px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 22px; margin-top: 20px; }
+    p, li { color: #cbd5e1; font-size: 14px; margin-bottom: 10px; }
+    ul { padding-left: 20px; margin-bottom: 14px; }
+    button { border: none; border-radius: 12px; padding: 13px 18px; font-size: 14px; font-weight: 800; cursor: pointer; width: 100%; }
+    .btn-google { background: #f8fafc; color: #0f172a; }
+    .btn-danger { background: var(--danger); color: #fff; margin-top: 10px; }
+    .btn-secondary { background: #1e293b; color: #cbd5e1; margin-top: 10px; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status { margin-top: 14px; padding: 12px 14px; border-radius: 10px; font-size: 13px; display: none; }
+    .status.ok { display: block; background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.35); color: #6ee7b7; }
+    .status.err { display: block; background: rgba(244,63,94,0.14); border: 1px solid rgba(244,63,94,0.35); color: #fda4af; }
+    .hidden { display: none; }
+    .user-pill { display: inline-block; padding: 6px 12px; border-radius: 999px; background: #1e293b; color: #e2e8f0; font-size: 13px; font-weight: 700; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p><a href="/">← Back to Home</a> · <a href="/privacy.html">Privacy Policy</a></p>
+    <h1>Delete Account &amp; Cloud Data</h1>
+    <p>
+      You can permanently delete your cloud account and all synced data for Couch to 5K, Tread Studio, Pushup 100, and Chess Stats Hub right here — or directly inside any app under <strong>Settings → Account → Delete Account &amp; Cloud Data</strong>.
+    </p>
+
+    <div class="card">
+      <p><strong>What gets permanently deleted:</strong></p>
+      <ul>
+        <li>All synced workout sessions, streaks, and app progress backups</li>
+        <li>Synced body-weight entries and watch heart-rate/metric links</li>
+        <li>Saved coaching insights and feedback submissions</li>
+        <li>Your cloud user profile record</li>
+      </ul>
+
+      <div id="signedOutView">
+        <button id="signInBtn" class="btn-google" type="button">
+          Sign in with Google to Delete Account
+        </button>
+      </div>
+
+      <div id="signedInView" class="hidden">
+        <div id="userPill" class="user-pill"></div>
+        <p style="color:#fda4af;"><strong>Warning:</strong> This action is permanent and cannot be undone.</p>
+        <button id="deleteBtn" class="btn-danger" type="button">
+          Permanently Delete My Account &amp; All Data
+        </button>
+        <button id="cancelBtn" class="btn-secondary" type="button">Cancel &amp; Sign Out</button>
+      </div>
+
+      <div id="statusBox" class="status"></div>
+    </div>
+  </div>
+
+  <script>
+    const COGNITO_DOMAIN = 'https://gcastill-apps-auth.auth.us-east-1.amazoncognito.com';
+    const WEB_CLIENT_ID = '54tkro12ah8gm3pdq4rrccmma3';
+    const API_BASE = 'https://z57i5c35f4.execute-api.us-east-1.amazonaws.com';
+    const REDIRECT_URI = window.location.origin + '/delete-account.html';
+
+    let idToken = null;
+
+    function b64url(bytes) {
+      let s = '';
+      for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function parseJwt(token) {
+      try {
+        const p = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        return JSON.parse(atob(p + '='.repeat((4 - (p.length % 4)) % 4)));
+      } catch {
+        return {};
+      }
+    }
+
+    function showStatus(msg, isError) {
+      const el = document.getElementById('statusBox');
+      el.textContent = msg;
+      el.className = 'status ' + (isError ? 'err' : 'ok');
+    }
+
+    async function startSignIn() {
+      const rand = new Uint8Array(48);
+      crypto.getRandomValues(rand);
+      const verifier = b64url(rand);
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+      const challenge = b64url(new Uint8Array(hash));
+      const stateBytes = new Uint8Array(16);
+      crypto.getRandomValues(stateBytes);
+      const oauthState = b64url(stateBytes);
+
+      sessionStorage.setItem('del_pkce_verifier', verifier);
+      sessionStorage.setItem('del_pkce_state', oauthState);
+
+      const params = new URLSearchParams({
+        client_id: WEB_CLIENT_ID,
+        response_type: 'code',
+        scope: 'openid email profile',
+        redirect_uri: REDIRECT_URI,
+        identity_provider: 'Google',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        state: oauthState,
+      });
+      window.location.assign(COGNITO_DOMAIN + '/oauth2/authorize?' + params.toString());
+    }
+
+    async function handleCallback() {
+      const url = new URL(window.location.href);
+      const code = url.searchParams.get('code');
+      const err = url.searchParams.get('error');
+      const retState = url.searchParams.get('state');
+      if (!code && !err) return;
+
+      window.history.replaceState({}, document.title, url.pathname);
+      if (err) {
+        showStatus('Sign-in error: ' + (url.searchParams.get('error_description') || err), true);
+        return;
+      }
+
+      const verifier = sessionStorage.getItem('del_pkce_verifier');
+      const expectedState = sessionStorage.getItem('del_pkce_state');
+      sessionStorage.removeItem('del_pkce_verifier');
+      sessionStorage.removeItem('del_pkce_state');
+
+      if (!verifier || (expectedState && retState !== expectedState)) {
+        showStatus('Session verification failed. Please try signing in again.', true);
+        return;
+      }
+
+      const body = new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: WEB_CLIENT_ID,
+        code,
+        redirect_uri: REDIRECT_URI,
+        code_verifier: verifier,
+      });
+
+      const res = await fetch(COGNITO_DOMAIN + '/oauth2/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+      if (!res.ok) {
+        showStatus('Could not complete sign-in (' + res.status + '). Please try again.', true);
+        return;
+      }
+      const data = await res.json();
+      if (!data.id_token) {
+        showStatus('Missing authentication token. Please try again.', true);
+        return;
+      }
+      idToken = data.id_token;
+      const claims = parseJwt(idToken);
+      document.getElementById('userPill').textContent = claims.email || claims.name || 'Signed in';
+      document.getElementById('signedOutView').classList.add('hidden');
+      document.getElementById('signedInView').classList.remove('hidden');
+    }
+
+    document.getElementById('signInBtn').addEventListener('click', () => {
+      void startSignIn();
+    });
+
+    document.getElementById('cancelBtn').addEventListener('click', () => {
+      idToken = null;
+      document.getElementById('signedInView').classList.add('hidden');
+      document.getElementById('signedOutView').classList.remove('hidden');
+      showStatus('Cancelled. No data was deleted.', false);
+    });
+
+    document.getElementById('deleteBtn').addEventListener('click', async () => {
+      if (!idToken) return;
+      if (!confirm('Permanently delete your account and ALL cloud data? This cannot be undone.')) {
+        return;
+      }
+      const btn = document.getElementById('deleteBtn');
+      btn.disabled = true;
+      btn.textContent = 'Deleting…';
+      try {
+        const res = await fetch(API_BASE + '/me', {
+          method: 'DELETE',
+          headers: { authorization: 'Bearer ' + idToken },
+        });
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          throw new Error('Deletion failed (' + res.status + ') ' + txt);
+        }
+        idToken = null;
+        document.getElementById('signedInView').classList.add('hidden');
+        document.getElementById('signedOutView').classList.remove('hidden');
+        showStatus('Your account and all associated cloud data have been permanently deleted.', false);
+      } catch (e) {
+        showStatus(e.message || 'Deletion failed. Please try again.', true);
+        btn.disabled = false;
+        btn.textContent = 'Permanently Delete My Account & All Data';
+      }
+    });
+
+    void handleCallback();
+  </script>
+</body>
+</html>

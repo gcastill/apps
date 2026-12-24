@@ -30,7 +30,7 @@ const APP_COLORS: Record<string, { label: string; color: string }> = {
   c25k: { label: 'C25K', color: '#10B981' },
   'pushup-100': { label: 'Pushup 100', color: '#F59E0B' },
   'tread-studio': { label: 'Tread Studio', color: '#FB7185' },
-  garmin: { label: 'Garmin', color: '#06B6D4' },
+  garmin: { label: 'Watch', color: '#06B6D4' },
 };
 
 function parseDayMs(iso: string): number {
@@ -115,15 +115,15 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
       parts.push(`${wCount} workout${wCount === 1 ? '' : 's'}`);
     }
     if (gLinked > 0) {
-      parts.push(`linked ${gLinked} Garmin`);
+      parts.push(`linked ${gLinked} watch`);
     }
     if (gImported > 0) {
-      parts.push(`imported ${gImported} Garmin`);
+      parts.push(`imported ${gImported} watch`);
     }
     setStatusMsg(
       parts.length > 0
         ? `Synced ${parts.join(' · ')}`
-        : 'Connected! Weigh-ins & Garmin metrics sync automatically.'
+        : 'Connected! Weigh-ins & watch metrics sync automatically.'
     );
     await loadData(days);
   };
@@ -427,7 +427,7 @@ export const WeightWorkoutChartCard: React.FC<WeightWorkoutChartCardProps> = ({
             <Ionicons name="sync-outline" size={16} color={accentColor} />
           )}
           <Text style={[styles.syncBtnText, { color: accentColor }]}>
-            {syncing ? 'Syncing Google Health…' : 'Connect Google Health & Garmin'}
+            {syncing ? 'Syncing Health Connect…' : 'Connect Health Connect & Watch'}
           </Text>
         </Pressable>
       )}

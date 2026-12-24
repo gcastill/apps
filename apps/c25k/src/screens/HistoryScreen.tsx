@@ -181,7 +181,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                       {cloudItem.distance_miles
                         ? ` · ${cloudItem.distance_miles.toFixed(2)} mi`
                         : ''}
-                      {hasGarmin ? ' · Garmin' : ''}
+                      {hasGarmin ? ' · Watch' : ''}
                       {record.timesCompleted > 1
                         ? ` · ${record.timesCompleted}×`
                         : ''}

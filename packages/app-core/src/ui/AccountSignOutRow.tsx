@@ -1,6 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { deleteCloudAccount } from '../cloud/api';
 
 export interface AccountSignOutRowProps {
   email?: string | null;
@@ -14,8 +22,9 @@ export const AccountSignOutRow: React.FC<AccountSignOutRowProps> = ({
   onSignOut,
 }) => {
   const label = email || displayName || 'Signed In';
+  const [deleting, setDeleting] = useState(false);
 
-  const handlePress = () => {
+  const handleSignOut = () => {
     Alert.alert(
       'Sign Out?',
       'You will need to sign in with Google again to use the app.',
@@ -32,20 +41,88 @@ export const AccountSignOutRow: React.FC<AccountSignOutRowProps> = ({
     );
   };
 
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete Account & All Data?',
+      'This permanently deletes your cloud workouts, backups, weigh-ins, coaching history, and feedback across all apps. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Continue',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Final Confirmation',
+              'Are you sure you want to permanently delete your account and all cloud data?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete Permanently',
+                  style: 'destructive',
+                  onPress: async () => {
+                    setDeleting(true);
+                    try {
+                      await deleteCloudAccount();
+                      await onSignOut();
+                      Alert.alert(
+                        'Account Deleted',
+                        'Your cloud account and all associated data have been permanently deleted.'
+                      );
+                    } catch (err) {
+                      Alert.alert(
+                        'Deletion Failed',
+                        err instanceof Error
+                          ? err.message
+                          : 'Could not delete account. Please try again.'
+                      );
+                    } finally {
+                      setDeleting(false);
+                    }
+                  },
+                },
+              ]
+            );
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <View style={styles.card}>
-      <View style={styles.info}>
-        <Text style={styles.eyebrow}>Account</Text>
-        <Text style={styles.email} numberOfLines={1}>
-          {label}
-        </Text>
+      <View style={styles.topRow}>
+        <View style={styles.info}>
+          <Text style={styles.eyebrow}>Account</Text>
+          <Text style={styles.email} numberOfLines={1}>
+            {label}
+          </Text>
+        </View>
+        <Pressable
+          style={({ pressed }) => [styles.btn, pressed && { opacity: 0.8 }]}
+          onPress={handleSignOut}
+          disabled={deleting}
+        >
+          <Ionicons name="log-out-outline" size={16} color="#FB7185" />
+          <Text style={styles.btnText}>Sign Out</Text>
+        </Pressable>
       </View>
+
       <Pressable
-        style={({ pressed }) => [styles.btn, pressed && { opacity: 0.8 }]}
-        onPress={handlePress}
+        style={({ pressed }) => [
+          styles.deleteRow,
+          pressed && { opacity: 0.75 },
+        ]}
+        onPress={handleDeleteAccount}
+        disabled={deleting}
       >
-        <Ionicons name="log-out-outline" size={16} color="#FB7185" />
-        <Text style={styles.btnText}>Sign Out</Text>
+        {deleting ? (
+          <ActivityIndicator size="small" color="#FB7185" />
+        ) : (
+          <Ionicons name="trash-outline" size={14} color="#FB7185" />
+        )}
+        <Text style={styles.deleteText}>
+          {deleting ? 'Deleting account…' : 'Delete Account & Cloud Data'}
+        </Text>
       </Pressable>
     </View>
   );
@@ -53,9 +130,6 @@ export const AccountSignOutRow: React.FC<AccountSignOutRowProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 12,
     backgroundColor: '#111822',
     borderRadius: 18,
@@ -63,6 +137,12 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderWidth: 1,
     borderColor: '#243144',
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   info: {
     flex: 1,
@@ -93,6 +173,20 @@ const styles = StyleSheet.create({
   },
   btnText: {
     fontSize: 13,
+    fontWeight: '700',
+    color: '#FB7185',
+  },
+  deleteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#1E293B',
+  },
+  deleteText: {
+    fontSize: 12,
     fontWeight: '700',
     color: '#FB7185',
   },

@@ -119,7 +119,7 @@ export class AppsApiStack extends cdk.Stack {
       readonly path: string;
       readonly methods: apigwv2.HttpMethod[];
     }> = [
-      { path: '/me', methods: [apigwv2.HttpMethod.GET] },
+      { path: '/me', methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.DELETE] },
       { path: '/me/rest-days', methods: [apigwv2.HttpMethod.PUT] },
       {
         path: '/backups/{appId}',

@@ -33,7 +33,7 @@ const BENEFITS = [
   },
   {
     icon: 'heart-outline' as const,
-    text: 'Garmin & Health Connect heart-rate zone charts & time-in-zone',
+    text: 'Watch & Health Connect heart-rate zone charts & time-in-zone',
   },
   {
     icon: 'tv-outline' as const,

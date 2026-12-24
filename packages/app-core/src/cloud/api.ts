@@ -351,3 +351,10 @@ export function deleteFeedbackItem(
     method: 'DELETE',
   });
 }
+
+export function deleteCloudAccount(): Promise<{
+  deleted: boolean;
+  userId: string;
+}> {
+  return authedFetch('/me', { method: 'DELETE' });
+}

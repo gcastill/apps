@@ -170,6 +170,7 @@ export class AppsAuthStack extends cdk.Stack {
           'https://chess-stats-hub.pages.dev/',
           'https://chess-stats-hub.twistedmixes.workers.dev',
           'https://chess-stats-hub.twistedmixes.workers.dev/',
+          'https://fitness-apps.twistedmixes.workers.dev/delete-account.html',
         ],
         logoutUrls: [
           'http://localhost:8000/',
@@ -182,6 +183,7 @@ export class AppsAuthStack extends cdk.Stack {
           'https://chess-stats-hub.pages.dev/',
           'https://chess-stats-hub.twistedmixes.workers.dev',
           'https://chess-stats-hub.twistedmixes.workers.dev/',
+          'https://fitness-apps.twistedmixes.workers.dev/delete-account.html',
         ],
       },
       supportedIdentityProviders: [

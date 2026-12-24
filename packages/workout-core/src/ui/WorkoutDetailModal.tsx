@@ -53,7 +53,7 @@ const APP_META: Record<
   c25k: { label: 'Couch to 5K', color: '#10B981', icon: 'footsteps' },
   'pushup-100': { label: 'Pushup 100', color: '#F59E0B', icon: 'barbell' },
   'tread-studio': { label: 'Tread Studio', color: '#FB7185', icon: 'flame' },
-  garmin: { label: 'Garmin', color: '#06B6D4', icon: 'watch' },
+  garmin: { label: 'Watch', color: '#06B6D4', icon: 'watch' },
 };
 
 function extractGarmin(item: CloudWorkoutItem): GarminLinkedMetrics | null {
@@ -1281,7 +1281,7 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
                   <View style={styles.garminBadge}>
                     <Ionicons name="watch" size={13} color="#06B6D4" />
                     <Text style={styles.garminBadgeText}>
-                      Linked Garmin · {garmin.title}
+                      Linked Watch · {garmin.title}
                     </Text>
                   </View>
                   {effort ? (
@@ -1353,7 +1353,7 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({
               <View style={styles.noGarminBox}>
                 <Ionicons name="watch-outline" size={20} color={COLORS.textMuted} />
                 <Text style={styles.noGarminText}>
-                  No Garmin watch session linked to this workout yet.
+                  No watch session linked to this workout yet.
                 </Text>
               </View>
             )}
