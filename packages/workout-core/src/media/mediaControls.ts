@@ -5,6 +5,7 @@ export interface NowPlayingInfo {
   title: string;
   artist: string;
   isPlaying: boolean;
+  packageName?: string;
 }
 
 interface WorkoutMediaControlsNativeModule {
@@ -17,6 +18,7 @@ interface WorkoutMediaControlsNativeModule {
   hasNotificationAccess?: () => boolean;
   openNotificationAccessSettings?: () => boolean;
   getNowPlaying?: () => NowPlayingInfo | null;
+  openMediaApp?: (preferredPackage?: string | null) => boolean;
 }
 
 const nativeModule =
@@ -99,5 +101,13 @@ export function getNowPlaying(): NowPlayingInfo | null {
     return nativeModule?.getNowPlaying?.() ?? null;
   } catch {
     return null;
+  }
+}
+
+export function openMediaApp(preferredPackage?: string | null): boolean {
+  try {
+    return nativeModule?.openMediaApp?.(preferredPackage ?? null) ?? false;
+  } catch {
+    return false;
   }
 }

@@ -117,6 +117,7 @@ export {
   mediaPreviousTrack,
   mediaVolumeDown,
   mediaVolumeUp,
+  openMediaApp,
   openMediaNotificationAccessSettings,
   type NowPlayingInfo,
 } from './media/mediaControls';

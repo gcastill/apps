@@ -73,11 +73,13 @@ class MediaControlsModule : Module() {
         ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         ?: "").trim()
       val isPlaying = picked.playbackState?.state == PlaybackState.STATE_PLAYING
+      val packageName = picked.packageName ?: ""
 
       mapOf(
         "title" to title,
         "artist" to artist,
-        "isPlaying" to isPlaying
+        "isPlaying" to isPlaying,
+        "packageName" to packageName
       )
     } catch (_: SecurityException) {
       null
@@ -135,6 +137,24 @@ class MediaControlsModule : Module() {
 
     Function("getNowPlaying") {
       readNowPlaying()
+    }
+
+    Function("openMediaApp") { preferredPackage: String? ->
+      val context = appContext.reactContext ?: return@Function false
+      val pm = context.packageManager
+      val candidates = listOfNotNull(
+        preferredPackage?.takeIf { it.isNotBlank() },
+        "com.spotify.music"
+      )
+      for (pkg in candidates) {
+        val intent = pm.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          context.startActivity(intent)
+          return@Function true
+        }
+      }
+      false
     }
   }
 }

@@ -10,6 +10,7 @@ import {
   mediaNextTrack,
   mediaPlayPause,
   mediaPreviousTrack,
+  openMediaApp,
   openMediaNotificationAccessSettings,
   type NowPlayingInfo,
 } from '../media/mediaControls';
@@ -84,40 +85,82 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
     scheduleRefresh();
   };
 
+  const isSpotify = nowPlaying?.packageName === 'com.spotify.music';
+  const noteColor = isSpotify
+    ? '#1DB954'
+    : playing
+      ? accentColor
+      : COLORS.textMuted;
+
+  const handleOpenApp = () => {
+    tapHaptic();
+    openMediaApp(nowPlaying?.packageName ?? 'com.spotify.music');
+  };
+
   return (
     <View style={styles.bar}>
-      <View style={styles.trackWrap}>
-        <Ionicons
-          name="musical-notes"
-          size={15}
-          color={playing ? accentColor : COLORS.textMuted}
-        />
+      <Pressable
+        onPress={
+          nowPlaying?.title
+            ? handleOpenApp
+            : !hasAccess
+              ? () => openMediaNotificationAccessSettings()
+              : handleOpenApp
+        }
+        style={({ pressed }) => [
+          styles.trackWrap,
+          pressed && { opacity: 0.72 },
+        ]}
+        hitSlop={6}
+        accessibilityLabel={
+          isSpotify ? 'Open Spotify' : 'Open music app'
+        }
+      >
+        <View
+          style={[
+            styles.appIconPill,
+            isSpotify && {
+              backgroundColor: 'rgba(29, 185, 84, 0.18)',
+              borderColor: 'rgba(29, 185, 84, 0.45)',
+            },
+          ]}
+        >
+          <Ionicons name="musical-notes" size={14} color={noteColor} />
+        </View>
         {nowPlaying?.title ? (
           <View style={styles.trackTextWrap}>
-            <Text style={styles.trackTitle} numberOfLines={1}>
-              {nowPlaying.title}
-            </Text>
+            <View style={styles.trackTitleRow}>
+              <Text style={styles.trackTitle} numberOfLines={1}>
+                {nowPlaying.title}
+              </Text>
+              <Ionicons
+                name="open-outline"
+                size={11}
+                color={isSpotify ? '#1DB954' : COLORS.textMuted}
+              />
+            </View>
             {nowPlaying.artist ? (
               <Text style={styles.trackArtist} numberOfLines={1}>
-                {nowPlaying.artist}
+                {isSpotify ? `Spotify · ${nowPlaying.artist}` : nowPlaying.artist}
               </Text>
+            ) : isSpotify ? (
+              <Text style={styles.trackArtist}>Spotify</Text>
             ) : null}
           </View>
         ) : !hasAccess ? (
-          <Pressable
-            onPress={() => openMediaNotificationAccessSettings()}
-            hitSlop={8}
-            style={styles.enableSongBtn}
-          >
+          <View style={styles.enableSongBtn}>
             <Text style={[styles.enableSongText, { color: accentColor }]}>
               Show song title
             </Text>
             <Ionicons name="chevron-forward" size={12} color={accentColor} />
-          </Pressable>
+          </View>
         ) : (
-          <Text style={styles.label}>{playing ? 'Playing' : 'Music'}</Text>
+          <View style={styles.enableSongBtn}>
+            <Text style={styles.label}>{playing ? 'Playing' : 'Spotify'}</Text>
+            <Ionicons name="open-outline" size={11} color={COLORS.textMuted} />
+          </View>
         )}
-      </View>
+      </Pressable>
 
       <View style={styles.buttons}>
         <Pressable
@@ -180,11 +223,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  appIconPill: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   trackTextWrap: {
     flex: 1,
     minWidth: 0,
   },
+  trackTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   trackTitle: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '800',
     color: COLORS.textPrimary,
