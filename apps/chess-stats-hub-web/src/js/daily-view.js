@@ -711,7 +711,8 @@ export function renderTodayTab() {
         </div>
       `;
     } else {
-      listEl.innerHTML = stats.timeline
+      const descTimeline = [...stats.timeline].reverse();
+      listEl.innerHTML = descTimeline
         .map(({ game: g, delta, ts, breakMs, isNewSession }, idx) => {
           const resBadge =
             g.result === 'win'
@@ -723,8 +724,9 @@ export function renderTodayTab() {
             state.settings.zenMode || !g.rated
               ? ''
               : `<span class="text-xs font-semibold ${delta > 0 ? 'text-emerald-400' : delta < 0 ? 'text-rose-400' : 'text-slate-400'}">${delta > 0 ? '+' : ''}${delta}</span>`;
-          const divider =
-            idx > 0 && isNewSession && breakMs !== null
+          // In descending order, a session break divider sits right below the first game of a newer session
+          const dividerAfter =
+            idx < descTimeline.length - 1 && isNewSession && breakMs !== null
               ? `<div class="flex items-center gap-2 py-1 text-[11px] text-slate-500">
                    <div class="h-px flex-1 bg-slate-800"></div>
                    <span>New session · ${formatDuration(Math.round(breakMs / 1000))} break</span>
@@ -732,7 +734,6 @@ export function renderTodayTab() {
                  </div>`
               : '';
           return `
-            ${divider}
             <div class="rounded-xl bg-board-950/70 border border-slate-800/90 p-3 flex items-center justify-between gap-3">
               <div class="min-w-0 space-y-1">
                 <div class="flex flex-wrap items-center gap-1.5">
@@ -756,6 +757,7 @@ export function renderTodayTab() {
                 Analyze
               </button>
             </div>
+            ${dividerAfter}
           `;
         })
         .join('');
