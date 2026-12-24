@@ -17,6 +17,7 @@
       --text-muted: #64748b;
       --zone-color: #ff6b1a;
       --zone-soft: rgba(255, 107, 26, 0.18);
+      --zone-bg: #080c15;
     }
 
     * {
@@ -45,7 +46,7 @@
       justify-content: space-between;
       background:
         radial-gradient(ellipse 80% 55% at 50% 0%, var(--zone-soft), transparent 72%),
-        var(--bg);
+        var(--zone-bg);
       transition: background 0.35s ease;
     }
 
@@ -650,16 +651,27 @@
     const NAMESPACE = 'urn:x-cast:com.gcastill.workout';
     const LEGACY_NAMESPACE = 'urn:x-cast:com.gcastill.treadstudio';
 
-    const ZONES = {
-      warmup: { label: 'WARM-UP', color: '#38BDF8', soft: 'rgba(56, 189, 248, 0.22)' },
-      wr: { label: 'WALKING RECOVERY', color: '#60A5FA', soft: 'rgba(96, 165, 250, 0.22)' },
-      base: { label: 'BASE PACE', color: '#22C55E', soft: 'rgba(34, 197, 94, 0.22)' },
-      push: { label: 'PUSH PACE', color: '#FF6B1A', soft: 'rgba(255, 107, 26, 0.26)' },
-      allout: { label: 'ALL OUT', color: '#EF4444', soft: 'rgba(239, 68, 68, 0.30)' },
-      cooldown: { label: 'COOL-DOWN', color: '#818CF8', soft: 'rgba(129, 140, 248, 0.22)' },
-      run: { label: 'RUN', color: '#10B981', soft: 'rgba(16, 185, 129, 0.26)' },
-      walk: { label: 'BRISK WALK', color: '#38BDF8', soft: 'rgba(56, 189, 248, 0.22)' },
+    // Exact palettes & labels matching apps/c25k/src/theme.ts and apps/tread-studio/src/theme.ts
+    const C25K_ZONES = {
+      warmup: { label: 'WARM UP', color: '#F59E0B', soft: 'rgba(245, 158, 11, 0.18)', bg: '#1F180D' },
+      run: { label: 'RUN', color: '#FF5A36', soft: 'rgba(255, 90, 54, 0.22)', bg: '#241214' },
+      walk: { label: 'WALK', color: '#10B981', soft: 'rgba(16, 185, 129, 0.18)', bg: '#0C1E1B' },
+      cooldown: { label: 'COOL DOWN', color: '#38BDF8', soft: 'rgba(56, 189, 248, 0.18)', bg: '#0D1B2A' },
     };
+
+    const TREAD_ZONES = {
+      warmup: { label: 'WARM UP', color: '#94A3B8', soft: 'rgba(148, 163, 184, 0.18)', bg: '#121824' },
+      wr: { label: 'WALKING RECOVERY', color: '#38BDF8', soft: 'rgba(56, 189, 248, 0.18)', bg: '#0C1A29' },
+      base: { label: 'BASE', color: '#22C55E', soft: 'rgba(34, 197, 94, 0.18)', bg: '#0C1F16' },
+      push: { label: 'PUSH', color: '#FF6B1A', soft: 'rgba(255, 107, 26, 0.22)', bg: '#26150B' },
+      allout: { label: 'ALL OUT', color: '#EF4444', soft: 'rgba(239, 68, 68, 0.24)', bg: '#290E12' },
+      cooldown: { label: 'COOL DOWN', color: '#818CF8', soft: 'rgba(129, 140, 248, 0.18)', bg: '#13142B' },
+    };
+
+    function getZoneMeta(zoneKey, isC25k) {
+      const table = isC25k ? C25K_ZONES : TREAD_ZONES;
+      return table[zoneKey] || TREAD_ZONES[zoneKey] || C25K_ZONES[zoneKey] || TREAD_ZONES.push;
+    }
 
     function formatClock(sec) {
       const s = Math.max(0, Math.ceil(Number(sec) || 0));
@@ -738,16 +750,17 @@
       e.preventDefault();
     });
 
-    function applyZone(zoneKey) {
-      const z = ZONES[zoneKey] || ZONES.push;
+    function applyZone(zoneKey, isC25k = false) {
+      const z = getZoneMeta(zoneKey, isC25k);
       document.documentElement.style.setProperty('--zone-color', z.color);
       document.documentElement.style.setProperty('--zone-soft', z.soft);
+      document.documentElement.style.setProperty('--zone-bg', z.bg || '#080c15');
       els.zoneLabel.textContent = z.label;
     }
 
-    function renderStrip(segments, activeIndex, totalDurationSec, elapsedSec) {
+    function renderStrip(segments, activeIndex, totalDurationSec, elapsedSec, isC25k = false) {
       if (!Array.isArray(segments) || segments.length === 0) return;
-      const key = segments.map((s) => s.zone + ':' + s.durationSec).join('|') + '@' + activeIndex;
+      const key = (isC25k ? 'c25k:' : 'tread:') + segments.map((s) => s.zone + ':' + s.durationSec).join('|') + '@' + activeIndex;
       if (key !== lastStripKey) {
         lastStripKey = key;
         els.stripTrack.innerHTML = '';
@@ -755,7 +768,7 @@
           const div = document.createElement('div');
           div.className = 'strip-seg' + (idx < activeIndex ? ' done' : idx === activeIndex ? ' active' : '');
           div.style.flex = String(Math.max(1, seg.durationSec));
-          div.style.background = (ZONES[seg.zone] || ZONES.base).color;
+          div.style.background = getZoneMeta(seg.zone, isC25k).color;
           els.stripTrack.appendChild(div);
         });
         const ph = document.createElement('div');
@@ -807,9 +820,9 @@
 
       const isC25k = msg.appMode === 'c25k';
       els.studioTag.textContent = isC25k ? 'COUCH TO 5K' : 'TREAD STUDIO';
-      els.studioTag.style.color = isC25k ? '#10B981' : '#ff6b1a';
+      els.studioTag.style.color = isC25k ? '#FF5A36' : '#FF6B1A';
 
-      applyZone(msg.zone);
+      applyZone(msg.zone, isC25k);
       els.workoutTitle.textContent = msg.workoutTitle || (isC25k ? 'Couch to 5K' : 'Tread Studio');
 
       if (msg.blockName) {
@@ -886,7 +899,7 @@
         }
       }
 
-      renderStrip(msg.segments, msg.intervalIndex, total, elapsed);
+      renderStrip(msg.segments, msg.intervalIndex, total, elapsed, isC25k);
     }
 
     let castContext = null;
@@ -1096,14 +1109,15 @@
         if (nextIdx < lastRenderedMsg.segments.length) {
           const seg = lastRenderedMsg.segments[nextIdx];
           const upcomingSeg = lastRenderedMsg.segments[nextIdx + 1] || null;
+          const isC25kTick = lastRenderedMsg.appMode === 'c25k';
           lastRenderedMsg.intervalIndex = nextIdx;
           lastRenderedMsg.zone = seg.zone;
-          lastRenderedMsg.intervalLabel = (ZONES[seg.zone] && ZONES[seg.zone].label) || seg.zone;
+          lastRenderedMsg.intervalLabel = getZoneMeta(seg.zone, isC25kTick).label;
           lastRenderedMsg.intervalRemainingSec = seg.durationSec;
           lastRenderedMsg.totalRemainingSec = nextTotalRem;
           lastRenderedMsg.next = upcomingSeg
             ? {
-                label: (ZONES[upcomingSeg.zone] && ZONES[upcomingSeg.zone].label) || upcomingSeg.zone,
+                label: getZoneMeta(upcomingSeg.zone, isC25kTick).label,
                 speedMph: lastRenderedMsg.next ? lastRenderedMsg.next.speedMph : lastRenderedMsg.speedMph || 0,
                 inclinePct: lastRenderedMsg.next ? lastRenderedMsg.next.inclinePct : lastRenderedMsg.inclinePct || 1,
                 subtitle: formatHuman(upcomingSeg.durationSec),
