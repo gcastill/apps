@@ -1068,7 +1068,6 @@
     // Start Google Cast Web Receiver if running on a Chromecast
     if (window.cast && window.cast.framework) {
       const context = cast.framework.CastReceiverContext.getInstance();
-      const playerManager = context.getPlayerManager();
       castContext = context;
       const onCastMessage = (ns) => (event) => {
         lastNamespace = ns;
@@ -1083,33 +1082,40 @@
       context.addCustomMessageListener(NAMESPACE, onCastMessage(NAMESPACE));
       context.addCustomMessageListener(LEGACY_NAMESPACE, onCastMessage(LEGACY_NAMESPACE));
 
-      // Also intercept CAF media commands (e.g., dedicated Play/Pause/Next/Prev remote buttons)
-      const MsgType = cast.framework.messages.MessageType;
-      playerManager.setMessageInterceptor(MsgType.PLAY, () => {
-        sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
-        return null;
-      });
-      playerManager.setMessageInterceptor(MsgType.PAUSE, () => {
-        sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
-        return null;
-      });
-      playerManager.setMessageInterceptor(MsgType.QUEUE_NEXT, () => {
-        sendMediaActionToPhone('next', '⏭ Next Song');
-        return null;
-      });
-      playerManager.setMessageInterceptor(MsgType.QUEUE_PREV, () => {
-        sendMediaActionToPhone('previous', '⏮ Previous Song');
-        return null;
-      });
+      // Safely intercept CAF media commands if available (never block context.start)
+      try {
+        const playerManager = context.getPlayerManager();
+        const MsgType = cast.framework.messages && cast.framework.messages.MessageType;
+        if (playerManager && MsgType) {
+          if (MsgType.PLAY) {
+            playerManager.setMessageInterceptor(MsgType.PLAY, () => {
+              sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
+              return null;
+            });
+          }
+          if (MsgType.PAUSE) {
+            playerManager.setMessageInterceptor(MsgType.PAUSE, () => {
+              sendMediaActionToPhone('playPause', '⏯ Play / Pause Music');
+              return null;
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Skipping optional player interceptors:', err);
+      }
 
-      const Cmd = cast.framework.messages.Command;
       const options = new cast.framework.CastReceiverOptions();
       options.disableIdleTimeout = true;
       options.maxInactivity = 3600;
-      options.supportedCommands =
-        Cmd.ALL_BASIC_MEDIA | Cmd.QUEUE_NEXT | Cmd.QUEUE_PREV;
+      try {
+        const Cmd = cast.framework.messages && cast.framework.messages.Command;
+        if (Cmd && Cmd.ALL_BASIC_MEDIA) {
+          options.supportedCommands =
+            Cmd.ALL_BASIC_MEDIA | (Cmd.QUEUE_NEXT || 0) | (Cmd.QUEUE_PREV || 0);
+        }
+      } catch (_) {}
       context.start(options);
-      document.body.focus();
+      try { document.body.focus(); } catch (_) {}
       getAudioCtx();
     }
 
