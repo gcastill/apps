@@ -16,6 +16,7 @@ import { GameBoard } from './src/components/GameBoard';
 import { generateLevel } from './src/game/levelGenerator';
 import {
   getPipeLoad,
+  getStarRating,
   handleTubeTap,
   stepSimulation,
 } from './src/game/engine';
@@ -139,6 +140,9 @@ export default function App() {
       } else if (res.type === 'valve') {
         feedback.playSound('valve');
         feedback.triggerHaptic('valve');
+        if (res.starLost) {
+          showToast('Tube opened (−1 ★)');
+        }
       } else if (res.type === 'error') {
         feedback.playSound('error');
         feedback.triggerHaptic('error');
@@ -177,12 +181,7 @@ export default function App() {
   const solvedCount = state.tubes.filter((t) => t.locked).length;
   const totalColors = state.config.numColors;
 
-  const starRating =
-    state.moves <= totalColors * 3
-      ? 3
-      : state.moves <= totalColors * 5
-      ? 2
-      : 1;
+  const starRating = getStarRating(state);
 
   return (
     <LinearGradient
@@ -206,6 +205,15 @@ export default function App() {
           </View>
 
           <View style={styles.headerRight}>
+            <View style={styles.statChip}>
+              <Text style={styles.statLabel}>STARS</Text>
+              <Text style={styles.starsHudValue}>
+                {'★'.repeat(starRating)}
+                <Text style={styles.starsHudEmpty}>
+                  {'☆'.repeat(3 - starRating)}
+                </Text>
+              </Text>
+            </View>
             <View style={styles.statChip}>
               <Text style={styles.statLabel}>MOVES</Text>
               <Text style={styles.statValue}>{state.moves}</Text>
@@ -478,17 +486,17 @@ const styles = StyleSheet.create({
   },
   headerRight: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
   },
   statChip: {
     backgroundColor: 'rgba(30, 41, 59, 0.85)',
     borderColor: 'rgba(148, 163, 184, 0.2)',
     borderWidth: 1,
     borderRadius: 12,
-    paddingHorizontal: 11,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     alignItems: 'center',
-    minWidth: 64,
+    minWidth: 52,
   },
   statLabel: {
     color: '#94A3B8',
@@ -501,6 +509,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     marginTop: 1,
+  },
+  starsHudValue: {
+    color: '#FBBF24',
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginTop: 1,
+  },
+  starsHudEmpty: {
+    color: '#475569',
   },
   subBar: {
     flexDirection: 'row',

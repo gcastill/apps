@@ -109,6 +109,7 @@ export interface TubeState {
   segments: TubeSegment[];
   totalCount: number;
   intakeOpen: boolean;
+  everOpened: boolean;
   locked: boolean;
   flash: number;
   portX: number;
@@ -168,6 +169,7 @@ export interface GameState {
   pipeDirection: 1 | -1; // 1 = bottom goes left->right, -1 = bottom goes right->left
   chevronPhase: number;
   moves: number;
+  openedCount: number;
   status: 'playing' | 'won';
   nextParticleId: number;
   elapsedTime: number;

@@ -17,8 +17,12 @@ import {
 
 export type TapResult =
   | { type: 'launched'; count: number; color: ColorId }
-  | { type: 'valve'; open: boolean }
+  | { type: 'valve'; open: boolean; starLost: boolean }
   | { type: 'error'; reason: 'locked' | 'pipe_full' | 'won' };
+
+export function getStarRating(state: GameState): number {
+  return Math.max(0, 3 - state.openedCount);
+}
 
 export function getTopColor(tube: TubeState): ColorId | null {
   if (tube.segments.length === 0) return null;
@@ -74,9 +78,15 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
     if (!hasFalling) {
       tube.intakeOpen = !tube.intakeOpen;
       tube.flash = 0.8;
-      return { type: 'valve', open: tube.intakeOpen };
+      let starLost = false;
+      if (tube.intakeOpen && !tube.everOpened) {
+        tube.everOpened = true;
+        state.openedCount += 1;
+        starLost = true;
+      }
+      return { type: 'valve', open: tube.intakeOpen, starLost };
     }
-    return { type: 'valve', open: true };
+    return { type: 'valve', open: true, starLost: false };
   }
 
   // Non-empty tube: displace top color bundle into rotating pipe
