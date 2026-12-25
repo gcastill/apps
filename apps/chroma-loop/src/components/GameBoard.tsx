@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import Svg, {
   Circle,
   Defs,
@@ -533,6 +533,36 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   gameState,
   onTapTube,
 }) => {
+  const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({
+    w: 0,
+    h: 0,
+  });
+
+  const onContainerLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (width > 0 && height > 0) {
+      setBoxSize((prev) =>
+        Math.abs(prev.w - width) > 1 || Math.abs(prev.h - height) > 1
+          ? { w: width, h: height }
+          : prev
+      );
+    }
+  };
+
+  // Fit the BOARD_W x BOARD_H canvas strictly inside the available container
+  // so it never overflows vertically or stretches awkwardly on tablets.
+  const fittedSize = useMemo(() => {
+    if (boxSize.w <= 0 || boxSize.h <= 0) {
+      return null;
+    }
+    const maxW = Math.min(boxSize.w, 560);
+    const scale = Math.min(maxW / BOARD_W, boxSize.h / BOARD_H);
+    return {
+      width: Math.floor(BOARD_W * scale),
+      height: Math.floor(BOARD_H * scale),
+    };
+  }, [boxSize.h, boxSize.w]);
+
   const loopPath = useMemo(() => getLoopSvgPath(), []);
   const layout = useMemo(
     () => computeTubeLayout(gameState.tubes.length),
@@ -557,8 +587,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.svgWrapper}>
+    <View style={styles.container} onLayout={onContainerLayout}>
+      <View
+        style={[
+          styles.svgWrapper,
+          fittedSize
+            ? { width: fittedSize.width, height: fittedSize.height }
+            : styles.svgWrapperFallback,
+        ]}
+      >
         <Svg
           width="100%"
           height="100%"
@@ -703,12 +740,15 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   svgWrapper: {
+    position: 'relative',
+  },
+  svgWrapperFallback: {
     width: '100%',
     maxWidth: 460,
     aspectRatio: BOARD_W / BOARD_H,
-    position: 'relative',
   },
   touchLayer: {
     position: 'absolute',

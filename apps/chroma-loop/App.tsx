@@ -403,6 +403,7 @@ export default function App() {
     >
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea}>
+        <View style={styles.responsiveShell}>
         {/* Top Navigation & HUD */}
         <View style={styles.header}>
           <View>
@@ -576,6 +577,7 @@ export default function App() {
           >
             <Text style={styles.controlBtnText}>↺ Restart Level</Text>
           </Pressable>
+        </View>
         </View>
 
         {/* Level Complete Modal */}
@@ -968,6 +970,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: Platform.OS === 'android' ? 44 : 8,
     paddingBottom: 12,
+    alignItems: 'center',
+  },
+  responsiveShell: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 560,
   },
   header: {
     flexDirection: 'row',
