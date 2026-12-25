@@ -1,0 +1,796 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
+import { GameBoard } from './src/components/GameBoard';
+import { generateLevel } from './src/game/levelGenerator';
+import {
+  getPipeLoad,
+  handleTubeTap,
+  stepSimulation,
+  togglePipeDirection,
+} from './src/game/engine';
+import { GameState, PIPE_CAPACITY } from './src/game/types';
+import { feedback } from './src/services/feedback';
+import {
+  DEFAULT_PROGRESS,
+  loadProgress,
+  SavedProgress,
+  saveProgress,
+} from './src/services/storage';
+
+export default function App() {
+  const [progress, setProgress] = useState<SavedProgress>(DEFAULT_PROGRESS);
+  const progressRef = useRef<SavedProgress>(DEFAULT_PROGRESS);
+  const gameRef = useRef<GameState>(generateLevel(1));
+  const [renderTick, setRenderTick] = useState(0);
+  const [showWinModal, setShowWinModal] = useState(false);
+  const [showLevelsModal, setShowLevelsModal] = useState(false);
+  const [jumpLevelInput, setJumpLevelInput] = useState('');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setStatusMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setStatusMessage(null), 1800);
+  }, []);
+
+  const persistProgress = useCallback((next: SavedProgress) => {
+    progressRef.current = next;
+    setProgress(next);
+    feedback.setPreferences(next.soundEnabled, next.hapticsEnabled);
+    saveProgress(next);
+  }, []);
+
+  const startLevel = useCallback(
+    (levelNum: number) => {
+      gameRef.current = generateLevel(levelNum);
+      setShowWinModal(false);
+      setShowLevelsModal(false);
+      setRenderTick((t) => t + 1);
+      const next: SavedProgress = {
+        ...progressRef.current,
+        currentLevel: levelNum,
+      };
+      persistProgress(next);
+    },
+    [persistProgress]
+  );
+
+  // Initialize audio & load saved progress
+  useEffect(() => {
+    let mounted = true;
+    feedback.init();
+    loadProgress().then((saved) => {
+      if (!mounted) return;
+      progressRef.current = saved;
+      setProgress(saved);
+      feedback.setPreferences(saved.soundEnabled, saved.hapticsEnabled);
+      gameRef.current = generateLevel(saved.currentLevel);
+      setRenderTick((t) => t + 1);
+    });
+    return () => {
+      mounted = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      feedback.dispose();
+    };
+  }, []);
+
+  // Main 60fps requestAnimationFrame simulation loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const loop = (now: number) => {
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      stepSimulation(gameRef.current, dt, {
+        onDrop: () => {
+          feedback.playSound('drop');
+          feedback.triggerHaptic('drop');
+        },
+        onTubeComplete: () => {
+          feedback.playSound('complete');
+          feedback.triggerHaptic('complete');
+        },
+        onLevelWin: (level, moves) => {
+          feedback.playSound('win');
+          feedback.triggerHaptic('win');
+          const cur = progressRef.current;
+          const prevBest = cur.bestMovesByLevel[level];
+          const updated: SavedProgress = {
+            ...cur,
+            highestUnlockedLevel: Math.max(cur.highestUnlockedLevel, level + 1),
+            bestMovesByLevel: {
+              ...cur.bestMovesByLevel,
+              [level]: prevBest ? Math.min(prevBest, moves) : moves,
+            },
+          };
+          persistProgress(updated);
+          setShowWinModal(true);
+        },
+      });
+
+      setRenderTick((t) => (t + 1) % 1000000);
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [persistProgress]);
+
+  const onTapTube = useCallback(
+    (tubeId: number) => {
+      const res = handleTubeTap(gameRef.current, tubeId);
+      if (res.type === 'launched') {
+        feedback.playSound('launch');
+        feedback.triggerHaptic('launch');
+      } else if (res.type === 'valve') {
+        feedback.playSound('valve');
+        feedback.triggerHaptic('valve');
+      } else if (res.type === 'error') {
+        feedback.playSound('error');
+        feedback.triggerHaptic('error');
+        if (res.reason === 'pipe_full') {
+          showToast('Rotating pipe is full! Open an empty tube to catch boxes.');
+        } else if (res.reason === 'locked') {
+          showToast('Tube complete (100/100)!');
+        }
+      }
+      setRenderTick((t) => t + 1);
+    },
+    [showToast]
+  );
+
+  const onReversePipe = useCallback(() => {
+    togglePipeDirection(gameRef.current);
+    feedback.playSound('valve');
+    feedback.triggerHaptic('valve');
+    setRenderTick((t) => t + 1);
+  }, []);
+
+  const onRestart = useCallback(() => {
+    gameRef.current = generateLevel(gameRef.current.level);
+    setShowWinModal(false);
+    feedback.playSound('valve');
+    feedback.triggerHaptic('launch');
+    setRenderTick((t) => t + 1);
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    const cur = progressRef.current;
+    persistProgress({ ...cur, soundEnabled: !cur.soundEnabled });
+  }, [persistProgress]);
+
+  const toggleHaptics = useCallback(() => {
+    const cur = progressRef.current;
+    persistProgress({ ...cur, hapticsEnabled: !cur.hapticsEnabled });
+  }, [persistProgress]);
+
+  const state = gameRef.current;
+  const pipeLoad = getPipeLoad(state);
+  const pipeLoadPct = Math.min(100, Math.round((pipeLoad / PIPE_CAPACITY) * 100));
+  const solvedCount = state.tubes.filter((t) => t.locked).length;
+  const totalColors = state.config.numColors;
+
+  const starRating =
+    state.moves <= totalColors * 3
+      ? 3
+      : state.moves <= totalColors * 5
+      ? 2
+      : 1;
+
+  return (
+    <LinearGradient
+      colors={['#080C18', '#0F172A', '#131C35']}
+      style={styles.root}
+    >
+      <StatusBar style="light" />
+      <SafeAreaView style={styles.safeArea}>
+        {/* Top Navigation & HUD */}
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.brandTitle}>CHROMA LOOP</Text>
+            <Pressable
+              onPress={() => setShowLevelsModal(true)}
+              style={styles.levelBadge}
+            >
+              <Text style={styles.levelBadgeText}>
+                LEVEL {state.level} · {state.config.difficultyLabel.toUpperCase()} ▾
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.headerRight}>
+            <View style={styles.statChip}>
+              <Text style={styles.statLabel}>MOVES</Text>
+              <Text style={styles.statValue}>{state.moves}</Text>
+            </View>
+            <View style={styles.statChip}>
+              <Text style={styles.statLabel}>SOLVED</Text>
+              <Text style={styles.statValue}>
+                {solvedCount}/{totalColors}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Pipe Load Bar + Audio/Haptics Toggles */}
+        <View style={styles.subBar}>
+          <View style={styles.pipeMeterBox}>
+            <View style={styles.pipeMeterHeader}>
+              <Text style={styles.pipeMeterLabel}>PIPE LOAD</Text>
+              <Text
+                style={[
+                  styles.pipeMeterCount,
+                  pipeLoadPct >= 80 && styles.pipeMeterWarn,
+                ]}
+              >
+                {pipeLoad} / {PIPE_CAPACITY} boxes
+              </Text>
+            </View>
+            <View style={styles.pipeMeterTrack}>
+              <View
+                style={[
+                  styles.pipeMeterFill,
+                  {
+                    width: `${pipeLoadPct}%`,
+                    backgroundColor:
+                      pipeLoadPct >= 80
+                        ? '#F97316'
+                        : pipeLoadPct > 0
+                        ? '#38BDF8'
+                        : '#334155',
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          <Pressable
+            onPress={toggleSound}
+            style={[
+              styles.iconPill,
+              !progress.soundEnabled && styles.iconPillMuted,
+            ]}
+            accessibilityLabel="Toggle sound effects"
+          >
+            <Text style={styles.iconPillText}>
+              {progress.soundEnabled ? '🔊' : '🔇'}
+            </Text>
+          </Pressable>
+
+          {Platform.OS !== 'web' && (
+            <Pressable
+              onPress={toggleHaptics}
+              style={[
+                styles.iconPill,
+                !progress.hapticsEnabled && styles.iconPillMuted,
+              ]}
+              accessibilityLabel="Toggle haptics"
+            >
+              <Text style={styles.iconPillText}>
+                {progress.hapticsEnabled ? '📳' : '📴'}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+
+        {/* Helper Banner / Toast */}
+        <View style={styles.bannerSlot}>
+          {statusMessage ? (
+            <View style={styles.toastPill}>
+              <Text style={styles.toastText}>{statusMessage}</Text>
+            </View>
+          ) : state.level === 1 && state.moves < 3 ? (
+            <Text style={styles.hintText}>
+              Tap a tube to launch its top boxes into the rotating pipe · Tap an empty tube to catch passing boxes
+            </Text>
+          ) : null}
+        </View>
+
+        {/* Main Interactive Rotating Pipe + Tubes Canvas */}
+        <GameBoard
+          gameState={state}
+          renderTick={renderTick}
+          onTapTube={onTapTube}
+        />
+
+        {/* Bottom Controls */}
+        <View style={styles.controlsBar}>
+          <Pressable
+            onPress={onReversePipe}
+            style={({ pressed }) => [
+              styles.controlBtn,
+              styles.controlBtnPrimary,
+              pressed && styles.controlBtnPressed,
+            ]}
+          >
+            <Text style={styles.controlBtnText}>
+              ⇄ Reverse Flow ({state.pipeDirection === 1 ? 'CW' : 'CCW'})
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={onRestart}
+            style={({ pressed }) => [
+              styles.controlBtn,
+              pressed && styles.controlBtnPressed,
+            ]}
+          >
+            <Text style={styles.controlBtnText}>↺ Restart</Text>
+          </Pressable>
+        </View>
+
+        {/* Level Complete Modal */}
+        <Modal
+          visible={showWinModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowWinModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalEyebrow}>LEVEL {state.level} CLEARED</Text>
+              <Text style={styles.modalStars}>
+                {'★'.repeat(starRating)}
+                {'☆'.repeat(3 - starRating)}
+              </Text>
+              <Text style={styles.modalSubtitle}>
+                All {totalColors * 100} tiny boxes sorted in {state.moves} moves!
+              </Text>
+
+              <View style={styles.modalActions}>
+                <Pressable
+                  onPress={onRestart}
+                  style={[styles.modalBtn, styles.modalBtnSecondary]}
+                >
+                  <Text style={styles.modalBtnSecondaryText}>Replay</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => startLevel(state.level + 1)}
+                  style={[styles.modalBtn, styles.modalBtnPrimary]}
+                >
+                  <Text style={styles.modalBtnPrimaryText}>
+                    Level {state.level + 1} →
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Level Picker Modal */}
+        <Modal
+          visible={showLevelsModal}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowLevelsModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={[styles.modalCard, styles.levelsCard]}>
+              <View style={styles.levelsHeader}>
+                <Text style={styles.levelsTitle}>Select Level</Text>
+                <Pressable onPress={() => setShowLevelsModal(false)}>
+                  <Text style={styles.levelsClose}>✕</Text>
+                </Pressable>
+              </View>
+              <View style={styles.jumpRow}>
+                <TextInput
+                  value={jumpLevelInput}
+                  onChangeText={setJumpLevelInput}
+                  placeholder="Jump to level (e.g. 100)"
+                  placeholderTextColor="#64748B"
+                  keyboardType="number-pad"
+                  returnKeyType="go"
+                  onSubmitEditing={() => {
+                    const parsed = parseInt(jumpLevelInput, 10);
+                    if (Number.isFinite(parsed) && parsed >= 1) {
+                      setJumpLevelInput('');
+                      startLevel(parsed);
+                    }
+                  }}
+                  style={styles.jumpInput}
+                />
+                <Pressable
+                  onPress={() => {
+                    const parsed = parseInt(jumpLevelInput, 10);
+                    if (Number.isFinite(parsed) && parsed >= 1) {
+                      setJumpLevelInput('');
+                      startLevel(parsed);
+                    }
+                  }}
+                  style={styles.jumpBtn}
+                >
+                  <Text style={styles.jumpBtnText}>Go</Text>
+                </Pressable>
+              </View>
+              <ScrollView contentContainerStyle={styles.levelsGrid}>
+                {Array.from(
+                  { length: Math.max(15, progress.highestUnlockedLevel + 3) },
+                  (_, idx) => idx + 1
+                ).map((lvl) => {
+                  const unlocked = lvl <= progress.highestUnlockedLevel;
+                  const active = lvl === state.level;
+                  const best = progress.bestMovesByLevel[lvl];
+                  return (
+                    <Pressable
+                      key={lvl}
+                      disabled={!unlocked}
+                      onPress={() => startLevel(lvl)}
+                      style={[
+                        styles.levelTile,
+                        active && styles.levelTileActive,
+                        !unlocked && styles.levelTileLocked,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.levelTileNum,
+                          !unlocked && styles.levelTileLockedText,
+                        ]}
+                      >
+                        {unlocked ? lvl : '🔒'}
+                      </Text>
+                      {best ? (
+                        <Text style={styles.levelTileBest}>{best}m</Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'android' ? 36 : 8,
+    paddingBottom: 12,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  brandTitle: {
+    color: '#F8FAFC',
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 1.6,
+  },
+  levelBadge: {
+    marginTop: 4,
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    borderColor: 'rgba(56, 189, 248, 0.4)',
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    alignSelf: 'flex-start',
+  },
+  levelBadgeText: {
+    color: '#7DD3FC',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  statChip: {
+    backgroundColor: 'rgba(30, 41, 59, 0.85)',
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    alignItems: 'center',
+    minWidth: 64,
+  },
+  statLabel: {
+    color: '#94A3B8',
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  statValue: {
+    color: '#F8FAFC',
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  subBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  pipeMeterBox: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  pipeMeterHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 5,
+  },
+  pipeMeterLabel: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  pipeMeterCount: {
+    color: '#CBD5E1',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  pipeMeterWarn: {
+    color: '#FB923C',
+  },
+  pipeMeterTrack: {
+    height: 6,
+    backgroundColor: '#1E293B',
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  pipeMeterFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  iconPill: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(30, 41, 59, 0.9)',
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconPillMuted: {
+    opacity: 0.5,
+  },
+  iconPillText: {
+    fontSize: 17,
+  },
+  bannerSlot: {
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  hintText: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    textAlign: 'center',
+    lineHeight: 16,
+    paddingHorizontal: 8,
+  },
+  toastPill: {
+    backgroundColor: 'rgba(249, 115, 22, 0.2)',
+    borderColor: 'rgba(249, 115, 22, 0.5)',
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  toastText: {
+    color: '#FDBA74',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  controlsBar: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  controlBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(30, 41, 59, 0.9)',
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  controlBtnPrimary: {
+    flex: 1.45,
+    backgroundColor: 'rgba(14, 165, 233, 0.2)',
+    borderColor: 'rgba(56, 189, 248, 0.5)',
+  },
+  controlBtnPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.98 }],
+  },
+  controlBtnText: {
+    color: '#F8FAFC',
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 7, 15, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#131C35',
+    borderColor: 'rgba(148, 163, 184, 0.3)',
+    borderWidth: 1,
+    borderRadius: 24,
+    padding: 24,
+    alignItems: 'center',
+  },
+  modalEyebrow: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1.6,
+  },
+  modalStars: {
+    color: '#FBBF24',
+    fontSize: 38,
+    marginVertical: 10,
+    letterSpacing: 6,
+  },
+  modalSubtitle: {
+    color: '#CBD5E1',
+    fontSize: 14.5,
+    textAlign: 'center',
+    marginBottom: 22,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  modalBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  modalBtnSecondary: {
+    backgroundColor: '#1E293B',
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderWidth: 1,
+  },
+  modalBtnSecondaryText: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modalBtnPrimary: {
+    backgroundColor: '#38BDF8',
+  },
+  modalBtnPrimaryText: {
+    color: '#082F49',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  levelsCard: {
+    maxHeight: '72%',
+    alignItems: 'stretch',
+  },
+  levelsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  levelsTitle: {
+    color: '#F8FAFC',
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  levelsClose: {
+    color: '#94A3B8',
+    fontSize: 18,
+    fontWeight: '700',
+    paddingHorizontal: 6,
+  },
+  jumpRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  jumpInput: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    borderColor: 'rgba(148, 163, 184, 0.3)',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: '#F8FAFC',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  jumpBtn: {
+    backgroundColor: '#38BDF8',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  jumpBtnText: {
+    color: '#082F49',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  levelsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    justifyContent: 'center',
+  },
+  levelTile: {
+    width: 62,
+    height: 62,
+    borderRadius: 14,
+    backgroundColor: '#1E293B',
+    borderColor: 'rgba(148, 163, 184, 0.28)',
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelTileActive: {
+    backgroundColor: 'rgba(56, 189, 248, 0.24)',
+    borderColor: '#38BDF8',
+    borderWidth: 2,
+  },
+  levelTileLocked: {
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    borderColor: 'rgba(71, 85, 105, 0.35)',
+  },
+  levelTileNum: {
+    color: '#F8FAFC',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  levelTileLockedText: {
+    fontSize: 15,
+    opacity: 0.55,
+  },
+  levelTileBest: {
+    color: '#34D399',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+});
