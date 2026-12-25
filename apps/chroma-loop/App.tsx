@@ -21,6 +21,7 @@ import {
   getPipeLoad,
   getStarRating,
   handleTubeTap,
+  isPerfectScore,
   stepSimulation,
 } from './src/game/engine';
 import { GameState, PIPE_CAPACITY } from './src/game/types';
@@ -119,6 +120,7 @@ export default function App() {
           const prevBest = cur.bestMovesByLevel[level];
           const prevStars = cur.bestStarsByLevel[level] ?? 0;
           const earnedStars = getStarRating(gameRef.current);
+          const earnedPerfect = isPerfectScore(gameRef.current);
           const updated: SavedProgress = {
             ...cur,
             highestUnlockedLevel: Math.max(cur.highestUnlockedLevel, level + 1),
@@ -129,6 +131,10 @@ export default function App() {
             bestStarsByLevel: {
               ...cur.bestStarsByLevel,
               [level]: Math.max(prevStars, earnedStars),
+            },
+            perfectLevels: {
+              ...cur.perfectLevels,
+              [level]: Boolean(cur.perfectLevels[level] || earnedPerfect),
             },
           };
           persistProgress(updated);
@@ -222,7 +228,13 @@ export default function App() {
   const totalColors = state.config.numColors;
 
   const starRating = getStarRating(state);
-  const { threeStarMaxMoves, twoStarMaxMoves } = state;
+  const perfectNow = isPerfectScore(state);
+  const { perfectMoves, threeStarMaxMoves, twoStarMaxMoves } = state;
+  const activeStarColor = perfectNow
+    ? '#FBBF24'
+    : starRating === 3
+    ? '#E2E8F0'
+    : '#CBD5E1';
 
   return (
     <LinearGradient
@@ -252,13 +264,18 @@ export default function App() {
               style={({ pressed }) => [
                 styles.statChip,
                 styles.starChipInteractive,
+                perfectNow
+                  ? styles.starChipGoldBorder
+                  : styles.starChipSilverBorder,
                 pressed && styles.controlBtnPressed,
               ]}
               accessibilityRole="button"
               accessibilityLabel="View star rating breakdown"
             >
-              <Text style={styles.statLabel}>STARS ⓘ</Text>
-              <Text style={styles.starsHudValue}>
+              <Text style={styles.statLabel}>
+                {perfectNow ? 'GOLD ⓘ' : 'STARS ⓘ'}
+              </Text>
+              <Text style={[styles.starsHudValue, { color: activeStarColor }]}>
                 {'★'.repeat(starRating)}
                 <Text style={styles.starsHudEmpty}>
                   {'☆'.repeat(3 - starRating)}
@@ -325,17 +342,28 @@ export default function App() {
           </Pressable>
         </View>
 
-        {/* Helper Banner / Toast */}
+        {/* Move List Banner / Toast */}
         <View style={styles.bannerSlot}>
           {statusMessage ? (
             <View style={styles.toastPill}>
               <Text style={styles.toastText}>{statusMessage}</Text>
             </View>
-          ) : state.level === 1 && state.moves < 3 ? (
-            <Text style={styles.hintText}>
-              Tap a truck to load its top crates onto the conveyor · Tap an empty truck to open its bay
-            </Text>
-          ) : null}
+          ) : (
+            <Pressable
+              onPress={() => setShowStarsModal(true)}
+              style={styles.moveListPill}
+              accessibilityRole="button"
+              accessibilityLabel="Level move goals"
+            >
+              <Text style={styles.moveListGold}>★ Perfect ≤{perfectMoves}m</Text>
+              <Text style={styles.moveListSep}>·</Text>
+              <Text style={styles.moveListSilver}>
+                ★★★ ≤{threeStarMaxMoves}m
+              </Text>
+              <Text style={styles.moveListSep}>·</Text>
+              <Text style={styles.moveListMuted}>★★ ≤{twoStarMaxMoves}m</Text>
+            </Pressable>
+          )}
         </View>
 
         {/* Main Interactive Rotating Pipe + Tubes Canvas */}
@@ -367,10 +395,21 @@ export default function App() {
         >
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
-              <Text style={styles.modalEyebrow}>LEVEL {state.level} CLEARED</Text>
-              <Text style={styles.modalStars}>
+              <Text
+                style={[
+                  styles.modalEyebrow,
+                  perfectNow && styles.modalEyebrowPerfect,
+                ]}
+              >
+                {perfectNow
+                  ? `LEVEL ${state.level} · PERFECT SCORE!`
+                  : `LEVEL ${state.level} CLEARED`}
+              </Text>
+              <Text style={[styles.modalStars, { color: activeStarColor }]}>
                 {'★'.repeat(starRating)}
-                {'☆'.repeat(3 - starRating)}
+                <Text style={styles.starsHudEmpty}>
+                  {'☆'.repeat(3 - starRating)}
+                </Text>
               </Text>
               <Text style={styles.modalSubtitle}>
                 All {totalColors} trucks ({totalColors * 100} crates) dispatched in {state.moves} moves!
@@ -459,8 +498,14 @@ export default function App() {
                   const active = lvl === state.level;
                   const best = progress.bestMovesByLevel[lvl];
                   const bestStars = progress.bestStarsByLevel[lvl];
+                  const isLvlPerfect = Boolean(progress.perfectLevels[lvl]);
                   const hasCleared = best !== undefined || bestStars !== undefined;
-                  const starsToShow = bestStars ?? 0;
+                  const starsToShow = isLvlPerfect ? 3 : bestStars ?? 0;
+                  const tileStarColor = isLvlPerfect
+                    ? '#FBBF24'
+                    : starsToShow === 3
+                    ? '#E2E8F0'
+                    : '#CBD5E1';
                   return (
                     <Pressable
                       key={lvl}
@@ -468,6 +513,7 @@ export default function App() {
                       onPress={() => startLevel(lvl)}
                       style={[
                         styles.levelTile,
+                        isLvlPerfect && styles.levelTilePerfect,
                         active && styles.levelTileActive,
                         !unlocked && styles.levelTileLocked,
                       ]}
@@ -481,7 +527,12 @@ export default function App() {
                         {unlocked ? lvl : '🔒'}
                       </Text>
                       {unlocked && hasCleared ? (
-                        <Text style={styles.levelTileStars}>
+                        <Text
+                          style={[
+                            styles.levelTileStars,
+                            { color: tileStarColor },
+                          ]}
+                        >
                           {'★'.repeat(starsToShow)}
                           <Text style={styles.starsHudEmpty}>
                             {'☆'.repeat(3 - starsToShow)}
@@ -526,50 +577,83 @@ export default function App() {
 
               {[
                 {
+                  key: 'perfect',
                   stars: 3,
-                  title: `${threeStarMaxMoves} moves or fewer`,
-                  detail: 'And 0 empty trucks opened',
+                  color: '#FBBF24',
+                  title: `Perfect: ${perfectMoves} moves or fewer`,
+                  detail: 'Gold stars · 0 empty trucks opened',
+                  isCurrent: perfectNow,
+                  isLost: !perfectNow,
                 },
                 {
+                  key: 'three',
+                  stars: 3,
+                  color: '#E2E8F0',
+                  title: `3 Stars: ${perfectMoves + 1}–${threeStarMaxMoves} moves`,
+                  detail: 'Silver stars · 0 empty trucks opened',
+                  isCurrent: !perfectNow && starRating === 3,
+                  isLost: starRating < 3,
+                },
+                {
+                  key: 'two',
                   stars: 2,
-                  title: `${threeStarMaxMoves + 1}–${twoStarMaxMoves} moves`,
+                  color: '#CBD5E1',
+                  title: `2 Stars: ${threeStarMaxMoves + 1}–${twoStarMaxMoves} moves`,
                   detail: `Or ${threeStarMaxMoves} moves or fewer with 1 empty truck opened`,
+                  isCurrent: starRating === 2,
+                  isLost: starRating < 2,
                 },
                 {
+                  key: 'one',
                   stars: 1,
-                  title: `${twoStarMaxMoves + 1}+ moves`,
+                  color: '#94A3B8',
+                  title: `1 Star: ${twoStarMaxMoves + 1}+ moves`,
                   detail: 'Or 2 empty trucks opened',
+                  isCurrent: starRating === 1,
+                  isLost: starRating < 1,
                 },
-              ].map((tier) => {
-                const isCurrent = starRating === tier.stars;
-                const isLost = starRating < tier.stars;
-                return (
-                  <View
-                    key={tier.stars}
-                    style={[
-                      styles.starTierRow,
-                      isCurrent && styles.starTierRowCurrent,
-                      isLost && styles.starTierRowLost,
-                    ]}
-                  >
-                    <Text style={styles.starTierIcons}>
-                      {'★'.repeat(tier.stars)}
-                      <Text style={styles.starsHudEmpty}>
-                        {'☆'.repeat(3 - tier.stars)}
-                      </Text>
+              ].map((tier) => (
+                <View
+                  key={tier.key}
+                  style={[
+                    styles.starTierRow,
+                    tier.isCurrent &&
+                      (tier.key === 'perfect'
+                        ? styles.starTierRowCurrent
+                        : styles.starTierRowCurrentSilver),
+                    tier.isLost && styles.starTierRowLost,
+                  ]}
+                >
+                  <Text style={[styles.starTierIcons, { color: tier.color }]}>
+                    {'★'.repeat(tier.stars)}
+                    <Text style={styles.starsHudEmpty}>
+                      {'☆'.repeat(3 - tier.stars)}
                     </Text>
-                    <View style={styles.starTierTextCol}>
-                      <Text style={styles.starTierTitle}>{tier.title}</Text>
-                      <Text style={styles.starTierDetail}>{tier.detail}</Text>
-                    </View>
-                    {isCurrent ? (
-                      <View style={styles.starTierBadge}>
-                        <Text style={styles.starTierBadgeText}>NOW</Text>
-                      </View>
-                    ) : null}
+                  </Text>
+                  <View style={styles.starTierTextCol}>
+                    <Text style={styles.starTierTitle}>{tier.title}</Text>
+                    <Text style={styles.starTierDetail}>{tier.detail}</Text>
                   </View>
-                );
-              })}
+                  {tier.isCurrent ? (
+                    <View
+                      style={[
+                        styles.starTierBadge,
+                        tier.key !== 'perfect' && styles.starTierBadgeSilver,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.starTierBadgeText,
+                          tier.key !== 'perfect' &&
+                            styles.starTierBadgeTextSilver,
+                        ]}
+                      >
+                        NOW
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
 
               <Pressable
                 onPress={() => setShowStarsModal(false)}
@@ -715,10 +799,15 @@ const styles = StyleSheet.create({
     minWidth: 52,
   },
   starChipInteractive: {
-    borderColor: 'rgba(251, 191, 36, 0.45)',
     paddingHorizontal: 10,
     paddingVertical: 8,
     minWidth: 68,
+  },
+  starChipGoldBorder: {
+    borderColor: 'rgba(251, 191, 36, 0.55)',
+  },
+  starChipSilverBorder: {
+    borderColor: 'rgba(226, 232, 240, 0.42)',
   },
   statLabel: {
     color: '#94A3B8',
@@ -817,6 +906,37 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     paddingHorizontal: 8,
   },
+  moveListPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderColor: 'rgba(148, 163, 184, 0.24)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  moveListGold: {
+    color: '#FBBF24',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  moveListSilver: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  moveListMuted: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  moveListSep: {
+    color: '#475569',
+    fontSize: 11,
+    fontWeight: '700',
+  },
   toastPill: {
     backgroundColor: 'rgba(249, 115, 22, 0.2)',
     borderColor: 'rgba(249, 115, 22, 0.5)',
@@ -877,6 +997,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1.6,
+  },
+  modalEyebrowPerfect: {
+    color: '#FBBF24',
   },
   modalStars: {
     color: '#FBBF24',
@@ -1007,6 +1130,9 @@ const styles = StyleSheet.create({
     borderColor: '#38BDF8',
     borderWidth: 2,
   },
+  levelTilePerfect: {
+    borderColor: 'rgba(251, 191, 36, 0.6)',
+  },
   levelTileLocked: {
     backgroundColor: 'rgba(15, 23, 42, 0.6)',
     borderColor: 'rgba(71, 85, 105, 0.35)',
@@ -1104,6 +1230,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(251, 191, 36, 0.12)',
     borderColor: 'rgba(251, 191, 36, 0.55)',
   },
+  starTierRowCurrentSilver: {
+    backgroundColor: 'rgba(226, 232, 240, 0.1)',
+    borderColor: 'rgba(226, 232, 240, 0.45)',
+  },
   starTierRowLost: {
     opacity: 0.48,
   },
@@ -1135,11 +1265,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
+  starTierBadgeSilver: {
+    backgroundColor: 'rgba(226, 232, 240, 0.18)',
+    borderColor: 'rgba(226, 232, 240, 0.45)',
+  },
   starTierBadgeText: {
     color: '#FDE047',
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.6,
+  },
+  starTierBadgeTextSilver: {
+    color: '#F8FAFC',
   },
   starsDoneBtn: {
     marginTop: 8,

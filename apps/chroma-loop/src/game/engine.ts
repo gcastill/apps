@@ -20,6 +20,10 @@ export type TapResult =
   | { type: 'valve'; open: boolean; starLost: boolean }
   | { type: 'error'; reason: 'locked' | 'pipe_full' | 'won' };
 
+export function isPerfectScore(state: GameState): boolean {
+  return state.openedCount === 0 && state.moves <= state.perfectMoves;
+}
+
 export function getStarRating(state: GameState): number {
   const moveStars =
     state.moves <= state.threeStarMaxMoves
