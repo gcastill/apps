@@ -20,24 +20,11 @@ export type TapResult =
   | { type: 'valve'; open: boolean; starLost: boolean }
   | { type: 'error'; reason: 'locked' | 'pipe_full' | 'won' };
 
-export function getMoveStarThresholds(numColors: number): {
-  threeStarMaxMoves: number;
-  twoStarMaxMoves: number;
-} {
-  return {
-    threeStarMaxMoves: numColors * 3,
-    twoStarMaxMoves: numColors * 5,
-  };
-}
-
 export function getStarRating(state: GameState): number {
-  const { threeStarMaxMoves, twoStarMaxMoves } = getMoveStarThresholds(
-    state.config.numColors
-  );
   const moveStars =
-    state.moves <= threeStarMaxMoves
+    state.moves <= state.threeStarMaxMoves
       ? 3
-      : state.moves <= twoStarMaxMoves
+      : state.moves <= state.twoStarMaxMoves
       ? 2
       : 1;
   return Math.max(0, moveStars - state.openedCount);

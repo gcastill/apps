@@ -172,6 +172,8 @@ export interface GameState {
   chevronPhase: number;
   moves: number;
   openedCount: number;
+  threeStarMaxMoves: number;
+  twoStarMaxMoves: number;
   status: 'playing' | 'won';
   nextParticleId: number;
   elapsedTime: number;

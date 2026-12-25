@@ -209,6 +209,14 @@ export function generateLevel(level: number): GameState {
     });
   }
 
+  // Compute fair, guaranteed-achievable par thresholds from actual starting segments
+  const totalSegments = tubes.reduce((sum, t) => sum + t.segments.length, 0);
+  const minMoves = Math.max(1, totalSegments - config.numColors);
+  const threeStarMaxMoves =
+    minMoves + Math.max(2, Math.ceil(config.numColors * 0.75));
+  const twoStarMaxMoves =
+    threeStarMaxMoves + Math.max(4, config.numColors * 2);
+
   return {
     level,
     config,
@@ -219,6 +227,8 @@ export function generateLevel(level: number): GameState {
     chevronPhase: 0,
     moves: 0,
     openedCount: 0,
+    threeStarMaxMoves,
+    twoStarMaxMoves,
     status: 'playing',
     nextParticleId: 1,
     elapsedTime: 0,

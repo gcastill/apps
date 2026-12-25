@@ -18,7 +18,6 @@ import * as Updates from 'expo-updates';
 import { GameBoard } from './src/components/GameBoard';
 import { generateLevel } from './src/game/levelGenerator';
 import {
-  getMoveStarThresholds,
   getPipeLoad,
   getStarRating,
   handleTubeTap,
@@ -217,8 +216,7 @@ export default function App() {
   const totalColors = state.config.numColors;
 
   const starRating = getStarRating(state);
-  const { threeStarMaxMoves, twoStarMaxMoves } =
-    getMoveStarThresholds(totalColors);
+  const { threeStarMaxMoves, twoStarMaxMoves } = state;
 
   return (
     <LinearGradient
