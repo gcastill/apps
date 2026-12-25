@@ -434,6 +434,26 @@ export function stepSimulation(
     state.sparks = nextSparks;
   }
 
+  // Safety net / quality-of-life: if every remaining truck is empty and all
+  // crates still on the conveyor are a single final color, auto-open one bay
+  // for free so the last 100 crates never get stranded circling the belt.
+  if (state.status === 'playing' && state.particles.length > 0) {
+    const activeTubes = state.tubes.filter((t) => !t.locked);
+    const allRemainingEmpty =
+      activeTubes.length > 0 && activeTubes.every((t) => t.totalCount === 0);
+    const anyBayOpen = activeTubes.some((t) => t.intakeOpen);
+    const anyFalling = state.particles.some((p) => p.phase === 'falling');
+    if (allRemainingEmpty && !anyBayOpen && !anyFalling) {
+      const firstColor = state.particles[0].color;
+      const singleColorLeft = state.particles.every(
+        (p) => p.color === firstColor
+      );
+      if (singleColorLeft) {
+        activeTubes[0].intakeOpen = true;
+      }
+    }
+  }
+
   // Check win condition: no particles in flight AND every loaded truck has exited
   if (state.status === 'playing' && state.particles.length === 0) {
     const exitedTrucks = state.tubes.filter(
