@@ -21,18 +21,12 @@ import {
   getBreakBetweenGamesMs,
   getGameTimeStats
 } from './time-stats.js';
-import {
-  getGameReviewSummary,
-  openGameInAnalyzer,
-  replayAnalyzerPly,
-  reviewGameByPgn
-} from './analyzer-ui.js';
+import { openGameInAnalyzer, replayAnalyzerPly } from './analyzer-ui.js';
 
 const SESSION_GAP_MS = 45 * 60 * 1000;
 const dailyCoachCache = new Map(); // dateIso -> { coaching, createdAt, loaded: true }
 let selectedDayIso = null;
 let dailyBusy = false;
-let dayScanState = { running: false, doneGames: 0, totalGames: 0, cancelRequested: false };
 let bound = false;
 
 export function toLocalIsoDate(dateOrMs) {
@@ -609,83 +603,15 @@ export function bindTodayTabEvents() {
       return;
     }
 
-  const analyzeBtn = e.target.closest('.daily-analyze-game-btn');
+    const analyzeBtn = e.target.closest('.daily-analyze-game-btn');
     if (analyzeBtn) {
       const gid = analyzeBtn.getAttribute('data-game-id');
       const game = getActiveSourceGames().find((g) => g.id === gid);
       if (game) {
         openGameInAnalyzer(game, callbacks.renderAll);
       }
-      return;
-    }
-
-    const analyzeDayBtn = e.target.closest('#daily-scan-moves-btn');
-    if (analyzeDayBtn) {
-      void scanSelectedDayGames();
-      return;
-    }
-
-    const cancelScanBtn = e.target.closest('#daily-scan-cancel-btn');
-    if (cancelScanBtn && dayScanState.running) {
-      dayScanState.cancelRequested = true;
-      renderTodayTab();
     }
   });
-}
-
-async function scanSelectedDayGames() {
-  if (dayScanState.running || !selectedDayIso) return;
-  const allGames = getBaseGamesForDailyView();
-  const dayGames = allGames.filter(
-    (g) => toLocalIsoDate(g.endTime) === selectedDayIso && g.pgn && g.pgn.trim().length > 10
-  );
-  const targets = dayGames.filter((g) => {
-    const rev = getGameReviewSummary(g.id);
-    return !rev || Boolean(rev.fastOnly);
-  });
-  if (targets.length === 0) {
-    showToast('All games on this day are already analyzed!', 'info');
-    return;
-  }
-
-  dayScanState = {
-    running: true,
-    doneGames: 0,
-    totalGames: targets.length,
-    cancelRequested: false
-  };
-  renderTodayTab();
-
-  const concurrency = 4;
-  let nextIdx = 0;
-  let completed = 0;
-
-  const runWorker = async () => {
-    while (nextIdx < targets.length && !dayScanState.cancelRequested) {
-      const g = targets[nextIdx++];
-      const res = await reviewGameByPgn(g, { depth: 8 });
-      if (res) completed++;
-      dayScanState.doneGames++;
-      const label = document.getElementById('daily-scan-progress-text');
-      if (label) {
-        label.textContent = `Analyzing ${dayScanState.doneGames}/${targets.length} games…`;
-      }
-    }
-  };
-
-  try {
-    await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, () => runWorker()));
-    if (dayScanState.cancelRequested) {
-      showToast(`Stopped after analyzing ${completed} game${completed === 1 ? '' : 's'}`, 'info');
-    } else if (completed > 0) {
-      showToast(`Analyzed ${completed} game${completed === 1 ? '' : 's'}!`, 'success');
-    } else {
-      showToast('Stockfish could not analyze these games right now', 'error');
-    }
-  } finally {
-    dayScanState = { running: false, doneGames: 0, totalGames: 0, cancelRequested: false };
-    renderTodayTab();
-  }
 }
 
 export function renderTodayTab() {
@@ -912,56 +838,6 @@ export function renderTodayTab() {
       const afterWinPct = stats.afterWinG ? `${pct(stats.afterWinW, stats.afterWinG)}% (${stats.afterWinW}/${stats.afterWinG})` : '—';
       const afterLossPct = stats.afterLossG ? `${pct(stats.afterLossW, stats.afterLossG)}% (${stats.afterLossW}/${stats.afterLossG})` : '—';
 
-      // Aggregate Stockfish move quality counts across reviewed games for this day (player's own moves)
-      const moveTotals = { brilliant: 0, great: 0, best: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 };
-      let reviewedCount = 0;
-      let scannableCount = 0;
-      for (const g of stats.chrono) {
-        if (g.pgn && g.pgn.trim().length > 10) scannableCount++;
-        const rev = getGameReviewSummary(g.id);
-        const sideCounts = rev && !rev.fastOnly ? rev.countsBySide?.[g.color] : null;
-        if (sideCounts) {
-          reviewedCount++;
-          for (const k of Object.keys(moveTotals)) {
-            moveTotals[k] += sideCounts[k] || 0;
-          }
-        }
-      }
-      const unreviewedCount = Math.max(0, scannableCount - reviewedCount);
-
-      const moveQualityTiles = [
-        { key: 'brilliant', sym: '!!', label: 'Brilliant', cls: 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200' },
-        { key: 'great', sym: '!', label: 'Great', cls: 'bg-blue-500/15 border-blue-400/35 text-blue-200' },
-        { key: 'best', sym: '★', label: 'Best', cls: 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300' },
-        { key: 'inaccuracy', sym: '?!', label: 'Inacc.', cls: 'bg-sky-500/10 border-sky-500/25 text-sky-300' },
-        { key: 'mistake', sym: '?', label: 'Mistakes', cls: 'bg-amber-500/10 border-amber-500/25 text-amber-300' },
-        { key: 'blunder', sym: '??', label: 'Blunders', cls: 'bg-rose-500/15 border-rose-500/30 text-rose-300' }
-      ]
-        .map(
-          (t) => `
-          <div class="rounded-xl border px-2.5 py-2 text-center ${t.cls}">
-            <div class="text-base font-extrabold leading-tight">${reviewedCount > 0 ? moveTotals[t.key] : '—'}</div>
-            <div class="text-[10px] font-semibold opacity-90 mt-0.5">${t.sym} ${t.label}</div>
-          </div>`
-        )
-        .join('');
-
-      const scanActionHtml = dayScanState.running
-        ? `<div class="flex items-center gap-2">
-             <span id="daily-scan-progress-text" class="text-[11px] font-mono text-cyan-300">
-               Analyzing ${dayScanState.doneGames}/${dayScanState.totalGames} games…
-             </span>
-             <button type="button" id="daily-scan-cancel-btn" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">
-               ${dayScanState.cancelRequested ? 'Stopping…' : 'Stop'}
-             </button>
-           </div>`
-        : unreviewedCount > 0
-          ? `<button type="button" id="daily-scan-moves-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/35 transition cursor-pointer">
-               <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
-               ${reviewedCount > 0 ? `Analyze Remaining (${unreviewedCount})` : `Analyze Day (${unreviewedCount})`}
-             </button>`
-          : `<span class="text-[11px] font-semibold text-emerald-400">All ${reviewedCount} games analyzed</span>`;
-
       breakdownEl.innerHTML = `
         <!-- White vs Black -->
         <div class="glass-card rounded-2xl p-4 space-y-3">
@@ -972,20 +848,6 @@ export function renderTodayTab() {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             ${renderColorCard('white', 'As White', 'bg-white border border-slate-300')}
             ${renderColorCard('black', 'As Black', 'bg-slate-700 border border-slate-400')}
-          </div>
-        </div>
-
-        <!-- Move Quality (Stockfish Brilliant / Great / Blunders) -->
-        <div class="glass-card rounded-2xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="text-sm font-bold text-white">Move Quality (Your Moves)</h3>
-              <p class="text-[11px] text-slate-400">${reviewedCount}/${scannableCount} games analyzed · cached locally</p>
-            </div>
-            ${scanActionHtml}
-          </div>
-          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            ${moveQualityTiles}
           </div>
         </div>
 
@@ -1084,22 +946,6 @@ export function renderTodayTab() {
             state.settings.zenMode || !g.rated
               ? ''
               : `<span class="text-xs font-semibold ${delta > 0 ? 'text-emerald-400' : delta < 0 ? 'text-rose-400' : 'text-slate-400'}">${delta > 0 ? '+' : ''}${delta}</span>`;
-          const gameRev = getGameReviewSummary(g.id)?.countsBySide?.[g.color] || null;
-          const gameMoveBadges = gameRev
-            ? [
-                gameRev.brilliant > 0
-                  ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">!! ${gameRev.brilliant}</span>`
-                  : '',
-                gameRev.great > 0
-                  ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-200 border border-blue-400/40">! ${gameRev.great}</span>`
-                  : '',
-                gameRev.blunder > 0
-                  ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/35">?? ${gameRev.blunder}</span>`
-                  : ''
-              ]
-                .filter(Boolean)
-                .join('')
-            : '';
           // In descending order, a session break divider sits right below the first game of a newer session
           const dividerAfter =
             idx < descTimeline.length - 1 && isNewSession && breakMs !== null
@@ -1118,7 +964,6 @@ export function renderTodayTab() {
                   ${deltaText}
                   <span class="text-xs font-semibold text-white truncate">vs ${escapeHtml(g.oppName || 'Opponent')}</span>
                   ${!state.settings.zenMode && g.oppRating ? `<span class="text-[11px] text-slate-400">(${g.oppRating})</span>` : ''}
-                  ${gameMoveBadges}
                 </div>
                 <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
                   <span>${escapeHtml(formatClockTime(g.endTime))}</span>
