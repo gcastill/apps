@@ -40,6 +40,7 @@ export default function App() {
   const [showWinModal, setShowWinModal] = useState(false);
   const [showLevelsModal, setShowLevelsModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showStarsModal, setShowStarsModal] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [jumpLevelInput, setJumpLevelInput] = useState('');
@@ -238,15 +239,24 @@ export default function App() {
           </View>
 
           <View style={styles.headerRight}>
-            <View style={styles.statChip}>
-              <Text style={styles.statLabel}>STARS</Text>
+            <Pressable
+              onPress={() => setShowStarsModal(true)}
+              style={({ pressed }) => [
+                styles.statChip,
+                styles.starChipInteractive,
+                pressed && styles.controlBtnPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="View star rating breakdown"
+            >
+              <Text style={styles.statLabel}>STARS ⓘ</Text>
               <Text style={styles.starsHudValue}>
                 {'★'.repeat(starRating)}
                 <Text style={styles.starsHudEmpty}>
                   {'☆'.repeat(3 - starRating)}
                 </Text>
               </Text>
-            </View>
+            </Pressable>
             <View style={styles.statChip}>
               <Text style={styles.statLabel}>MOVES</Text>
               <Text style={styles.statValue}>{state.moves}</Text>
@@ -461,6 +471,87 @@ export default function App() {
           </View>
         </Modal>
 
+        {/* Star Breakdown Modal */}
+        <Modal
+          visible={showStarsModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowStarsModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={[styles.modalCard, styles.settingsCard]}>
+              <View style={styles.levelsHeader}>
+                <Text style={styles.levelsTitle}>
+                  Level {state.level} Star Goals
+                </Text>
+                <Pressable onPress={() => setShowStarsModal(false)}>
+                  <Text style={styles.levelsClose}>✕</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.starsModalSummary}>
+                Sort all {totalColors * 100} boxes ({totalColors} colors). You
+                have opened {state.openedCount}{' '}
+                {state.openedCount === 1 ? 'tube' : 'tubes'} so far.
+              </Text>
+
+              {[
+                {
+                  stars: 3,
+                  title: 'Open 0 empty tubes',
+                  detail: 'Solve using only the rotating pipe & matching stacks',
+                },
+                {
+                  stars: 2,
+                  title: 'Open 1 empty tube',
+                  detail: 'Use 1 empty tube to catch and stage boxes',
+                },
+                {
+                  stars: 1,
+                  title: 'Open 2 empty tubes',
+                  detail: 'Use 2 empty tubes to catch and stage boxes',
+                },
+              ].map((tier) => {
+                const isCurrent = starRating === tier.stars;
+                const isLost = starRating < tier.stars;
+                return (
+                  <View
+                    key={tier.stars}
+                    style={[
+                      styles.starTierRow,
+                      isCurrent && styles.starTierRowCurrent,
+                      isLost && styles.starTierRowLost,
+                    ]}
+                  >
+                    <Text style={styles.starTierIcons}>
+                      {'★'.repeat(tier.stars)}
+                      <Text style={styles.starsHudEmpty}>
+                        {'☆'.repeat(3 - tier.stars)}
+                      </Text>
+                    </Text>
+                    <View style={styles.starTierTextCol}>
+                      <Text style={styles.starTierTitle}>{tier.title}</Text>
+                      <Text style={styles.starTierDetail}>{tier.detail}</Text>
+                    </View>
+                    {isCurrent ? (
+                      <View style={styles.starTierBadge}>
+                        <Text style={styles.starTierBadgeText}>NOW</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+
+              <Pressable
+                onPress={() => setShowStarsModal(false)}
+                style={[styles.updateBtn, styles.starsDoneBtn]}
+              >
+                <Text style={styles.updateBtnText}>Got it</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+
         {/* Settings Modal */}
         <Modal
           visible={showSettingsModal}
@@ -593,6 +684,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     alignItems: 'center',
     minWidth: 52,
+  },
+  starChipInteractive: {
+    borderColor: 'rgba(251, 191, 36, 0.35)',
   },
   statLabel: {
     color: '#94A3B8',
@@ -931,5 +1025,67 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'center',
     marginTop: 14,
+  },
+  starsModalSummary: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  starTierRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    borderColor: 'rgba(148, 163, 184, 0.18)',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  starTierRowCurrent: {
+    backgroundColor: 'rgba(251, 191, 36, 0.12)',
+    borderColor: 'rgba(251, 191, 36, 0.55)',
+  },
+  starTierRowLost: {
+    opacity: 0.48,
+  },
+  starTierIcons: {
+    color: '#FBBF24',
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: 1,
+    minWidth: 52,
+  },
+  starTierTextCol: {
+    flex: 1,
+  },
+  starTierTitle: {
+    color: '#F8FAFC',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  starTierDetail: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  starTierBadge: {
+    backgroundColor: 'rgba(251, 191, 36, 0.22)',
+    borderColor: 'rgba(251, 191, 36, 0.5)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  starTierBadgeText: {
+    color: '#FDE047',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  starsDoneBtn: {
+    marginTop: 8,
   },
 });
