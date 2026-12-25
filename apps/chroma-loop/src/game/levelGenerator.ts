@@ -197,6 +197,7 @@ export function generateLevel(level: number): GameState {
       id: i,
       segments,
       totalCount,
+      startedEmpty: !isFilled,
       intakeOpen: false,
       everOpened: false,
       locked: false,

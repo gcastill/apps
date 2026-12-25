@@ -176,7 +176,7 @@ const CargoTruckBay = React.memo(
         />
 
         {/* Bay intake gate indicator for empty standby trucks */}
-        {tube.totalCount === 0 && !tube.locked && (
+        {tube.startedEmpty && tube.totalCount === 0 && !tube.locked && (
           <G>
             <Circle
               cx={tube.portX}
@@ -401,7 +401,7 @@ const CargoTruckBay = React.memo(
             )}
 
             {/* Empty standby truck prompt inside trailer */}
-            {tube.totalCount === 0 && !tube.locked && (
+            {tube.startedEmpty && tube.totalCount === 0 && !tube.locked && (
               <G>
                 <SvgText
                   x={tube.portX}

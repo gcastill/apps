@@ -18,7 +18,7 @@ import {
 export type TapResult =
   | { type: 'launched'; count: number; color: ColorId }
   | { type: 'valve'; open: boolean; starLost: boolean }
-  | { type: 'error'; reason: 'locked' | 'pipe_full' | 'won' };
+  | { type: 'error'; reason: 'locked' | 'pipe_full' | 'won' | 'not_toggleable' };
 
 export function isPerfectScore(state: GameState): boolean {
   return state.openedCount === 0 && state.moves <= state.perfectMoves;
@@ -79,9 +79,12 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
     return { type: 'error', reason: 'locked' };
   }
 
-  // Empty truck: open its intake gate to catch passing crates.
-  // Never re-close/lock an already-open empty truck on accidental double-tap.
+  // Empty truck: only standby trucks that started empty can be opened/toggled.
+  // Trucks that started full cannot be toggled once drained.
   if (tube.totalCount === 0) {
+    if (!tube.startedEmpty) {
+      return { type: 'error', reason: 'not_toggleable' };
+    }
     if (!tube.intakeOpen) {
       tube.intakeOpen = true;
       tube.flash = 0.8;

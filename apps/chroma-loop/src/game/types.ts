@@ -108,6 +108,7 @@ export interface TubeState {
   id: number;
   segments: TubeSegment[];
   totalCount: number;
+  startedEmpty: boolean;
   intakeOpen: boolean;
   everOpened: boolean;
   locked: boolean;
