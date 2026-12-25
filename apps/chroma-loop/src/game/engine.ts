@@ -118,6 +118,7 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
   const topSeg = tube.segments[tube.segments.length - 1];
   const color = topSeg.color;
   const toLaunch = Math.min(topSeg.count, availablePipeSpace);
+  const drainedAll = toLaunch >= topSeg.count;
 
   const startSurfaceY = getTubeSurfaceY(tube.totalCount);
 
@@ -157,7 +158,10 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
     state.particles.push(particle);
   }
 
-  state.moves += 1;
+  // Only consume a move when the entire tapped color segment is drained
+  if (drainedAll) {
+    state.moves += 1;
+  }
   return { type: 'launched', count: toLaunch, color };
 }
 
