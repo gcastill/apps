@@ -79,22 +79,19 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
     return { type: 'error', reason: 'locked' };
   }
 
-  // Empty tube: toggle its intake valve to catch passing particles
+  // Empty truck: open its intake gate to catch passing crates.
+  // Never re-close/lock an already-open empty truck on accidental double-tap.
   if (tube.totalCount === 0) {
-    // Only allow toggling if no particles are already falling into it
-    const hasFalling = state.particles.some(
-      (p) => p.phase === 'falling' && p.targetTubeId === tubeId
-    );
-    if (!hasFalling) {
-      tube.intakeOpen = !tube.intakeOpen;
+    if (!tube.intakeOpen) {
+      tube.intakeOpen = true;
       tube.flash = 0.8;
       let starLost = false;
-      if (tube.intakeOpen && !tube.everOpened) {
+      if (!tube.everOpened) {
         tube.everOpened = true;
         state.openedCount += 1;
         starLost = true;
       }
-      return { type: 'valve', open: tube.intakeOpen, starLost };
+      return { type: 'valve', open: true, starLost };
     }
     return { type: 'valve', open: true, starLost: false };
   }
