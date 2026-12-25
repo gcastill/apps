@@ -1,8 +1,8 @@
 {
   "expo": {
     "name": "Chroma Loop",
-    "slug": "pipe-sort",
-    "scheme": "pipesort",
+    "slug": "chroma-loop",
+    "scheme": "chromaloop",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,10 +10,10 @@
     "backgroundColor": "#080C18",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.gcastill.pipesort"
+      "bundleIdentifier": "com.gcastill.chromaloop"
     },
     "android": {
-      "package": "com.gcastill.pipesort",
+      "package": "com.gcastill.chromaloop",
       "adaptiveIcon": {
         "backgroundColor": "#080C18",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -40,12 +40,12 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/7b1cb7c5-a322-4aff-8c23-35dab9645960"
+      "url": "https://u.expo.dev/6ed07c09-591e-46c1-b821-715fa8c05c54"
     },
     "owner": "twistedmixes",
     "extra": {
       "eas": {
-        "projectId": "7b1cb7c5-a322-4aff-8c23-35dab9645960"
+        "projectId": "6ed07c09-591e-46c1-b821-715fa8c05c54"
       }
     }
   }

@@ -8,7 +8,7 @@
     "apps/tread-studio",
     "apps/pushup-100",
     "apps/chess-stats-hub",
-    "apps/pipe-sort"
+    "apps/chroma-loop"
   ],
   "scripts": {
     "c25k": "npm --workspace=apps/c25k run start",
@@ -23,15 +23,15 @@
     "chess": "npm --workspace=apps/chess-stats-hub run start",
     "chess:android": "npm --workspace=apps/chess-stats-hub run android",
     "chess:ios": "npm --workspace=apps/chess-stats-hub run ios",
-    "pipe-sort": "npm --workspace=apps/pipe-sort run start",
-    "pipe-sort:ios": "npm --workspace=apps/pipe-sort run ios",
-    "pipe-sort:android": "npm --workspace=apps/pipe-sort run android",
-    "pipe-sort:web": "npm --workspace=apps/pipe-sort run web",
+    "chroma-loop": "npm --workspace=apps/chroma-loop run start",
+    "chroma-loop:ios": "npm --workspace=apps/chroma-loop run ios",
+    "chroma-loop:android": "npm --workspace=apps/chroma-loop run android",
+    "chroma-loop:web": "npm --workspace=apps/chroma-loop run web",
     "update:c25k": "cd apps/c25k && eas update --channel preview --auto",
     "update:pushups": "cd apps/pushup-100 && eas update --channel preview --auto",
     "update:tread": "cd apps/tread-studio && eas update --channel preview --auto",
     "update:chess": "cd apps/chess-stats-hub && eas update --channel preview --auto",
-    "update:pipe-sort": "cd apps/pipe-sort && eas update --channel preview --auto",
-    "typecheck": "npm --workspace=packages/app-core run typecheck && npm --workspace=packages/workout-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck && npm --workspace=apps/chess-stats-hub run typecheck && npm --workspace=apps/pipe-sort run typecheck"
+    "update:chroma-loop": "cd apps/chroma-loop && eas update --channel preview --auto",
+    "typecheck": "npm --workspace=packages/app-core run typecheck && npm --workspace=packages/workout-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck && npm --workspace=apps/chess-stats-hub run typecheck && npm --workspace=apps/chroma-loop run typecheck"
   }
 }
