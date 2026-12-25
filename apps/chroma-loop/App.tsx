@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import * as Updates from 'expo-updates';
 import { GameBoard } from './src/components/GameBoard';
 import { generateLevel } from './src/game/levelGenerator';
@@ -184,9 +185,16 @@ export default function App() {
     [persistProgress, triggerCountdown]
   );
 
-  // Initialize audio & load saved progress
+  // Initialize audio, lock portrait orientation, & load saved progress
   useEffect(() => {
     let mounted = true;
+    if (Platform.OS !== 'web') {
+      ScreenOrientation.lockAsync(
+        ScreenOrientation.OrientationLock.PORTRAIT_UP
+      ).catch(() => {
+        // Safe fallback if OS rejects orientation lock
+      });
+    }
     feedback.init();
     loadProgress().then((saved) => {
       if (!mounted) return;
@@ -975,7 +983,6 @@ const styles = StyleSheet.create({
   responsiveShell: {
     flex: 1,
     width: '100%',
-    maxWidth: 960,
   },
   header: {
     flexDirection: 'row',
