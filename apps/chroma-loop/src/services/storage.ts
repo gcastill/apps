@@ -7,6 +7,7 @@ export interface SavedProgress {
   highestUnlockedLevel: number;
   bestMovesByLevel: Record<number, number>;
   bestStarsByLevel: Record<number, number>;
+  bestTimeMsByLevel: Record<number, number>;
   perfectLevels: Record<number, boolean>;
   soundEnabled: boolean;
   hapticsEnabled: boolean;
@@ -17,6 +18,7 @@ export const DEFAULT_PROGRESS: SavedProgress = {
   highestUnlockedLevel: 1,
   bestMovesByLevel: {},
   bestStarsByLevel: {},
+  bestTimeMsByLevel: {},
   perfectLevels: {},
   soundEnabled: true,
   hapticsEnabled: true,
@@ -39,6 +41,7 @@ export async function loadProgress(): Promise<SavedProgress> {
           : 1,
       bestMovesByLevel: parsed.bestMovesByLevel ?? {},
       bestStarsByLevel: parsed.bestStarsByLevel ?? {},
+      bestTimeMsByLevel: parsed.bestTimeMsByLevel ?? {},
       perfectLevels: parsed.perfectLevels ?? {},
       soundEnabled: parsed.soundEnabled ?? true,
       hapticsEnabled: parsed.hapticsEnabled ?? true,

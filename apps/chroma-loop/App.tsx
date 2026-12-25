@@ -33,6 +33,13 @@ import {
   saveProgress,
 } from './src/services/storage';
 
+function formatTime(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export default function App() {
   const [progress, setProgress] = useState<SavedProgress>(DEFAULT_PROGRESS);
   const progressRef = useRef<SavedProgress>(DEFAULT_PROGRESS);
@@ -42,11 +49,18 @@ export default function App() {
   const [showLevelsModal, setShowLevelsModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showStarsModal, setShowStarsModal] = useState(false);
+  const [countdownStep, setCountdownStep] = useState<3 | 2 | 1 | 'GO' | null>(3);
+  const countdownRef = useRef<3 | 2 | 1 | 'GO' | null>(3);
+  const pausedRef = useRef(false);
+  const elapsedPlayMsRef = useRef(0);
+  const [winTimeMs, setWinTimeMs] = useState(0);
+  const [isNewBestTime, setIsNewBestTime] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [jumpLevelInput, setJumpLevelInput] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
   const showToast = useCallback((msg: string) => {
     setStatusMessage(msg);
@@ -61,11 +75,63 @@ export default function App() {
     saveProgress(next);
   }, []);
 
+  const clearCountdownTimers = useCallback(() => {
+    for (const id of countdownTimersRef.current) {
+      clearTimeout(id);
+    }
+    countdownTimersRef.current = [];
+  }, []);
+
+  const triggerCountdown = useCallback(() => {
+    clearCountdownTimers();
+    elapsedPlayMsRef.current = 0;
+    countdownRef.current = 3;
+    setCountdownStep(3);
+    feedback.playSound('valve');
+    feedback.triggerHaptic('drop');
+
+    const t1 = setTimeout(() => {
+      countdownRef.current = 2;
+      setCountdownStep(2);
+      feedback.playSound('valve');
+      feedback.triggerHaptic('drop');
+    }, 550);
+
+    const t2 = setTimeout(() => {
+      countdownRef.current = 1;
+      setCountdownStep(1);
+      feedback.playSound('valve');
+      feedback.triggerHaptic('drop');
+    }, 1100);
+
+    const t3 = setTimeout(() => {
+      countdownRef.current = 'GO';
+      setCountdownStep('GO');
+      feedback.playSound('launch');
+      feedback.triggerHaptic('valve');
+    }, 1650);
+
+    const t4 = setTimeout(() => {
+      countdownRef.current = null;
+      setCountdownStep(null);
+    }, 2050);
+
+    countdownTimersRef.current = [t1, t2, t3, t4];
+  }, [clearCountdownTimers]);
+
+  // Keep pause ref synced whenever a modal is open
+  useEffect(() => {
+    pausedRef.current =
+      showWinModal || showLevelsModal || showSettingsModal || showStarsModal;
+  }, [showWinModal, showLevelsModal, showSettingsModal, showStarsModal]);
+
   const startLevel = useCallback(
     (levelNum: number) => {
       gameRef.current = generateLevel(levelNum);
       setShowWinModal(false);
       setShowLevelsModal(false);
+      setIsNewBestTime(false);
+      triggerCountdown();
       setRenderTick((t) => t + 1);
       const next: SavedProgress = {
         ...progressRef.current,
@@ -73,7 +139,7 @@ export default function App() {
       };
       persistProgress(next);
     },
-    [persistProgress]
+    [persistProgress, triggerCountdown]
   );
 
   // Initialize audio & load saved progress
@@ -86,14 +152,16 @@ export default function App() {
       setProgress(saved);
       feedback.setPreferences(saved.soundEnabled, saved.hapticsEnabled);
       gameRef.current = generateLevel(saved.currentLevel);
+      triggerCountdown();
       setRenderTick((t) => t + 1);
     });
     return () => {
       mounted = false;
+      clearCountdownTimers();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       feedback.dispose();
     };
-  }, []);
+  }, [clearCountdownTimers, triggerCountdown]);
 
   // Main 60fps requestAnimationFrame simulation loop
   useEffect(() => {
@@ -103,6 +171,19 @@ export default function App() {
     const loop = (now: number) => {
       const dt = (now - lastTime) / 1000;
       lastTime = now;
+
+      const isCountingDown =
+        countdownRef.current === 3 ||
+        countdownRef.current === 2 ||
+        countdownRef.current === 1;
+
+      if (
+        !isCountingDown &&
+        !pausedRef.current &&
+        gameRef.current.status === 'playing'
+      ) {
+        elapsedPlayMsRef.current += Math.min(0.05, Math.max(0, dt)) * 1000;
+      }
 
       stepSimulation(gameRef.current, dt, {
         onDrop: () => {
@@ -119,8 +200,12 @@ export default function App() {
           const cur = progressRef.current;
           const prevBest = cur.bestMovesByLevel[level];
           const prevStars = cur.bestStarsByLevel[level] ?? 0;
+          const prevTimeMs = cur.bestTimeMsByLevel[level];
+          const finalTimeMs = Math.max(1000, Math.round(elapsedPlayMsRef.current));
           const earnedStars = getStarRating(gameRef.current);
           const earnedPerfect = isPerfectScore(gameRef.current);
+          setWinTimeMs(finalTimeMs);
+          setIsNewBestTime(prevTimeMs === undefined || finalTimeMs < prevTimeMs);
           const updated: SavedProgress = {
             ...cur,
             highestUnlockedLevel: Math.max(cur.highestUnlockedLevel, level + 1),
@@ -131,6 +216,12 @@ export default function App() {
             bestStarsByLevel: {
               ...cur.bestStarsByLevel,
               [level]: Math.max(prevStars, earnedStars),
+            },
+            bestTimeMsByLevel: {
+              ...cur.bestTimeMsByLevel,
+              [level]: prevTimeMs
+                ? Math.min(prevTimeMs, finalTimeMs)
+                : finalTimeMs,
             },
             perfectLevels: {
               ...cur.perfectLevels,
@@ -152,6 +243,13 @@ export default function App() {
 
   const onTapTube = useCallback(
     (tubeId: number) => {
+      if (
+        countdownRef.current === 3 ||
+        countdownRef.current === 2 ||
+        countdownRef.current === 1
+      ) {
+        return;
+      }
       const res = handleTubeTap(gameRef.current, tubeId);
       if (res.type === 'launched') {
         feedback.playSound('launch');
@@ -179,10 +277,10 @@ export default function App() {
   const onRestart = useCallback(() => {
     gameRef.current = generateLevel(gameRef.current.level);
     setShowWinModal(false);
-    feedback.playSound('valve');
-    feedback.triggerHaptic('launch');
+    setIsNewBestTime(false);
+    triggerCountdown();
     setRenderTick((t) => t + 1);
-  }, []);
+  }, [triggerCountdown]);
 
   const toggleSound = useCallback(() => {
     const cur = progressRef.current;
@@ -327,6 +425,13 @@ export default function App() {
             </View>
           </View>
 
+          <View style={styles.timerChip}>
+            <Text style={styles.timerLabel}>TIME</Text>
+            <Text style={styles.timerValue}>
+              {formatTime(elapsedPlayMsRef.current)}
+            </Text>
+          </View>
+
           <Pressable
             onPress={() => {
               setUpdateStatus(null);
@@ -366,12 +471,37 @@ export default function App() {
           )}
         </View>
 
-        {/* Main Interactive Rotating Pipe + Tubes Canvas */}
-        <GameBoard
-          gameState={state}
-          renderTick={renderTick}
-          onTapTube={onTapTube}
-        />
+        {/* Main Interactive Rotating Conveyor + Trucks Canvas */}
+        <View style={styles.boardWrap}>
+          <GameBoard
+            gameState={state}
+            renderTick={renderTick}
+            onTapTube={onTapTube}
+          />
+          {countdownStep !== null && (
+            <View
+              style={styles.countdownOverlay}
+              pointerEvents={countdownStep === 'GO' ? 'none' : 'auto'}
+            >
+              <View style={styles.countdownBadge}>
+                <Text style={styles.countdownLevelText}>
+                  LEVEL {state.level}
+                </Text>
+                <Text
+                  style={[
+                    styles.countdownNumber,
+                    countdownStep === 'GO' && styles.countdownGo,
+                  ]}
+                >
+                  {countdownStep === 'GO' ? 'GO!' : countdownStep}
+                </Text>
+                <Text style={styles.countdownGoalText}>
+                  ★ Perfect ≤ {perfectMoves} moves
+                </Text>
+              </View>
+            </View>
+          )}
+        </View>
 
         {/* Bottom Controls */}
         <View style={styles.controlsBar}>
@@ -412,8 +542,14 @@ export default function App() {
                 </Text>
               </Text>
               <Text style={styles.modalSubtitle}>
-                All {totalColors} trucks ({totalColors * 100} crates) dispatched in {state.moves} moves!
+                All {totalColors} trucks ({totalColors * 100} crates) dispatched
+                in {state.moves} moves · {formatTime(winTimeMs)}
               </Text>
+              {isNewBestTime ? (
+                <View style={styles.newBestPill}>
+                  <Text style={styles.newBestText}>⏱ NEW BEST TIME!</Text>
+                </View>
+              ) : null}
 
               <View style={styles.modalActions}>
                 <Pressable
@@ -497,6 +633,7 @@ export default function App() {
                   const unlocked = lvl <= progress.highestUnlockedLevel;
                   const active = lvl === state.level;
                   const best = progress.bestMovesByLevel[lvl];
+                  const bestTimeMs = progress.bestTimeMsByLevel[lvl];
                   const bestStars = progress.bestStarsByLevel[lvl];
                   const isLvlPerfect = Boolean(progress.perfectLevels[lvl]);
                   const hasCleared = best !== undefined || bestStars !== undefined;
@@ -539,8 +676,12 @@ export default function App() {
                           </Text>
                         </Text>
                       ) : null}
-                      {best ? (
-                        <Text style={styles.levelTileBest}>{best}m</Text>
+                      {best || bestTimeMs ? (
+                        <Text style={styles.levelTileBest}>
+                          {best ? `${best}m` : ''}
+                          {best && bestTimeMs ? ' · ' : ''}
+                          {bestTimeMs ? formatTime(bestTimeMs) : ''}
+                        </Text>
                       ) : null}
                     </Pressable>
                   );
@@ -893,6 +1034,93 @@ const styles = StyleSheet.create({
     fontSize: 21,
     lineHeight: 24,
   },
+  timerChip: {
+    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+    borderColor: 'rgba(148, 163, 184, 0.28)',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 58,
+  },
+  timerLabel: {
+    color: '#94A3B8',
+    fontSize: 8.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  timerValue: {
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  boardWrap: {
+    flex: 1,
+    width: '100%',
+    position: 'relative',
+  },
+  countdownOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(8, 12, 24, 0.56)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 18,
+  },
+  countdownBadge: {
+    backgroundColor: 'rgba(15, 23, 42, 0.94)',
+    borderColor: 'rgba(56, 189, 248, 0.5)',
+    borderWidth: 1.5,
+    borderRadius: 24,
+    paddingHorizontal: 32,
+    paddingVertical: 20,
+    alignItems: 'center',
+    minWidth: 190,
+  },
+  countdownLevelText: {
+    color: '#7DD3FC',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1.8,
+  },
+  countdownNumber: {
+    color: '#F8FAFC',
+    fontSize: 64,
+    fontWeight: '900',
+    lineHeight: 72,
+    marginVertical: 4,
+  },
+  countdownGo: {
+    color: '#34D399',
+  },
+  countdownGoalText: {
+    color: '#FBBF24',
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  newBestPill: {
+    backgroundColor: 'rgba(52, 211, 153, 0.16)',
+    borderColor: 'rgba(52, 211, 153, 0.45)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    marginTop: -12,
+    marginBottom: 16,
+  },
+  newBestText: {
+    color: '#6EE7B7',
+    fontSize: 11.5,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
   bannerSlot: {
     minHeight: 32,
     alignItems: 'center',
@@ -1116,8 +1344,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   levelTile: {
-    width: 66,
-    height: 72,
+    width: 72,
+    height: 74,
     borderRadius: 14,
     backgroundColor: '#1E293B',
     borderColor: 'rgba(148, 163, 184, 0.28)',
