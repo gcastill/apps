@@ -661,11 +661,11 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   iconPill: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     borderRadius: 12,
-    backgroundColor: 'rgba(30, 41, 59, 0.9)',
-    borderColor: 'rgba(148, 163, 184, 0.25)',
+    backgroundColor: 'rgba(30, 41, 59, 0.95)',
+    borderColor: 'rgba(148, 163, 184, 0.45)',
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -674,7 +674,9 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   iconPillText: {
-    fontSize: 17,
+    color: '#F8FAFC',
+    fontSize: 21,
+    lineHeight: 24,
   },
   bannerSlot: {
     minHeight: 32,
