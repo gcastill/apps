@@ -18,7 +18,6 @@ import {
   getPipeLoad,
   handleTubeTap,
   stepSimulation,
-  togglePipeDirection,
 } from './src/game/engine';
 import { GameState, PIPE_CAPACITY } from './src/game/types';
 import { feedback } from './src/services/feedback';
@@ -153,13 +152,6 @@ export default function App() {
     },
     [showToast]
   );
-
-  const onReversePipe = useCallback(() => {
-    togglePipeDirection(gameRef.current);
-    feedback.playSound('valve');
-    feedback.triggerHaptic('valve');
-    setRenderTick((t) => t + 1);
-  }, []);
 
   const onRestart = useCallback(() => {
     gameRef.current = generateLevel(gameRef.current.level);
@@ -311,26 +303,13 @@ export default function App() {
         {/* Bottom Controls */}
         <View style={styles.controlsBar}>
           <Pressable
-            onPress={onReversePipe}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              styles.controlBtnPrimary,
-              pressed && styles.controlBtnPressed,
-            ]}
-          >
-            <Text style={styles.controlBtnText}>
-              ⇄ Reverse Flow ({state.pipeDirection === 1 ? 'CW' : 'CCW'})
-            </Text>
-          </Pressable>
-
-          <Pressable
             onPress={onRestart}
             style={({ pressed }) => [
               styles.controlBtn,
               pressed && styles.controlBtnPressed,
             ]}
           >
-            <Text style={styles.controlBtnText}>↺ Restart</Text>
+            <Text style={styles.controlBtnText}>↺ Restart Level</Text>
           </Pressable>
         </View>
 
@@ -623,11 +602,6 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  controlBtnPrimary: {
-    flex: 1.45,
-    backgroundColor: 'rgba(14, 165, 233, 0.2)',
-    borderColor: 'rgba(56, 189, 248, 0.5)',
   },
   controlBtnPressed: {
     opacity: 0.72,
