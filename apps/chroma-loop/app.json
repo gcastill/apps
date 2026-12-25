@@ -16,9 +16,7 @@
       "package": "com.gcastill.chromaloop",
       "adaptiveIcon": {
         "backgroundColor": "#080C18",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
