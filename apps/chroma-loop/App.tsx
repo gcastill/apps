@@ -18,6 +18,7 @@ import * as Updates from 'expo-updates';
 import { GameBoard } from './src/components/GameBoard';
 import { generateLevel } from './src/game/levelGenerator';
 import {
+  getMoveStarThresholds,
   getPipeLoad,
   getStarRating,
   handleTubeTap,
@@ -216,6 +217,8 @@ export default function App() {
   const totalColors = state.config.numColors;
 
   const starRating = getStarRating(state);
+  const { threeStarMaxMoves, twoStarMaxMoves } =
+    getMoveStarThresholds(totalColors);
 
   return (
     <LinearGradient
@@ -241,6 +244,7 @@ export default function App() {
           <View style={styles.headerRight}>
             <Pressable
               onPress={() => setShowStarsModal(true)}
+              hitSlop={{ top: 14, bottom: 14, left: 10, right: 10 }}
               style={({ pressed }) => [
                 styles.statChip,
                 styles.starChipInteractive,
@@ -490,26 +494,27 @@ export default function App() {
               </View>
 
               <Text style={styles.starsModalSummary}>
-                Dispatch all {totalColors} trucks ({totalColors * 100} crates).
-                You have opened {state.openedCount} empty{' '}
-                {state.openedCount === 1 ? 'truck' : 'trucks'} so far.
+                Now: {state.moves} {state.moves === 1 ? 'move' : 'moves'} ·{' '}
+                {state.openedCount} empty{' '}
+                {state.openedCount === 1 ? 'truck' : 'trucks'} opened. Opening
+                each empty truck removes 1 star.
               </Text>
 
               {[
                 {
                   stars: 3,
-                  title: 'Open 0 empty trucks',
-                  detail: 'Dispatch using only the conveyor & matching trucks',
+                  title: `${threeStarMaxMoves} moves or fewer`,
+                  detail: 'And 0 empty trucks opened',
                 },
                 {
                   stars: 2,
-                  title: 'Open 1 empty truck',
-                  detail: 'Use 1 empty truck bay to catch and stage crates',
+                  title: `${threeStarMaxMoves + 1}–${twoStarMaxMoves} moves`,
+                  detail: `Or ${threeStarMaxMoves} moves or fewer with 1 empty truck opened`,
                 },
                 {
                   stars: 1,
-                  title: 'Open 2 empty trucks',
-                  detail: 'Use 2 empty truck bays to catch and stage crates',
+                  title: `${twoStarMaxMoves + 1}+ moves`,
+                  detail: 'Or 2 empty trucks opened',
                 },
               ].map((tier) => {
                 const isCurrent = starRating === tier.stars;
@@ -640,7 +645,7 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 36 : 8,
+    paddingTop: Platform.OS === 'android' ? 44 : 8,
     paddingBottom: 12,
   },
   header: {
@@ -686,7 +691,10 @@ const styles = StyleSheet.create({
     minWidth: 52,
   },
   starChipInteractive: {
-    borderColor: 'rgba(251, 191, 36, 0.35)',
+    borderColor: 'rgba(251, 191, 36, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minWidth: 68,
   },
   statLabel: {
     color: '#94A3B8',
