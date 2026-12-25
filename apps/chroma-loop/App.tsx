@@ -117,12 +117,18 @@ export default function App() {
           feedback.triggerHaptic('win');
           const cur = progressRef.current;
           const prevBest = cur.bestMovesByLevel[level];
+          const prevStars = cur.bestStarsByLevel[level] ?? 0;
+          const earnedStars = getStarRating(gameRef.current);
           const updated: SavedProgress = {
             ...cur,
             highestUnlockedLevel: Math.max(cur.highestUnlockedLevel, level + 1),
             bestMovesByLevel: {
               ...cur.bestMovesByLevel,
               [level]: prevBest ? Math.min(prevBest, moves) : moves,
+            },
+            bestStarsByLevel: {
+              ...cur.bestStarsByLevel,
+              [level]: Math.max(prevStars, earnedStars),
             },
           };
           persistProgress(updated);
@@ -400,7 +406,16 @@ export default function App() {
           <View style={styles.modalBackdrop}>
             <View style={[styles.modalCard, styles.levelsCard]}>
               <View style={styles.levelsHeader}>
-                <Text style={styles.levelsTitle}>Select Level</Text>
+                <View style={styles.levelsTitleRow}>
+                  <Text style={styles.levelsTitle}>Select Level</Text>
+                  <Text style={styles.totalStarsBadge}>
+                    ★{' '}
+                    {Object.values(progress.bestStarsByLevel).reduce(
+                      (sum, s) => sum + s,
+                      0
+                    )}
+                  </Text>
+                </View>
                 <Pressable onPress={() => setShowLevelsModal(false)}>
                   <Text style={styles.levelsClose}>✕</Text>
                 </Pressable>
@@ -443,6 +458,9 @@ export default function App() {
                   const unlocked = lvl <= progress.highestUnlockedLevel;
                   const active = lvl === state.level;
                   const best = progress.bestMovesByLevel[lvl];
+                  const bestStars = progress.bestStarsByLevel[lvl];
+                  const hasCleared = best !== undefined || bestStars !== undefined;
+                  const starsToShow = bestStars ?? 0;
                   return (
                     <Pressable
                       key={lvl}
@@ -462,6 +480,14 @@ export default function App() {
                       >
                         {unlocked ? lvl : '🔒'}
                       </Text>
+                      {unlocked && hasCleared ? (
+                        <Text style={styles.levelTileStars}>
+                          {'★'.repeat(starsToShow)}
+                          <Text style={styles.starsHudEmpty}>
+                            {'☆'.repeat(3 - starsToShow)}
+                          </Text>
+                        </Text>
+                      ) : null}
                       {best ? (
                         <Text style={styles.levelTileBest}>{best}m</Text>
                       ) : null}
@@ -903,10 +929,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 16,
   },
+  levelsTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   levelsTitle: {
     color: '#F8FAFC',
     fontSize: 18,
     fontWeight: '900',
+  },
+  totalStarsBadge: {
+    color: '#FBBF24',
+    fontSize: 13,
+    fontWeight: '800',
+    backgroundColor: 'rgba(251, 191, 36, 0.14)',
+    borderColor: 'rgba(251, 191, 36, 0.4)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    overflow: 'hidden',
   },
   levelsClose: {
     color: '#94A3B8',
@@ -950,8 +993,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   levelTile: {
-    width: 62,
-    height: 62,
+    width: 66,
+    height: 72,
     borderRadius: 14,
     backgroundColor: '#1E293B',
     borderColor: 'rgba(148, 163, 184, 0.28)',
@@ -977,11 +1020,18 @@ const styles = StyleSheet.create({
     fontSize: 15,
     opacity: 0.55,
   },
+  levelTileStars: {
+    color: '#FBBF24',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    marginTop: 1,
+  },
   levelTileBest: {
     color: '#34D399',
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '700',
-    marginTop: 2,
+    marginTop: 1,
   },
   settingsCard: {
     alignItems: 'stretch',
