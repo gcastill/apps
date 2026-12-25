@@ -975,7 +975,7 @@ const styles = StyleSheet.create({
   responsiveShell: {
     flex: 1,
     width: '100%',
-    maxWidth: 560,
+    maxWidth: 960,
   },
   header: {
     flexDirection: 'row',

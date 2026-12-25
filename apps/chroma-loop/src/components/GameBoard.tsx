@@ -549,14 +549,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
   };
 
-  // Fit the BOARD_W x BOARD_H canvas strictly inside the available container
-  // so it never overflows vertically or stretches awkwardly on tablets.
+  // Fit the BOARD_W x BOARD_H canvas cleanly to fill the full available
+  // viewport on both phones and large tablets without clipping.
   const fittedSize = useMemo(() => {
     if (boxSize.w <= 0 || boxSize.h <= 0) {
       return null;
     }
-    const maxW = Math.min(boxSize.w, 560);
-    const scale = Math.min(maxW / BOARD_W, boxSize.h / BOARD_H);
+    const scale = Math.min(boxSize.w / BOARD_W, boxSize.h / BOARD_H);
     return {
       width: Math.floor(BOARD_W * scale),
       height: Math.floor(BOARD_H * scale),
