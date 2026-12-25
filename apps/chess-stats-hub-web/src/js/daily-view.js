@@ -139,23 +139,77 @@ function buildDailyStats(dayGames, deltaMap) {
   let afterWinG = 0;
   let afterWinW = 0;
 
-  const byColor = { white: { w: 0, d: 0, l: 0 }, black: { w: 0, d: 0, l: 0 } };
+  const byColor = {
+    white: { w: 0, d: 0, l: 0, netElo: 0, accSum: 0, accCount: 0, movesSum: 0, movesCount: 0 },
+    black: { w: 0, d: 0, l: 0, netElo: 0, accSum: 0, accCount: 0, movesSum: 0, movesCount: 0 }
+  };
   const byTimeClass = {};
   const openingsMap = new Map();
   const timeline = [];
+  const winTerms = { checkmate: 0, resignation: 0, timeout: 0, other: 0 };
+  const lossTerms = { checkmate: 0, resignation: 0, timeout: 0, other: 0 };
+  const phases = {
+    quick: { label: 'Quick (<20m)', w: 0, d: 0, l: 0 },
+    middle: { label: 'Middlegame (20–40m)', w: 0, d: 0, l: 0 },
+    endgame: { label: 'Endgame (40+m)', w: 0, d: 0, l: 0 }
+  };
+
+  let curWinStreak = 0;
+  let bestWinStreak = 0;
+  let curLossStreak = 0;
+  let worstLossStreak = 0;
+  let oppRatingSum = 0;
+  let oppRatingCount = 0;
+  let bestWinGame = null;
 
   let prev = null;
   for (const g of chrono) {
     const rk = g.result === 'win' ? 'w' : g.result === 'draw' ? 'd' : 'l';
-    if (g.result === 'win') wins++;
-    else if (g.result === 'draw') draws++;
-    else losses++;
-
-    byColor[g.color][rk]++;
-    byTimeClass[g.timeClass] = (byTimeClass[g.timeClass] || 0) + 1;
+    if (g.result === 'win') {
+      wins++;
+      curWinStreak++;
+      curLossStreak = 0;
+      if (curWinStreak > bestWinStreak) bestWinStreak = curWinStreak;
+      const tKey = ['checkmate', 'resignation', 'timeout'].includes(g.termination) ? g.termination : 'other';
+      winTerms[tKey]++;
+      if (g.oppRating && (!bestWinGame || g.oppRating > (bestWinGame.oppRating || 0))) {
+        bestWinGame = g;
+      }
+    } else if (g.result === 'draw') {
+      draws++;
+      curWinStreak = 0;
+      curLossStreak = 0;
+    } else {
+      losses++;
+      curLossStreak++;
+      curWinStreak = 0;
+      if (curLossStreak > worstLossStreak) worstLossStreak = curLossStreak;
+      const tKey = ['checkmate', 'resignation', 'timeout'].includes(g.termination) ? g.termination : 'other';
+      lossTerms[tKey]++;
+    }
 
     const delta = deltaMap.get(g.id) ?? 0;
     netElo += delta;
+
+    const cBucket = byColor[g.color] || byColor.white;
+    cBucket[rk]++;
+    if (g.rated) cBucket.netElo += delta;
+    if (typeof g.myAccuracy === 'number') {
+      cBucket.accSum += g.myAccuracy;
+      cBucket.accCount++;
+    }
+    if (typeof g.moves === 'number' && g.moves > 0) {
+      cBucket.movesSum += g.moves;
+      cBucket.movesCount++;
+      const pKey = g.moves < 20 ? 'quick' : g.moves <= 40 ? 'middle' : 'endgame';
+      phases[pKey][rk]++;
+    }
+    if (typeof g.oppRating === 'number' && g.oppRating > 0) {
+      oppRatingSum += g.oppRating;
+      oppRatingCount++;
+    }
+
+    byTimeClass[g.timeClass] = (byTimeClass[g.timeClass] || 0) + 1;
 
     const ts = getGameTimeStats(g);
     if (ts && Number.isFinite(ts.totalSec)) totalSec += ts.totalSec;
@@ -173,10 +227,12 @@ function buildDailyStats(dayGames, deltaMap) {
       w: 0,
       d: 0,
       l: 0,
-      g: 0
+      g: 0,
+      netElo: 0
     };
     opEntry.g++;
     opEntry[rk]++;
+    if (g.rated) opEntry.netElo += delta;
     openingsMap.set(opKey, opEntry);
 
     let breakMs = null;
@@ -229,7 +285,14 @@ function buildDailyStats(dayGames, deltaMap) {
     afterWinW,
     byColor,
     byTimeClass,
-    openings
+    openings,
+    winTerms,
+    lossTerms,
+    phases,
+    bestWinStreak,
+    worstLossStreak,
+    avgOppRating: oppRatingCount > 0 ? Math.round(oppRatingSum / oppRatingCount) : null,
+    bestWinGame
   };
 }
 
@@ -656,39 +719,198 @@ export function renderTodayTab() {
     void ensureSavedDailyCoachLoaded(selectedDayIso);
   }
 
-  // Breakdown Strip (Color + Top Openings)
+  // Deep Daily Breakdown (White vs Black, Terminations, Phases, Momentum, Openings)
   const breakdownEl = document.getElementById('today-breakdown-strip');
   if (breakdownEl) {
     if (!stats.total) {
       breakdownEl.classList.add('hidden');
     } else {
       breakdownEl.classList.remove('hidden');
-      const wTotal = stats.byColor.white.w + stats.byColor.white.d + stats.byColor.white.l;
-      const bTotal = stats.byColor.black.w + stats.byColor.black.d + stats.byColor.black.l;
-      const openingPills = stats.openings
-        .slice(0, 4)
-        .map(
-          (op) => `
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-board-950/70 border border-slate-800 text-xs text-slate-300">
-            <span class="w-2 h-2 rounded-full ${op.color === 'white' ? 'bg-slate-100' : 'bg-slate-600 border border-slate-400'}"></span>
-            <span class="truncate max-w-[140px]">${escapeHtml(op.name)}</span>
-            <span class="text-slate-400 font-semibold">${op.w}-${op.d}-${op.l}</span>
-          </span>`
-        )
+      const zen = Boolean(state.settings.zenMode);
+
+      const renderColorCard = (side, label, dotClass) => {
+        const c = stats.byColor[side];
+        const total = c.w + c.d + c.l;
+        const winP = total ? pct(c.w, total) : 0;
+        const drawP = total ? pct(c.d, total) : 0;
+        const lossP = total ? Math.max(0, 100 - winP - drawP) : 0;
+        const avgAcc = c.accCount > 0 ? `${Math.round((c.accSum / c.accCount) * 10) / 10}%` : null;
+        const avgMoves = c.movesCount > 0 ? Math.round(c.movesSum / c.movesCount) : null;
+        const eloSign = c.netElo > 0 ? '+' : '';
+        const eloColor = c.netElo > 0 ? 'text-emerald-400' : c.netElo < 0 ? 'text-rose-400' : 'text-slate-400';
+
+        return `
+          <div class="rounded-xl bg-board-950/70 border border-slate-800/90 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full ${dotClass}"></span>
+                <span class="text-sm font-bold text-white">${label}</span>
+                <span class="text-xs text-slate-400">${total} game${total === 1 ? '' : 's'}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                ${
+                  !zen && total > 0
+                    ? `<span class="text-xs font-bold ${eloColor}">${eloSign}${c.netElo} Elo</span>`
+                    : ''
+                }
+                <span class="text-sm font-bold ${winP >= 55 ? 'text-emerald-400' : winP <= 40 && total > 0 ? 'text-rose-400' : 'text-slate-200'}">${total ? `${winP}%` : '—'}</span>
+              </div>
+            </div>
+
+            <div class="h-2 w-full rounded-full bg-slate-800/90 overflow-hidden flex">
+              ${total ? `
+                <div class="bg-emerald-500 h-full" style="width:${winP}%"></div>
+                <div class="bg-slate-400 h-full" style="width:${drawP}%"></div>
+                <div class="bg-rose-500 h-full" style="width:${lossP}%"></div>
+              ` : ''}
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span class="font-semibold text-slate-200">${c.w}W – ${c.d}D – ${c.l}L</span>
+              <div class="flex items-center gap-2">
+                ${avgAcc ? `<span>Acc ${avgAcc}</span>` : ''}
+                ${avgMoves ? `<span>Avg ${avgMoves} moves</span>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      };
+
+      const renderTermPills = (terms, tone) => {
+        const items = [
+          ['Checkmate', terms.checkmate],
+          ['Resign', terms.resignation],
+          ['Timeout', terms.timeout],
+          ['Other', terms.other]
+        ].filter(([, n]) => n > 0);
+        if (!items.length) return '<span class="text-xs text-slate-500">None</span>';
+        const pillCls =
+          tone === 'win'
+            ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+            : 'bg-rose-500/10 border-rose-500/25 text-rose-300';
+        return items
+          .map(
+            ([lbl, n]) =>
+              `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${pillCls}">${lbl} <strong class="font-bold">${n}</strong></span>`
+          )
+          .join('');
+      };
+
+      const phaseRows = ['quick', 'middle', 'endgame']
+        .map((k) => {
+          const p = stats.phases[k];
+          const t = p.w + p.d + p.l;
+          if (!t) return '';
+          const wp = pct(p.w, t);
+          return `
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-300">${p.label}</span>
+              <div class="flex items-center gap-2">
+                <span class="text-slate-400">${p.w}-${p.d}-${p.l}</span>
+                <span class="w-9 text-right font-semibold ${wp >= 55 ? 'text-emerald-400' : wp <= 40 ? 'text-rose-400' : 'text-slate-200'}">${wp}%</span>
+              </div>
+            </div>
+          `;
+        })
+        .filter(Boolean)
         .join('');
 
+      const openingRows = stats.openings
+        .slice(0, 6)
+        .map((op) => {
+          const wp = op.g ? pct(op.w, op.g) : 0;
+          const eloBadge =
+            !zen && op.netElo !== 0
+              ? `<span class="text-[11px] font-semibold ${op.netElo > 0 ? 'text-emerald-400' : 'text-rose-400'}">${op.netElo > 0 ? '+' : ''}${op.netElo}</span>`
+              : '';
+          return `
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-board-950/70 border border-slate-800 text-xs text-slate-200">
+              <span class="w-2 h-2 rounded-full shrink-0 ${op.color === 'white' ? 'bg-white' : 'bg-slate-600 border border-slate-400'}"></span>
+              <span class="truncate max-w-[150px]">${escapeHtml(op.name)}</span>
+              <span class="text-slate-400 font-semibold">${op.w}-${op.d}-${op.l}</span>
+              <span class="text-[11px] ${wp >= 55 ? 'text-emerald-400' : wp <= 40 ? 'text-rose-400' : 'text-slate-400'}">(${wp}%)</span>
+              ${eloBadge}
+            </div>
+          `;
+        })
+        .join('');
+
+      const afterWinPct = stats.afterWinG ? `${pct(stats.afterWinW, stats.afterWinG)}% (${stats.afterWinW}/${stats.afterWinG})` : '—';
+      const afterLossPct = stats.afterLossG ? `${pct(stats.afterLossW, stats.afterLossG)}% (${stats.afterLossW}/${stats.afterLossG})` : '—';
+
       breakdownEl.innerHTML = `
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/70 border border-slate-700 text-xs text-slate-200 font-medium">
-            <span class="w-2 h-2 rounded-full bg-white"></span>
-            White ${stats.byColor.white.w}-${stats.byColor.white.d}-${stats.byColor.white.l}${wTotal ? ` (${pct(stats.byColor.white.w, wTotal)}%)` : ''}
-          </span>
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/70 border border-slate-700 text-xs text-slate-200 font-medium">
-            <span class="w-2 h-2 rounded-full bg-slate-600 border border-slate-400"></span>
-            Black ${stats.byColor.black.w}-${stats.byColor.black.d}-${stats.byColor.black.l}${bTotal ? ` (${pct(stats.byColor.black.w, bTotal)}%)` : ''}
-          </span>
-          ${openingPills}
+        <!-- White vs Black -->
+        <div class="glass-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-white">White vs Black</h3>
+            <span class="text-[11px] text-slate-400">Win / Draw / Loss split</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            ${renderColorCard('white', 'As White', 'bg-white border border-slate-300')}
+            ${renderColorCard('black', 'As Black', 'bg-slate-700 border border-slate-400')}
+          </div>
         </div>
+
+        <!-- How Games Ended & Game Length -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <h3 class="text-sm font-bold text-white">How Games Ended</h3>
+            <div class="space-y-2.5">
+              <div class="space-y-1">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Wins (${stats.wins})</div>
+                <div class="flex flex-wrap gap-1.5">${renderTermPills(stats.winTerms, 'win')}</div>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-rose-400">Losses (${stats.losses})</div>
+                <div class="flex flex-wrap gap-1.5">${renderTermPills(stats.lossTerms, 'loss')}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <h3 class="text-sm font-bold text-white">Phase &amp; Momentum</h3>
+            <div class="space-y-2">
+              ${phaseRows || '<p class="text-xs text-slate-500">Move counts unavailable</p>'}
+            </div>
+            <div class="pt-2.5 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px]">
+              <div class="rounded-lg bg-board-950/60 border border-slate-800/80 px-2.5 py-1.5">
+                <div class="text-slate-400">Streaks</div>
+                <div class="text-slate-200 font-semibold mt-0.5">${stats.bestWinStreak}W best · ${stats.worstLossStreak}L worst</div>
+              </div>
+              <div class="rounded-lg bg-board-950/60 border border-slate-800/80 px-2.5 py-1.5">
+                <div class="text-slate-400">Momentum (≤45m)</div>
+                <div class="text-slate-200 font-semibold mt-0.5">W→ ${afterWinPct} · L→ ${afterLossPct}</div>
+              </div>
+            </div>
+            ${
+              !zen && (stats.avgOppRating || stats.bestWinGame)
+                ? `<div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
+                     ${stats.avgOppRating ? `<span>Avg opponent: <strong class="text-slate-200">${stats.avgOppRating}</strong></span>` : ''}
+                     ${
+                       stats.bestWinGame
+                         ? `<button type="button" class="daily-analyze-game-btn inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200 font-semibold cursor-pointer" data-game-id="${escapeHtml(stats.bestWinGame.id)}">
+                              Best win: ${escapeHtml(stats.bestWinGame.oppName)} (${stats.bestWinGame.oppRating}) →
+                            </button>`
+                         : ''
+                     }
+                   </div>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <!-- Top Openings -->
+        ${
+          openingRows
+            ? `<div class="glass-card rounded-2xl p-4 space-y-2.5">
+                 <div class="flex items-center justify-between">
+                   <h3 class="text-sm font-bold text-white">Openings Today</h3>
+                   <span class="text-[11px] text-slate-400">Color · W-D-L · Win%${zen ? '' : ' · Net Elo'}</span>
+                 </div>
+                 <div class="flex flex-wrap gap-2">${openingRows}</div>
+               </div>`
+            : ''
+        }
       `;
     }
   }
@@ -737,6 +959,7 @@ export function renderTodayTab() {
             <div class="rounded-xl bg-board-950/70 border border-slate-800/90 p-3 flex items-center justify-between gap-3">
               <div class="min-w-0 space-y-1">
                 <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0 ${g.color === 'white' ? 'bg-white border border-slate-300' : 'bg-slate-700 border border-slate-400'}" title="${g.color === 'white' ? 'Played White' : 'Played Black'}"></span>
                   <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold uppercase border ${resBadge}">${escapeHtml(g.result)}</span>
                   ${deltaText}
                   <span class="text-xs font-semibold text-white truncate">vs ${escapeHtml(g.oppName || 'Opponent')}</span>
@@ -746,6 +969,7 @@ export function renderTodayTab() {
                   <span>${escapeHtml(formatClockTime(g.endTime))}</span>
                   <span>·</span>
                   <span class="uppercase">${escapeHtml(g.timeClass)}</span>
+                  ${g.termination && g.termination !== 'draw' && g.termination !== 'other' ? `<span>·</span><span class="capitalize">${escapeHtml(g.termination)}</span>` : ''}
                   <span>·</span>
                   <span class="truncate max-w-[180px]">${escapeHtml((g.openingName || '').split(':')[0] || 'Opening')}</span>
                   ${ts?.totalSec ? `<span>· ${formatDuration(ts.totalSec)}</span>` : ''}
