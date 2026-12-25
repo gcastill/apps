@@ -6,6 +6,7 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -24,7 +25,7 @@ import {
   isPerfectScore,
   stepSimulation,
 } from './src/game/engine';
-import { GameState, PIPE_CAPACITY } from './src/game/types';
+import { ColorId, GameState, PIPE_CAPACITY } from './src/game/types';
 import { feedback } from './src/services/feedback';
 import {
   DEFAULT_PROGRESS,
@@ -32,6 +33,47 @@ import {
   SavedProgress,
   saveProgress,
 } from './src/services/storage';
+
+const COLOR_EMOJI: Record<ColorId, string> = {
+  coral: '🟥',
+  cyan: '🟦',
+  amber: '🟨',
+  violet: '🟪',
+  emerald: '🟩',
+  rose: '🟧',
+  sky: '🩵',
+  lime: '🍏',
+};
+
+function buildShareText(
+  state: GameState,
+  starRating: number,
+  perfect: boolean,
+  timeMs: number
+): string {
+  const starLine = perfect
+    ? '🏆 🌟🌟🌟 PERFECT'
+    : starRating === 3
+    ? '🥈 ⭐⭐⭐'
+    : `${'⭐'.repeat(starRating)}${'☆'.repeat(3 - starRating)}`;
+
+  const trucksRow =
+    state.dispatchOrder.length > 0
+      ? state.dispatchOrder.map((c) => COLOR_EMOJI[c]).join('')
+      : '🟩'.repeat(state.config.numColors);
+
+  const baysText =
+    state.openedCount === 0
+      ? '0 empty bays'
+      : `${state.openedCount} empty ${state.openedCount === 1 ? 'bay' : 'bays'}`;
+
+  return [
+    `🚚 Chroma Loop #${state.level}`,
+    starLine,
+    `🚚 ${trucksRow}`,
+    `⏱ ${formatTime(timeMs)} · ${state.moves} moves · ${baysText}`,
+  ].join('\n');
+}
 
 function formatTime(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -292,6 +334,26 @@ export default function App() {
     persistProgress({ ...cur, hapticsEnabled: !cur.hapticsEnabled });
   }, [persistProgress]);
 
+  const handleShareResult = useCallback(async () => {
+    const curState = gameRef.current;
+    const message = buildShareText(
+      curState,
+      getStarRating(curState),
+      isPerfectScore(curState),
+      winTimeMs
+    );
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(message);
+        showToast('Result copied to clipboard!');
+      } else {
+        await Share.share({ message });
+      }
+    } catch {
+      // User dismissed share sheet
+    }
+  }, [showToast, winTimeMs]);
+
   const handleCheckForUpdates = useCallback(async () => {
     if (checkingUpdate) return;
     if (Platform.OS === 'web' || !Updates.isEnabled) {
@@ -550,6 +612,16 @@ export default function App() {
                   <Text style={styles.newBestText}>⏱ NEW BEST TIME!</Text>
                 </View>
               ) : null}
+
+              <Pressable
+                onPress={handleShareResult}
+                style={({ pressed }) => [
+                  styles.shareBtn,
+                  pressed && styles.controlBtnPressed,
+                ]}
+              >
+                <Text style={styles.shareBtnText}>📤 Share Result</Text>
+              </Pressable>
 
               <View style={styles.modalActions}>
                 <Pressable
@@ -1120,6 +1192,21 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '900',
     letterSpacing: 0.8,
+  },
+  shareBtn: {
+    width: '100%',
+    backgroundColor: 'rgba(52, 211, 153, 0.18)',
+    borderColor: 'rgba(52, 211, 153, 0.5)',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  shareBtnText: {
+    color: '#6EE7B7',
+    fontSize: 14,
+    fontWeight: '800',
   },
   bannerSlot: {
     minHeight: 32,

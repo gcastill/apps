@@ -388,6 +388,7 @@ export function stepSimulation(
             tube.exitProgress = 0;
             tube.intakeOpen = false;
             tube.flash = 1;
+            state.dispatchOrder.push(p.color);
             spawnTubeCompleteSparks(state, tube, p.color);
             callbacks.onTubeComplete?.(tube.id, p.color);
           }

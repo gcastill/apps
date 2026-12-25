@@ -227,6 +227,7 @@ export function generateLevel(level: number): GameState {
     chevronPhase: 0,
     moves: 0,
     openedCount: 0,
+    dispatchOrder: [],
     perfectMoves,
     threeStarMaxMoves,
     twoStarMaxMoves,

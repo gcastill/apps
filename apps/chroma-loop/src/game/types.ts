@@ -172,6 +172,7 @@ export interface GameState {
   chevronPhase: number;
   moves: number;
   openedCount: number;
+  dispatchOrder: ColorId[];
   perfectMoves: number;
   threeStarMaxMoves: number;
   twoStarMaxMoves: number;
