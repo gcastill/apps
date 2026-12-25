@@ -745,3 +745,62 @@ export function analyzePgn(pgnText, meta = {}) {
     positions
   };
 }
+
+/**
+ * Detects whether the move from `prevPos` -> `pos` offers a genuine non-pawn piece sacrifice
+ * using exact Static Exchange Evaluation (SEE) with X-ray discovery.
+ */
+export function isPieceSacrificePosition(prevPos, pos) {
+  if (!prevPos?.fen || !pos?.fen || !pos?.to || !pos?.turnJustMoved) return false;
+  if (pos.isCheckmate) return false;
+  try {
+    const mover = pos.turnJustMoved; // 'w' | 'b'
+    const opp = mover === 'w' ? 'b' : 'w';
+    const prevChess = new Chess(prevPos.fen);
+    const nextChess = new Chess(pos.fen);
+    const prevBoard = prevChess.board();
+    const nextBoard = nextChess.board();
+
+    const destCoords = parseSq(pos.to);
+    if (!destCoords) return false;
+    const [tr, tc] = destCoords;
+
+    // Value of whatever piece (if any) was captured on the destination square
+    const capturedPiece = prevBoard[tr][tc];
+    const capturedVal = capturedPiece && capturedPiece.color === opp
+      ? (PIECE_VALUES[capturedPiece.type] || 0)
+      : 0;
+
+    // 1. Direct sacrifice: moved non-pawn piece lands on a square where opponent wins >= 2 net material
+    const movedPiece = nextBoard[tr][tc];
+    if (movedPiece && movedPiece.color === mover && movedPiece.type !== 'p' && movedPiece.type !== 'k') {
+      const targetVal = PIECE_VALUES[movedPiece.type] || 0;
+      const see = runSee(nextBoard, tr, tc, opp, targetVal);
+      if (see.canCapture && see.raw - capturedVal >= 2) {
+        return true;
+      }
+    }
+
+    // 2. Quiet / counter-attack sacrifice: leaves another non-pawn piece hanging (>= 2 net gain)
+    //    that was NOT already hanging before this move
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        if (r === tr && c === tc) continue;
+        const p = nextBoard[r][c];
+        if (!p || p.color !== mover || p.type === 'p' || p.type === 'k') continue;
+        const val = PIECE_VALUES[p.type] || 0;
+        const seeAfter = runSee(nextBoard, r, c, opp, val);
+        if (!seeAfter.canCapture || seeAfter.raw - capturedVal < 2) continue;
+        const prevP = prevBoard[r][c];
+        if (prevP && prevP.color === mover && prevP.type === p.type) {
+          const seeBefore = runSee(prevBoard, r, c, opp, val);
+          if (seeBefore.canCapture && seeBefore.raw >= 2) continue;
+        }
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}

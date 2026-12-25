@@ -20,6 +20,7 @@ import {
   analyzeFenPosition,
   applySanLineOnFen,
   getLegalDests,
+  isPieceSacrificePosition,
   tryMoveOnFen,
   uciPvToSan
 } from './analyzer.js';
@@ -48,7 +49,11 @@ let exploreLineSteps = []; // full variation steps (user-played or Stockfish lin
 let exploreLineCursor = 0; // number of variation moves currently applied (0..exploreLineSteps.length)
 let reviewBusy = false;
 
+const REVIEW_CACHE_KEY = 'chess_stats_hub_game_reviews_v1';
+
 const GRADE_META = {
+  brilliant: { symbol: '!!', label: 'Brilliant', badgeCls: 'text-cyan-300 font-extrabold', pillCls: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/45' },
+  great: { symbol: '!', label: 'Great', badgeCls: 'text-blue-400 font-bold', pillCls: 'bg-blue-500/20 text-blue-300 border-blue-400/40' },
   book: { symbol: '📖', label: 'Book', badgeCls: 'text-amber-300/85', pillCls: 'bg-amber-500/10 text-amber-300 border-amber-500/25' },
   best: { symbol: '★', label: 'Best', badgeCls: 'text-emerald-400', pillCls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
   good: { symbol: '✓', label: 'Good', badgeCls: 'text-slate-400', pillCls: 'bg-slate-700/40 text-slate-300 border-slate-700' },
@@ -58,19 +63,130 @@ const GRADE_META = {
   blunder: { symbol: '??', label: 'Blunder', badgeCls: 'text-rose-400 font-bold', pillCls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
 };
 
-export function classifyMoveFromEval({ side, cpBeforeWhite, cpAfterWhite, mateBefore, mateAfter, playedWasBest, isBook = false }) {
+function readReviewCacheMap() {
+  try {
+    const raw = localStorage.getItem(REVIEW_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeReviewCacheMap(map) {
+  try {
+    const entries = Object.entries(map);
+    // Keep up to 400 most recently analyzed games
+    const trimmed =
+      entries.length > 400
+        ? Object.fromEntries(
+            entries
+              .sort((a, b) => (b[1]?.analyzedAt || 0) - (a[1]?.analyzedAt || 0))
+              .slice(0, 400)
+          )
+        : map;
+    localStorage.setItem(REVIEW_CACHE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getGameReviewSummary(gameId) {
+  if (!gameId) return null;
+  const map = readReviewCacheMap();
+  return map[gameId] || null;
+}
+
+export function saveGameReviewSummary(gameId, diagnostics, depth = 10) {
+  if (!gameId || !Array.isArray(diagnostics) || diagnostics.length === 0) return null;
+  const emptyCounts = () => ({
+    brilliant: 0,
+    great: 0,
+    book: 0,
+    best: 0,
+    good: 0,
+    inaccuracy: 0,
+    mistake: 0,
+    miss: 0,
+    blunder: 0
+  });
+  const countsBySide = { white: emptyCounts(), black: emptyCounts() };
+  const brilliantPlies = [];
+  const greatPlies = [];
+
+  for (const d of diagnostics) {
+    if (!d || typeof d.ply !== 'number') continue;
+    const side = d.ply % 2 === 1 ? 'white' : 'black';
+    if (d.grade in countsBySide[side]) {
+      countsBySide[side][d.grade]++;
+    }
+    if (d.grade === 'brilliant') brilliantPlies.push(d.ply);
+    if (d.grade === 'great') greatPlies.push(d.ply);
+  }
+
+  const summary = {
+    countsBySide,
+    brilliantPlies,
+    greatPlies,
+    depth,
+    analyzedAt: Date.now()
+  };
+  const map = readReviewCacheMap();
+  map[gameId] = summary;
+  writeReviewCacheMap(map);
+  return summary;
+}
+
+export function classifyMoveFromEval({
+  side,
+  cpBeforeWhite,
+  cpAfterWhite,
+  mateBefore,
+  mateAfter,
+  secondCpWhite = null,
+  secondMate = null,
+  playedWasBest,
+  isBook = false,
+  isSacrifice = false
+}) {
   const sign = side === 'white' ? 1 : -1;
-  const beforeMover =
-    mateBefore !== null && mateBefore !== undefined
-      ? mateBefore * sign > 0 ? 1200 : -1200
-      : Math.max(-1000, Math.min(1000, (cpBeforeWhite ?? 0) * sign));
-  const afterMover =
-    mateAfter !== null && mateAfter !== undefined
-      ? mateAfter * sign > 0 ? 1200 : -1200
-      : Math.max(-1000, Math.min(1000, (cpAfterWhite ?? 0) * sign));
+  const toMoverCp = (cp, mate) =>
+    mate !== null && mate !== undefined
+      ? mate * sign > 0 ? 1200 : -1200
+      : Math.max(-1000, Math.min(1000, (cp ?? 0) * sign));
+
+  const beforeMover = toMoverCp(cpBeforeWhite, mateBefore);
+  const afterMover = toMoverCp(cpAfterWhite, mateAfter);
   const cpLoss = Math.max(0, Math.round(beforeMover - afterMover));
 
   if (isBook && cpLoss <= 90) return { grade: 'book', cpLoss, ...GRADE_META.book };
+
+  // Brilliant (!!): genuine non-pawn piece sacrifice that keeps/improves the eval in a meaningful position
+  const hasSecond = secondCpWhite !== null || secondMate !== null;
+  const secondMover = hasSecond ? toMoverCp(secondCpWhite, secondMate) : null;
+  const secondMoveGap = secondMover !== null ? beforeMover - secondMover : 0;
+
+  if (
+    isSacrifice &&
+    (playedWasBest || cpLoss <= 25) &&
+    beforeMover < 450 &&
+    afterMover >= -80 &&
+    !(mateBefore !== null && mateBefore !== undefined && Math.abs(mateBefore) === 1 && mateBefore * sign > 0)
+  ) {
+    return { grade: 'brilliant', cpLoss, ...GRADE_META.brilliant };
+  }
+
+  // Great (!): the only move that maintains/wins the position (large gap to #2 engine move)
+  if (
+    (playedWasBest || cpLoss <= 12) &&
+    beforeMover < 450 &&
+    afterMover >= -80 &&
+    secondMoveGap >= 150
+  ) {
+    return { grade: 'great', cpLoss, ...GRADE_META.great };
+  }
+
   if (playedWasBest || cpLoss <= 15) return { grade: 'best', cpLoss, ...GRADE_META.best };
   if (cpLoss <= 55) return { grade: 'good', cpLoss, ...GRADE_META.good };
   // Missed a clear winning blow/mate without dropping into a losing position
@@ -1026,11 +1142,13 @@ function renderReviewSummary() {
     el.innerHTML = '';
     return;
   }
-  const counts = { book: 0, best: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 };
+  const counts = { brilliant: 0, great: 0, book: 0, best: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 };
   for (const e of entries) {
     if (e.grade in counts) counts[e.grade]++;
   }
   const pills = [
+    ['brilliant', 'Brilliant'],
+    ['great', 'Great'],
     ['book', 'Book'],
     ['best', 'Best'],
     ['inaccuracy', 'Inacc.'],
@@ -1129,8 +1247,11 @@ async function runMoveListReview() {
         cpAfterWhite: evAfter.scoreCp,
         mateBefore: evBefore.mate,
         mateAfter: evAfter.mate,
+        secondCpWhite: evBefore.secondScoreCp ?? null,
+        secondMate: evBefore.secondMate ?? null,
         playedWasBest,
-        isBook: i <= bookDepth
+        isBook: i <= bookDepth,
+        isSacrifice: isPieceSacrificePosition(prevPos, pos)
       });
       diagnostics.push({
         ply: i,
@@ -1143,6 +1264,9 @@ async function runMoveListReview() {
       });
     }
     applyGameReviewDiagnostics(diagnostics);
+    if (an.selectedGameId) {
+      saveGameReviewSummary(an.selectedGameId, diagnostics, 10);
+    }
     showToast('Move review complete — click any flagged move to explore the best line', 'success');
   } finally {
     reviewBusy = false;
@@ -1152,6 +1276,59 @@ async function runMoveListReview() {
       refreshIcons();
     }
   }
+}
+
+/**
+ * Headless Stockfish review for a game object (used by Today tab batch scanner).
+ * Computes Brilliant (!!), Great (!), Best, Mistakes, and Blunders and caches them by game.id.
+ */
+export async function reviewGameByPgn(game, { depth = 9, onProgress } = {}) {
+  if (!game?.id || !game?.pgn) return null;
+  const parsed = analyzePgn(game.pgn);
+  if (!parsed?.positions || parsed.positions.length < 2) return null;
+
+  const positions = parsed.positions.slice(0, 101);
+  const fens = positions.map((p) => p.fen);
+  const evals = await scanGameWithStockfish(fens, {
+    depth,
+    multiPv: 2,
+    onProgress
+  });
+  if (!evals || evals.length !== fens.length) return null;
+
+  const bookDepth = await detectBookPlyDepthAsync(positions);
+  const diagnostics = [];
+  for (let i = 1; i < positions.length; i++) {
+    const pos = positions[i];
+    const prevPos = positions[i - 1];
+    const side = i % 2 === 1 ? 'white' : 'black';
+    const evBefore = evals[i - 1];
+    const evAfter = evals[i];
+    const bestLineSan = evBefore?.pv?.length ? uciPvToSan(prevPos.fen, evBefore.pv, 2) : '';
+    const bestMoveSan = bestLineSan
+      ? bestLineSan.replace(/^\d+\.(\.\.)?\s*/, '').split(/\s+/)[0] || null
+      : null;
+    const playedWasBest = Boolean(
+      bestMoveSan && pos.san && bestMoveSan.replace(/[+#]/g, '') === pos.san.replace(/[+#]/g, '')
+    );
+    const cls = classifyMoveFromEval({
+      side,
+      cpBeforeWhite: evBefore.scoreCp,
+      cpAfterWhite: evAfter.scoreCp,
+      mateBefore: evBefore.mate,
+      mateAfter: evAfter.mate,
+      secondCpWhite: evBefore.secondScoreCp ?? null,
+      secondMate: evBefore.secondMate ?? null,
+      playedWasBest,
+      isBook: i <= bookDepth,
+      isSacrifice: isPieceSacrificePosition(prevPos, pos)
+    });
+    diagnostics.push({
+      ply: i,
+      grade: cls.grade
+    });
+  }
+  return saveGameReviewSummary(game.id, diagnostics, depth);
 }
 
 export function renderAnalyzerMoveList() {

@@ -240,7 +240,7 @@ export function evalToWhitePercent(scoreCp, mate) {
   return Math.max(4, Math.min(96, winProb));
 }
 
-function createSinglePvWorker(cdnIndex = 0) {
+function createBatchWorker(cdnIndex = 0, multiPv = 2) {
   return new Promise((resolve, reject) => {
     if (cdnIndex >= STOCKFISH_CDNS.length) {
       reject(new Error('Stockfish engine unavailable'));
@@ -263,7 +263,7 @@ function createSinglePvWorker(cdnIndex = 0) {
       settled = true;
       try { worker?.terminate(); } catch {}
       if (blobUrl) URL.revokeObjectURL(blobUrl);
-      createSinglePvWorker(cdnIndex + 1).then(resolve, reject);
+      createBatchWorker(cdnIndex + 1, multiPv).then(resolve, reject);
     };
 
     try {
@@ -289,7 +289,7 @@ function createSinglePvWorker(cdnIndex = 0) {
           return;
         }
         if (line === 'uciok') {
-          worker.postMessage('setoption name MultiPV value 1');
+          worker.postMessage(`setoption name MultiPV value ${multiPv}`);
           worker.postMessage('isready');
           return;
         }
@@ -311,12 +311,25 @@ function evalSingleFenOnWorker(worker, fen, depth) {
   return new Promise((resolve) => {
     const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
     const sign = turn === 'b' ? -1 : 1;
-    let latest = { scoreCp: 0, mate: null, bestMoveUci: null, pv: [] };
+    const byPv = new Map();
+
+    const buildResult = (fallbackBestMove = null) => {
+      const pv1 = byPv.get(1);
+      const pv2 = byPv.get(2);
+      return {
+        scoreCp: pv1 ? pv1.scoreCp : 0,
+        mate: pv1 ? pv1.mate : null,
+        bestMoveUci: pv1?.bestMoveUci || fallbackBestMove || null,
+        pv: pv1?.pv || [],
+        secondScoreCp: pv2 ? pv2.scoreCp : null,
+        secondMate: pv2 ? pv2.mate : null
+      };
+    };
 
     const timer = setTimeout(() => {
       worker.postMessage('stop');
-      resolve(latest);
-    }, 4500);
+      resolve(buildResult());
+    }, 5500);
 
     worker.onmessage = (evt) => {
       const line = typeof evt.data === 'string' ? evt.data.trim() : '';
@@ -324,24 +337,23 @@ function evalSingleFenOnWorker(worker, fen, depth) {
       if (line.startsWith('info ') && line.includes(' score ') && line.includes(' pv ')) {
         const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
         const pvMatch = line.match(/\bpv\s+(.+)$/);
+        const mpvMatch = line.match(/\bmultipv\s+(\d+)/);
         if (scoreMatch && pvMatch) {
+          const mpv = mpvMatch ? parseInt(mpvMatch[1], 10) : 1;
           const scoreType = scoreMatch[1];
           const whiteVal = parseInt(scoreMatch[2], 10) * sign;
           const pv = pvMatch[1].trim().split(/\s+/);
-          latest = {
+          byPv.set(mpv, {
             scoreCp: scoreType === 'cp' ? whiteVal : null,
             mate: scoreType === 'mate' ? whiteVal : null,
             bestMoveUci: pv[0] || null,
             pv
-          };
+          });
         }
       } else if (line.startsWith('bestmove')) {
         clearTimeout(timer);
         const bm = line.split(/\s+/)[1];
-        if (!latest.bestMoveUci && bm && bm !== '(none)') {
-          latest.bestMoveUci = bm;
-        }
-        resolve(latest);
+        resolve(buildResult(bm && bm !== '(none)' ? bm : null));
       }
     };
 
@@ -351,14 +363,15 @@ function evalSingleFenOnWorker(worker, fen, depth) {
 }
 
 /**
- * Fast client-side Stockfish scan over a game's FEN positions (MultiPV=1).
+ * Fast client-side Stockfish scan over a game's FEN positions (MultiPV=2 by default
+ * so we get both #1 and #2 move evaluations for Great (!) and Brilliant (!!) detection).
  * Returns an array of evaluations aligned 1:1 with `fens`, or null if unavailable.
  */
-export async function scanGameWithStockfish(fens, { depth = 10, onProgress } = {}) {
+export async function scanGameWithStockfish(fens, { depth = 10, multiPv = 2, onProgress } = {}) {
   if (!Array.isArray(fens) || fens.length === 0) return null;
   let handle = null;
   try {
-    handle = await createSinglePvWorker(0);
+    handle = await createBatchWorker(0, multiPv);
     const results = [];
     for (let i = 0; i < fens.length; i++) {
       const ev = await evalSingleFenOnWorker(handle.worker, fens[i], depth);
