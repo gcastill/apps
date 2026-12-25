@@ -782,8 +782,8 @@ export function isPieceSacrificePosition(prevPos, pos) {
       }
     }
 
-    // 2. Quiet / counter-attack sacrifice: leaves another non-pawn piece hanging (>= 1 net gain)
-    //    that was NOT already hanging before this move
+    // 2. Quiet / counter-attack sacrifice: leaves another non-pawn piece hanging (>= 2 net gain),
+    //    including leaving a newly-attacked piece en prise on purpose (e.g. 29... a3!! ignoring Nc3 on b5)
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         if (r === tr && c === tc) continue;
@@ -791,12 +791,7 @@ export function isPieceSacrificePosition(prevPos, pos) {
         if (!p || p.color !== mover || p.type === 'p' || p.type === 'k') continue;
         const val = PIECE_VALUES[p.type] || 0;
         const seeAfter = runSee(nextBoard, r, c, opp, val);
-        if (!seeAfter.canCapture || seeAfter.raw - capturedVal < 1) continue;
-        const prevP = prevBoard[r][c];
-        if (prevP && prevP.color === mover && prevP.type === p.type) {
-          const seeBefore = runSee(prevBoard, r, c, opp, val);
-          if (seeBefore.canCapture && seeBefore.raw >= 1) continue;
-        }
+        if (!seeAfter.canCapture || seeAfter.raw - capturedVal < 2) continue;
         return true;
       }
     }

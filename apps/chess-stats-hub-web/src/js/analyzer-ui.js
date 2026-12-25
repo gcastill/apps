@@ -49,7 +49,7 @@ let exploreLineSteps = []; // full variation steps (user-played or Stockfish lin
 let exploreLineCursor = 0; // number of variation moves currently applied (0..exploreLineSteps.length)
 let reviewBusy = false;
 
-const REVIEW_CACHE_KEY = 'chess_stats_hub_game_reviews_v2';
+const REVIEW_CACHE_KEY = 'chess_stats_hub_game_reviews_v3';
 
 const GRADE_META = {
   brilliant: { symbol: '!!', label: 'Brilliant', badgeCls: 'text-cyan-300 font-extrabold', pillCls: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/45' },
@@ -170,7 +170,7 @@ export function classifyMoveFromEval({
   if (
     isSacrifice &&
     (playedWasBest || cpLoss <= 50) &&
-    beforeMover < 650 &&
+    beforeMover < 950 &&
     afterMover >= -150 &&
     !(mateBefore !== null && mateBefore !== undefined && Math.abs(mateBefore) === 1 && mateBefore * sign > 0)
   ) {
@@ -1329,6 +1329,102 @@ export async function reviewGameByPgn(game, { depth = 10, onProgress } = {}) {
     });
   }
   return saveGameReviewSummary(game.id, diagnostics, depth);
+}
+
+/**
+ * Ultra-fast Brilliant (!!) scan for a game: pre-filters for piece sacrifices first
+ * using SEE and only runs Stockfish on those candidate plies (~10-20x faster than full scan).
+ */
+export async function scanGameBrilliantsFast(game, { depth = 11 } = {}) {
+  if (!game?.id || !game?.pgn) return null;
+  const parsed = analyzePgn(game.pgn);
+  if (!parsed?.positions || parsed.positions.length < 2) return null;
+
+  const positions = parsed.positions.slice(0, 161);
+  const mySide = game.color === 'black' ? 'black' : 'white';
+  const candidates = [];
+  for (let i = 9; i < positions.length; i++) {
+    const side = i % 2 === 1 ? 'white' : 'black';
+    if (side !== mySide) continue;
+    if (isPieceSacrificePosition(positions[i - 1], positions[i])) {
+      candidates.push(i);
+    }
+  }
+
+  const emptyCounts = () => ({
+    brilliant: 0,
+    great: 0,
+    book: 0,
+    best: 0,
+    good: 0,
+    inaccuracy: 0,
+    mistake: 0,
+    miss: 0,
+    blunder: 0
+  });
+  const countsBySide = { white: emptyCounts(), black: emptyCounts() };
+  const brilliantPlies = [];
+
+  if (candidates.length > 0) {
+    const fenSet = new Map();
+    for (const ply of candidates) {
+      fenSet.set(ply - 1, positions[ply - 1].fen);
+      fenSet.set(ply, positions[ply].fen);
+    }
+    const orderedPlies = [...fenSet.keys()];
+    const fens = orderedPlies.map((p) => fenSet.get(p));
+    const evals = await scanGameWithStockfish(fens, { depth, multiPv: 1 });
+    if (!evals || evals.length !== fens.length) return null;
+
+    const evalByPly = new Map();
+    orderedPlies.forEach((p, idx) => evalByPly.set(p, evals[idx]));
+
+    for (const ply of candidates) {
+      const pos = positions[ply];
+      const prevPos = positions[ply - 1];
+      const evBefore = evalByPly.get(ply - 1);
+      const evAfter = evalByPly.get(ply);
+      const bestLineSan = evBefore?.pv?.length ? uciPvToSan(prevPos.fen, evBefore.pv, 1) : '';
+      const bestMoveSan = bestLineSan
+        ? bestLineSan.replace(/^\d+\.(\.\.)?\s*/, '').split(/\s+/)[0] || null
+        : null;
+      const playedWasBest = Boolean(
+        bestMoveSan && pos.san && bestMoveSan.replace(/[+#]/g, '') === pos.san.replace(/[+#]/g, '')
+      );
+      const cls = classifyMoveFromEval({
+        side: mySide,
+        cpBeforeWhite: evBefore.scoreCp,
+        cpAfterWhite: evAfter.scoreCp,
+        mateBefore: evBefore.mate,
+        mateAfter: evAfter.mate,
+        playedWasBest,
+        isBook: false,
+        isSacrifice: true
+      });
+      if (cls.grade === 'brilliant') {
+        countsBySide[mySide].brilliant++;
+        brilliantPlies.push(ply);
+      }
+    }
+  }
+
+  // Merge with any existing full review so we never wipe full counts
+  const existing = getGameReviewSummary(game.id);
+  if (existing && !existing.fastOnly) {
+    return existing;
+  }
+  const summary = {
+    countsBySide,
+    brilliantPlies,
+    greatPlies: [],
+    depth,
+    fastOnly: true,
+    analyzedAt: Date.now()
+  };
+  const map = readReviewCacheMap();
+  map[game.id] = summary;
+  writeReviewCacheMap(map);
+  return summary;
 }
 
 export function renderAnalyzerMoveList() {
