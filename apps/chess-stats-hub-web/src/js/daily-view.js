@@ -666,7 +666,7 @@ async function scanSelectedDayGames() {
       renderTodayTab();
 
       const res = await reviewGameByPgn(g, {
-        depth: 9,
+        depth: 10,
         onProgress: (done, total) => {
           dayScanState.plyDone = done;
           dayScanState.plyTotal = total;

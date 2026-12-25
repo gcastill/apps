@@ -771,17 +771,18 @@ export function isPieceSacrificePosition(prevPos, pos) {
       ? (PIECE_VALUES[capturedPiece.type] || 0)
       : 0;
 
-    // 1. Direct sacrifice: moved non-pawn piece lands on a square where opponent wins >= 2 net material
+    // 1. Direct sacrifice: moved non-pawn piece lands on a square where opponent wins >= 1 net material
+    //    (e.g. Bxh6! / Bxf7+! / Nxf7! / Rxf6! / quiet piece sac)
     const movedPiece = nextBoard[tr][tc];
     if (movedPiece && movedPiece.color === mover && movedPiece.type !== 'p' && movedPiece.type !== 'k') {
       const targetVal = PIECE_VALUES[movedPiece.type] || 0;
       const see = runSee(nextBoard, tr, tc, opp, targetVal);
-      if (see.canCapture && see.raw - capturedVal >= 2) {
+      if (see.canCapture && see.raw - capturedVal >= 1) {
         return true;
       }
     }
 
-    // 2. Quiet / counter-attack sacrifice: leaves another non-pawn piece hanging (>= 2 net gain)
+    // 2. Quiet / counter-attack sacrifice: leaves another non-pawn piece hanging (>= 1 net gain)
     //    that was NOT already hanging before this move
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
@@ -790,11 +791,11 @@ export function isPieceSacrificePosition(prevPos, pos) {
         if (!p || p.color !== mover || p.type === 'p' || p.type === 'k') continue;
         const val = PIECE_VALUES[p.type] || 0;
         const seeAfter = runSee(nextBoard, r, c, opp, val);
-        if (!seeAfter.canCapture || seeAfter.raw - capturedVal < 2) continue;
+        if (!seeAfter.canCapture || seeAfter.raw - capturedVal < 1) continue;
         const prevP = prevBoard[r][c];
         if (prevP && prevP.color === mover && prevP.type === p.type) {
           const seeBefore = runSee(prevBoard, r, c, opp, val);
-          if (seeBefore.canCapture && seeBefore.raw >= 2) continue;
+          if (seeBefore.canCapture && seeBefore.raw >= 1) continue;
         }
         return true;
       }

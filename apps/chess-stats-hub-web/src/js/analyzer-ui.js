@@ -49,7 +49,7 @@ let exploreLineSteps = []; // full variation steps (user-played or Stockfish lin
 let exploreLineCursor = 0; // number of variation moves currently applied (0..exploreLineSteps.length)
 let reviewBusy = false;
 
-const REVIEW_CACHE_KEY = 'chess_stats_hub_game_reviews_v1';
+const REVIEW_CACHE_KEY = 'chess_stats_hub_game_reviews_v2';
 
 const GRADE_META = {
   brilliant: { symbol: '!!', label: 'Brilliant', badgeCls: 'text-cyan-300 font-extrabold', pillCls: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/45' },
@@ -169,9 +169,9 @@ export function classifyMoveFromEval({
 
   if (
     isSacrifice &&
-    (playedWasBest || cpLoss <= 25) &&
-    beforeMover < 450 &&
-    afterMover >= -80 &&
+    (playedWasBest || cpLoss <= 50) &&
+    beforeMover < 650 &&
+    afterMover >= -150 &&
     !(mateBefore !== null && mateBefore !== undefined && Math.abs(mateBefore) === 1 && mateBefore * sign > 0)
   ) {
     return { grade: 'brilliant', cpLoss, ...GRADE_META.brilliant };
@@ -1212,7 +1212,7 @@ async function runMoveListReview() {
     refreshIcons();
   }
   try {
-    const positions = an.analysis.positions.slice(0, 101);
+    const positions = an.analysis.positions.slice(0, 161);
     const fens = positions.map((p) => p.fen);
     const evals = await scanGameWithStockfish(fens, {
       depth: 10,
@@ -1282,12 +1282,12 @@ async function runMoveListReview() {
  * Headless Stockfish review for a game object (used by Today tab batch scanner).
  * Computes Brilliant (!!), Great (!), Best, Mistakes, and Blunders and caches them by game.id.
  */
-export async function reviewGameByPgn(game, { depth = 9, onProgress } = {}) {
+export async function reviewGameByPgn(game, { depth = 10, onProgress } = {}) {
   if (!game?.id || !game?.pgn) return null;
   const parsed = analyzePgn(game.pgn);
   if (!parsed?.positions || parsed.positions.length < 2) return null;
 
-  const positions = parsed.positions.slice(0, 101);
+  const positions = parsed.positions.slice(0, 161);
   const fens = positions.map((p) => p.fen);
   const evals = await scanGameWithStockfish(fens, {
     depth,
