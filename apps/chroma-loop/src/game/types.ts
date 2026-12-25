@@ -111,6 +111,8 @@ export interface TubeState {
   intakeOpen: boolean;
   everOpened: boolean;
   locked: boolean;
+  exitDelay: number;
+  exitProgress: number; // 0 = parked in loading bay, 1 = exited screen
   flash: number;
   portX: number;
   portY: number;

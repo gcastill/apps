@@ -4,6 +4,7 @@ import Svg, {
   Circle,
   Defs,
   G,
+  Line,
   LinearGradient,
   Path,
   Polygon,
@@ -40,14 +41,16 @@ interface GameBoardProps {
 }
 
 const COLS = 5;
-const ROWS = 20; // 5 x 20 = 100 tiny boxes per tube!
+const ROWS = 20; // 5 x 20 = 100 tiny shipping crates per truck trailer!
 const CHEVRON_COUNT = 12;
+const CAB_HEIGHT = 36;
 
 /**
- * Memoized tube interior rendering up to 100 distinct tiny boxes (5 cols x 20 rows).
- * Re-renders only when the tube's segment contents or lock/intake state changes.
+ * Memoized Cargo Truck & Loading Bay.
+ * When a truck reaches 100/100 crates of a single color, its headlights flare
+ * and the entire truck drives downward out of its loading bay!
  */
-const SettledTubeView = React.memo(
+const CargoTruckBay = React.memo(
   ({
     tube,
     tubeWidth,
@@ -70,7 +73,7 @@ const SettledTubeView = React.memo(
     const boxW = Math.max(2, cellW - boxGap);
     const boxH = Math.max(2, cellH - boxGap);
 
-    // Flatten tube segments into an ordered list of up to 100 box colors (bottom -> top)
+    // Flatten trailer segments into up to 100 tiny cargo crates (front -> back)
     const boxColors: ColorId[] = [];
     for (const seg of tube.segments) {
       for (let k = 0; k < seg.count && boxColors.length < TUBE_CAPACITY; k++) {
@@ -88,25 +91,96 @@ const SettledTubeView = React.memo(
       ? '#34D399'
       : '#475569';
 
+    // Smooth accelerating exit animation downward off the loading dock
+    const exitOffsetY =
+      tube.locked && tube.exitProgress > 0
+        ? tube.exitProgress * tube.exitProgress * 340
+        : 0;
+    const truckHasExited = tube.locked && tube.exitProgress >= 1;
+
+    const cabTop = TUBE_BOTTOM_Y + 3;
+    const cabW = Math.max(22, tubeWidth - 4);
+    const cabLeft = tube.portX - cabW / 2;
+    const wheelW = 3.2;
+    const wheelH = 14;
+
     return (
       <G>
-        {/* Vertical transparent chute connecting rotating pipe bottom to tube mouth */}
+        {/* Static Loading Bay Floor Outline (revealed once full truck drives out!) */}
+        <Rect
+          x={left - 2}
+          y={TUBE_TOP_Y - 2}
+          width={tubeWidth + 4}
+          height={TUBE_HEIGHT + CAB_HEIGHT + 10}
+          rx={8}
+          fill={tube.locked ? 'rgba(16, 185, 129, 0.06)' : 'rgba(15, 23, 42, 0.35)'}
+          stroke={
+            tube.locked
+              ? 'rgba(52, 211, 153, 0.35)'
+              : 'rgba(148, 163, 184, 0.16)'
+          }
+          strokeWidth={1.2}
+          strokeDasharray="4 4"
+        />
+
+        {/* Bay floor stencil visible once the truck drives away */}
+        {tube.locked && tube.exitProgress > 0.15 && (
+          <G opacity={Math.min(1, tube.exitProgress * 1.4)}>
+            <Circle
+              cx={tube.portX}
+              cy={TUBE_TOP_Y + TUBE_HEIGHT / 2 - 10}
+              r={12}
+              fill="rgba(16, 185, 129, 0.2)"
+              stroke="#34D399"
+              strokeWidth={1.4}
+            />
+            <SvgText
+              x={tube.portX}
+              y={TUBE_TOP_Y + TUBE_HEIGHT / 2 - 6}
+              fontSize={12}
+              fontWeight="900"
+              fill="#6EE7B7"
+              textAnchor="middle"
+            >
+              ✓
+            </SvgText>
+            <SvgText
+              x={tube.portX}
+              y={TUBE_TOP_Y + TUBE_HEIGHT / 2 + 16}
+              fontSize={tubeWidth < 38 ? 6.5 : 7.5}
+              fontWeight="800"
+              letterSpacing={0.6}
+              fill="#6EE7B7"
+              textAnchor="middle"
+            >
+              SENT
+            </SvgText>
+          </G>
+        )}
+
+        {/* Overhead Loading Chute connecting rotating conveyor to bay */}
         <Rect
           x={tube.portX - 8}
           y={tube.portY + PIPE_INNER_STROKE / 2 - 4}
           width={16}
-          height={TUBE_TOP_Y - (tube.portY + PIPE_INNER_STROKE / 2) + 8}
-          fill={tube.intakeOpen ? 'rgba(52, 211, 153, 0.22)' : 'rgba(148, 163, 184, 0.12)'}
-          stroke={tube.intakeOpen ? '#34D399' : 'rgba(148, 163, 184, 0.28)'}
+          height={TUBE_TOP_Y - (tube.portY + PIPE_INNER_STROKE / 2) + 6}
+          fill={
+            tube.intakeOpen
+              ? 'rgba(52, 211, 153, 0.22)'
+              : 'rgba(148, 163, 184, 0.12)'
+          }
+          stroke={
+            tube.intakeOpen ? '#34D399' : 'rgba(148, 163, 184, 0.28)'
+          }
           strokeWidth={1.2}
         />
 
-        {/* Intake valve indicator inside chute */}
-        {tube.totalCount === 0 && (
+        {/* Bay intake gate indicator for empty standby trucks */}
+        {tube.totalCount === 0 && !tube.locked && (
           <G>
             <Circle
               cx={tube.portX}
-              cy={TUBE_TOP_Y - 14}
+              cy={TUBE_TOP_Y - 13}
               r={tube.intakeOpen ? 7.5 : 5.5}
               fill={tube.intakeOpen ? '#10B981' : '#1E293B'}
               stroke={tube.intakeOpen ? '#6EE7B7' : '#64748B'}
@@ -114,13 +188,13 @@ const SettledTubeView = React.memo(
             />
             {tube.intakeOpen ? (
               <Polygon
-                points={`${tube.portX - 3.5},${TUBE_TOP_Y - 16} ${tube.portX + 3.5},${TUBE_TOP_Y - 16} ${tube.portX},${TUBE_TOP_Y - 10.5}`}
+                points={`${tube.portX - 3.5},${TUBE_TOP_Y - 15} ${tube.portX + 3.5},${TUBE_TOP_Y - 15} ${tube.portX},${TUBE_TOP_Y - 9.5}`}
                 fill="#022C22"
               />
             ) : (
               <Rect
                 x={tube.portX - 3}
-                y={TUBE_TOP_Y - 15}
+                y={TUBE_TOP_Y - 14}
                 width={6}
                 height={2}
                 rx={1}
@@ -130,159 +204,262 @@ const SettledTubeView = React.memo(
           </G>
         )}
 
-        {/* Outer glow when tube is locked (complete) or intake armed */}
-        {(tube.locked || tube.intakeOpen) && (
-          <Rect
-            x={left - 3}
-            y={TUBE_TOP_Y - 3}
-            width={tubeWidth + 6}
-            height={TUBE_HEIGHT + 6}
-            rx={tubeWidth * 0.34}
-            fill="none"
-            stroke={tube.locked ? accentColor : '#34D399'}
-            strokeWidth={2.5}
-            strokeOpacity={0.55}
-          />
-        )}
+        {/* THE CARGO TRUCK (translates downward when driving out!) */}
+        {!truckHasExited && (
+          <G transform={`translate(0, ${exitOffsetY.toFixed(1)})`}>
+            {/* Tires along trailer & cab sides */}
+            {[TUBE_TOP_Y + 24, TUBE_BOTTOM_Y - 34, cabTop + 10].map(
+              (wy, wIdx) => (
+                <G key={wIdx}>
+                  <Rect
+                    x={left - wheelW + 0.5}
+                    y={wy}
+                    width={wheelW}
+                    height={wheelH}
+                    rx={1.5}
+                    fill="#090D16"
+                    stroke="#475569"
+                    strokeWidth={0.7}
+                  />
+                  <Rect
+                    x={left + tubeWidth - 0.5}
+                    y={wy}
+                    width={wheelW}
+                    height={wheelH}
+                    rx={1.5}
+                    fill="#090D16"
+                    stroke="#475569"
+                    strokeWidth={0.7}
+                  />
+                </G>
+              )
+            )}
 
-        {/* Glass tube body */}
-        <Rect
-          x={left}
-          y={TUBE_TOP_Y}
-          width={tubeWidth}
-          height={TUBE_HEIGHT}
-          rx={tubeWidth * 0.28}
-          fill="url(#tubeGlass)"
-          stroke={
-            tube.locked
-              ? accentColor
-              : tube.intakeOpen
-              ? '#34D399'
-              : 'rgba(203, 213, 225, 0.32)'
-          }
-          strokeWidth={tube.locked || tube.intakeOpen ? 2 : 1.5}
-        />
+            {/* Outer glow when truck is full (sealed) or bay armed */}
+            {(tube.locked || tube.intakeOpen) && (
+              <Rect
+                x={left - 3}
+                y={TUBE_TOP_Y - 3}
+                width={tubeWidth + 6}
+                height={TUBE_HEIGHT + CAB_HEIGHT + 9}
+                rx={10}
+                fill="none"
+                stroke={tube.locked ? accentColor : '#34D399'}
+                strokeWidth={2.4}
+                strokeOpacity={0.6}
+              />
+            )}
 
-        {/* Subtle 25/50/75% graduation marks */}
-        {[0.25, 0.5, 0.75].map((ratio) => {
-          const y = TUBE_BOTTOM_Y - innerPadBottom - innerH * ratio;
-          return (
+            {/* Cargo Trailer Bed */}
             <Rect
-              key={ratio}
-              x={left + 2}
-              y={y}
-              width={4}
-              height={1}
-              fill="rgba(226, 232, 240, 0.22)"
+              x={left}
+              y={TUBE_TOP_Y}
+              width={tubeWidth}
+              height={TUBE_HEIGHT}
+              rx={7}
+              fill="url(#trailerBed)"
+              stroke={
+                tube.locked
+                  ? accentColor
+                  : tube.intakeOpen
+                  ? '#34D399'
+                  : 'rgba(203, 213, 225, 0.42)'
+              }
+              strokeWidth={tube.locked || tube.intakeOpen ? 2 : 1.5}
             />
-          );
-        })}
 
-        {/* 100 Tiny Boxes Grid (5 columns x 20 rows, filled bottom-to-top) */}
-        {boxColors.map((colorId, idx) => {
-          const row = Math.floor(idx / COLS);
-          const col = idx % COLS;
-          const bx = left + innerPadX + col * cellW + boxGap / 2;
-          const by =
-            TUBE_BOTTOM_Y - innerPadBottom - (row + 1) * cellH + boxGap / 2;
-          const theme = COLOR_PALETTE[colorId];
-          // Subtle micro-checker brightness variation so individual tiny boxes pop
-          const shade = (row + col) % 3 === 0 ? theme.light : theme.base;
-          return (
+            {/* Subtle 25/50/75% cargo load markings */}
+            {[0.25, 0.5, 0.75].map((ratio) => {
+              const y = TUBE_BOTTOM_Y - innerPadBottom - innerH * ratio;
+              return (
+                <Rect
+                  key={ratio}
+                  x={left + 2}
+                  y={y}
+                  width={4}
+                  height={1}
+                  fill="rgba(226, 232, 240, 0.22)"
+                />
+              );
+            })}
+
+            {/* 100 Tiny Cargo Crates Grid (5 columns x 20 rows, packed front-to-back) */}
+            {boxColors.map((colorId, idx) => {
+              const row = Math.floor(idx / COLS);
+              const col = idx % COLS;
+              const bx = left + innerPadX + col * cellW + boxGap / 2;
+              const by =
+                TUBE_BOTTOM_Y - innerPadBottom - (row + 1) * cellH + boxGap / 2;
+              const theme = COLOR_PALETTE[colorId];
+              const shade = (row + col) % 3 === 0 ? theme.light : theme.base;
+              return (
+                <Rect
+                  key={idx}
+                  x={bx}
+                  y={by}
+                  width={boxW}
+                  height={boxH}
+                  rx={1.4}
+                  fill={shade}
+                  stroke={theme.dark}
+                  strokeWidth={0.45}
+                />
+              );
+            })}
+
+            {/* Trailer rear loading dock bar / doors */}
             <Rect
-              key={idx}
-              x={bx}
-              y={by}
-              width={boxW}
-              height={boxH}
-              rx={1.5}
-              fill={shade}
-              stroke={theme.dark}
-              strokeWidth={0.45}
+              x={left - 1.5}
+              y={TUBE_TOP_Y - 2.5}
+              width={tubeWidth + 3}
+              height={5.5}
+              rx={2.5}
+              fill={tube.locked ? accentColor : '#475569'}
+              stroke={tube.locked ? '#FFFFFF' : 'rgba(226, 232, 240, 0.4)'}
+              strokeWidth={0.8}
             />
-          );
-        })}
 
-        {/* Specular glass reflection along left edge */}
-        <Rect
-          x={left + 3.5}
-          y={TUBE_TOP_Y + 10}
-          width={3}
-          height={TUBE_HEIGHT - 26}
-          rx={1.5}
-          fill="rgba(255, 255, 255, 0.14)"
-        />
-
-        {/* Tube rim collar */}
-        <Rect
-          x={left - 2.5}
-          y={TUBE_TOP_Y - 3}
-          width={tubeWidth + 5}
-          height={6}
-          rx={3}
-          fill={tube.locked ? accentColor : '#334155'}
-          stroke={tube.locked ? '#FFFFFF' : 'rgba(226, 232, 240, 0.35)'}
-          strokeWidth={0.9}
-        />
-
-        {/* Solved badge on locked 100/100 tube */}
-        {tube.locked && (
-          <G>
-            <Circle
-              cx={tube.portX}
-              cy={TUBE_TOP_Y - 14}
-              r={9}
-              fill={accentColor}
-              stroke="#FFFFFF"
-              strokeWidth={1.5}
+            {/* Hitch connecting trailer to cab */}
+            <Rect
+              x={tube.portX - 5}
+              y={TUBE_BOTTOM_Y - 1}
+              width={10}
+              height={5}
+              fill="#334155"
             />
-            <SvgText
-              x={tube.portX}
-              y={TUBE_TOP_Y - 10.5}
-              fontSize={10}
-              fontWeight="800"
-              fill="#0B1020"
-              textAnchor="middle"
-            >
-              ✓
-            </SvgText>
-          </G>
-        )}
 
-        {/* Empty tube prompt inside tube */}
-        {tube.totalCount === 0 && (
-          <G>
-            <SvgText
-              x={tube.portX}
-              y={TUBE_TOP_Y + TUBE_HEIGHT / 2 - 4}
-              fontSize={tubeWidth < 40 ? 7.5 : 8.5}
-              fontWeight="700"
-              fill={tube.intakeOpen ? '#6EE7B7' : 'rgba(148, 163, 184, 0.7)'}
-              textAnchor="middle"
-            >
-              {tube.intakeOpen ? 'CATCHING' : isIntroLevel ? 'TAP TO' : 'OPEN'}
-            </SvgText>
-            {!tube.intakeOpen && isIntroLevel && (
-              <SvgText
-                x={tube.portX}
-                y={TUBE_TOP_Y + TUBE_HEIGHT / 2 + 8}
-                fontSize={tubeWidth < 40 ? 7.5 : 8.5}
-                fontWeight="700"
-                fill="rgba(148, 163, 184, 0.7)"
-                textAnchor="middle"
-              >
-                CATCH
-              </SvgText>
+            {/* Front Truck Cab */}
+            <Rect
+              x={cabLeft}
+              y={cabTop}
+              width={cabW}
+              height={CAB_HEIGHT}
+              rx={8}
+              fill={tube.locked ? accentColor : '#334155'}
+              stroke={
+                tube.locked
+                  ? '#FFFFFF'
+                  : tube.intakeOpen
+                  ? '#34D399'
+                  : '#64748B'
+              }
+              strokeWidth={1.3}
+            />
+
+            {/* Cab roof highlight */}
+            <Rect
+              x={cabLeft + 4}
+              y={cabTop + 3}
+              width={cabW - 8}
+              height={10}
+              rx={3}
+              fill={tube.locked ? 'rgba(255,255,255,0.28)' : '#475569'}
+            />
+
+            {/* Front Windshield */}
+            <Rect
+              x={cabLeft + 3.5}
+              y={cabTop + 16}
+              width={cabW - 7}
+              height={9.5}
+              rx={3}
+              fill="#0F172A"
+              stroke="rgba(125, 211, 252, 0.5)"
+              strokeWidth={0.9}
+            />
+
+            {/* Headlights (glow bright warm yellow when driving out!) */}
+            <Rect
+              x={cabLeft + 3}
+              y={cabTop + CAB_HEIGHT - 4.5}
+              width={5.5}
+              height={3.2}
+              rx={1.2}
+              fill={tube.locked ? '#FEF08A' : '#CBD5E1'}
+            />
+            <Rect
+              x={cabLeft + cabW - 8.5}
+              y={cabTop + CAB_HEIGHT - 4.5}
+              width={5.5}
+              height={3.2}
+              rx={1.2}
+              fill={tube.locked ? '#FEF08A' : '#CBD5E1'}
+            />
+
+            {/* Headlight beams when full truck is departing! */}
+            {tube.locked && (
+              <G opacity={0.45}>
+                <Polygon
+                  points={`${cabLeft + 3},${cabTop + CAB_HEIGHT} ${cabLeft + 8.5},${cabTop + CAB_HEIGHT} ${cabLeft + 13},${cabTop + CAB_HEIGHT + 28} ${cabLeft - 2},${cabTop + CAB_HEIGHT + 28}`}
+                  fill="#FEF08A"
+                />
+                <Polygon
+                  points={`${cabLeft + cabW - 8.5},${cabTop + CAB_HEIGHT} ${cabLeft + cabW - 3},${cabTop + CAB_HEIGHT} ${cabLeft + cabW + 2},${cabTop + CAB_HEIGHT + 28} ${cabLeft + cabW - 13},${cabTop + CAB_HEIGHT + 28}`}
+                  fill="#FEF08A"
+                />
+              </G>
+            )}
+
+            {/* Empty standby truck prompt inside trailer */}
+            {tube.totalCount === 0 && !tube.locked && (
+              <G>
+                <SvgText
+                  x={tube.portX}
+                  y={TUBE_TOP_Y + TUBE_HEIGHT / 2 - 4}
+                  fontSize={tubeWidth < 38 ? 7 : 8}
+                  fontWeight="800"
+                  fill={tube.intakeOpen ? '#6EE7B7' : 'rgba(148, 163, 184, 0.72)'}
+                  textAnchor="middle"
+                >
+                  {tube.intakeOpen ? 'OPEN' : isIntroLevel ? 'TAP TO' : 'EMPTY'}
+                </SvgText>
+                {!tube.intakeOpen && isIntroLevel && (
+                  <SvgText
+                    x={tube.portX}
+                    y={TUBE_TOP_Y + TUBE_HEIGHT / 2 + 8}
+                    fontSize={tubeWidth < 38 ? 7 : 8}
+                    fontWeight="800"
+                    fill="rgba(148, 163, 184, 0.72)"
+                    textAnchor="middle"
+                  >
+                    OPEN
+                  </SvgText>
+                )}
+              </G>
+            )}
+
+            {/* Full / Sealed checkmark badge riding on the departing trailer */}
+            {tube.locked && (
+              <G>
+                <Circle
+                  cx={tube.portX}
+                  cy={TUBE_TOP_Y + 18}
+                  r={9.5}
+                  fill="#0B1020"
+                  stroke="#FFFFFF"
+                  strokeWidth={1.6}
+                />
+                <SvgText
+                  x={tube.portX}
+                  y={TUBE_TOP_Y + 22}
+                  fontSize={11}
+                  fontWeight="900"
+                  fill="#6EE7B7"
+                  textAnchor="middle"
+                >
+                  ✓
+                </SvgText>
+              </G>
             )}
           </G>
         )}
 
-        {/* Capacity readout underneath tube */}
+        {/* Bay capacity / status readout on the loading dock apron */}
         <SvgText
           x={tube.portX}
-          y={TUBE_BOTTOM_Y + 18}
-          fontSize={10}
-          fontWeight="700"
+          y={TUBE_BOTTOM_Y + CAB_HEIGHT + 22}
+          fontSize={9.5}
+          fontWeight="800"
           fill={
             tube.locked
               ? '#6EE7B7'
@@ -292,7 +469,7 @@ const SettledTubeView = React.memo(
           }
           textAnchor="middle"
         >
-          {tube.locked ? '100 ✓' : `${tube.totalCount}`}
+          {tube.locked ? 'SENT ✓' : `${tube.totalCount}`}
         </SvgText>
       </G>
     );
@@ -362,7 +539,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     [gameState.tubes.length]
   );
 
-  // Compute animated flow chevrons around the rotating loop pipe
+  // Animated conveyor flow chevrons around the overhead track
   const chevrons = [];
   for (let i = 0; i < CHEVRON_COUNT; i++) {
     const s = (i / CHEVRON_COUNT + gameState.chevronPhase) % 1;
@@ -389,25 +566,37 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           preserveAspectRatio="xMidYMid meet"
         >
           <Defs>
-            <LinearGradient id="tubeGlass" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor="#1E293B" stopOpacity="0.82" />
-              <Stop offset="0.35" stopColor="#0F172A" stopOpacity="0.65" />
-              <Stop offset="1" stopColor="#1E293B" stopOpacity="0.88" />
+            <LinearGradient id="trailerBed" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor="#1E293B" stopOpacity="0.92" />
+              <Stop offset="0.5" stopColor="#0F172A" stopOpacity="0.82" />
+              <Stop offset="1" stopColor="#1E293B" stopOpacity="0.92" />
             </LinearGradient>
             <LinearGradient id="pipeOuter" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor="#334155" stopOpacity="0.9" />
-              <Stop offset="0.5" stopColor="#1E293B" stopOpacity="0.95" />
-              <Stop offset="1" stopColor="#0F172A" stopOpacity="0.95" />
+              <Stop offset="0" stopColor="#334155" stopOpacity="0.92" />
+              <Stop offset="0.5" stopColor="#1E293B" stopOpacity="0.96" />
+              <Stop offset="1" stopColor="#0F172A" stopOpacity="0.96" />
             </LinearGradient>
           </Defs>
 
-          {/* Settled Tubes + Chutes */}
+          {/* Subtle exit road line at bottom of loading yard */}
+          <Line
+            x1={14}
+            y1={TUBE_BOTTOM_Y + CAB_HEIGHT + 34}
+            x2={BOARD_W - 14}
+            y2={TUBE_BOTTOM_Y + CAB_HEIGHT + 34}
+            stroke="rgba(251, 191, 36, 0.25)"
+            strokeWidth={1.5}
+            strokeDasharray="10 8"
+          />
+
+          {/* Cargo Truck Loading Bays */}
           {gameState.tubes.map((tube) => {
-            const sig = `${tube.totalCount}|${tube.intakeOpen ? 1 : 0}|${tube.locked ? 1 : 0}|${tube.segments
+            const exitStep = Math.round(tube.exitProgress * 100);
+            const sig = `${tube.totalCount}|${tube.intakeOpen ? 1 : 0}|${tube.locked ? 1 : 0}|${exitStep}|${tube.segments
               .map((s) => `${s.color}:${s.count}`)
               .join(',')}`;
             return (
-              <SettledTubeView
+              <CargoTruckBay
                 key={tube.id}
                 tube={tube}
                 tubeWidth={layout.tubeWidth}
@@ -417,7 +606,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             );
           })}
 
-          {/* Rotating Loop / Conveyor Pipe Outer Shell */}
+          {/* Overhead Rotating Conveyor Outer Track */}
           <Path
             d={loopPath}
             fill="none"
@@ -425,7 +614,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             strokeWidth={PIPE_OUTER_STROKE}
             strokeLinejoin="round"
           />
-          {/* Pipe Glass Rim Highlight */}
           <Path
             d={loopPath}
             fill="none"
@@ -433,7 +621,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             strokeWidth={PIPE_OUTER_STROKE + 2}
             strokeOpacity={0.35}
           />
-          {/* Pipe Inner Hollow Track */}
+          {/* Conveyor Inner Channel */}
           <Path
             d={loopPath}
             fill="none"
@@ -442,52 +630,54 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             strokeLinejoin="round"
           />
 
-          {/* Animated Rotating Conveyor Chevrons */}
+          {/* Animated Conveyor Chevrons */}
           <G>{chevrons}</G>
 
-          {/* Center label inside the rotating loop */}
+          {/* Center label inside the overhead conveyor loop */}
           <SvgText
             x={BOARD_W / 2}
-            y={70}
+            y={66}
             fontSize={9.5}
-            fontWeight="700"
+            fontWeight="800"
             letterSpacing={1.4}
-            fill="rgba(148, 163, 184, 0.65)"
+            fill="rgba(148, 163, 184, 0.7)"
             textAnchor="middle"
           >
-            ROTATING PIPE
+            CARGO CONVEYOR
           </SvgText>
           <SvgText
             x={BOARD_W / 2}
-            y={84}
-            fontSize={10}
-            fontWeight="600"
+            y={80}
+            fontSize={9.5}
+            fontWeight="700"
             fill="rgba(56, 189, 248, 0.85)"
             textAnchor="middle"
           >
-            {gameState.pipeDirection === 1 ? 'FLOW ⟶' : '⟵ FLOW'}
+            FLOW ⟶
           </SvgText>
 
-          {/* Dynamic Moving Tiny Boxes & Celebration Sparks */}
+          {/* Dynamic Moving Crates & Exhaust / Celebration Sparks */}
           <ParticleLayer
             particles={gameState.particles}
             sparks={gameState.sparks}
           />
         </Svg>
 
-        {/* Responsive Touch Targets aligned directly over each tube */}
+        {/* Responsive Touch Targets aligned directly over each truck bay */}
         <View style={styles.touchLayer} pointerEvents="box-none">
           {gameState.tubes.map((tube) => {
-            const leftPct = ((tube.portX - layout.tubeWidth / 2 - 4) / BOARD_W) * 100;
+            const leftPct =
+              ((tube.portX - layout.tubeWidth / 2 - 4) / BOARD_W) * 100;
             const widthPct = ((layout.tubeWidth + 8) / BOARD_W) * 100;
-            const topPct = ((TUBE_TOP_Y - 24) / BOARD_H) * 100;
-            const heightPct = ((TUBE_HEIGHT + 46) / BOARD_H) * 100;
+            const topPct = ((TUBE_TOP_Y - 20) / BOARD_H) * 100;
+            const heightPct =
+              ((TUBE_HEIGHT + CAB_HEIGHT + 40) / BOARD_H) * 100;
             return (
               <Pressable
                 key={tube.id}
                 onPress={() => onTapTube(tube.id)}
                 accessibilityRole="button"
-                accessibilityLabel={`Tube ${tube.id + 1}, ${tube.totalCount} boxes`}
+                accessibilityLabel={`Cargo truck ${tube.id + 1}, ${tube.totalCount} crates`}
                 style={({ pressed }) => [
                   styles.tubeHitbox,
                   {
@@ -495,7 +685,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     width: `${widthPct}%`,
                     top: `${topPct}%`,
                     height: `${heightPct}%`,
-                    opacity: pressed ? 0.18 : 0,
+                    opacity: pressed && !tube.locked ? 0.16 : 0,
                   },
                 ]}
               />

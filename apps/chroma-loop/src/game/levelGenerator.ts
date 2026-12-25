@@ -200,6 +200,8 @@ export function generateLevel(level: number): GameState {
       intakeOpen: false,
       everOpened: false,
       locked: false,
+      exitDelay: 0,
+      exitProgress: 0,
       flash: 0,
       portX: port.x,
       portY: port.y,

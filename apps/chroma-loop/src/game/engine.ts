@@ -210,10 +210,36 @@ export function stepSimulation(
   // Animate conveyor flow chevrons smoothly along the rotating pipe
   state.chevronPhase = (state.chevronPhase + dir * speed * dt + 1) % 1;
 
-  // Decay tube flash glows
+  // Decay tube flash glows & animate full trucks exiting their loading bays
   for (const tube of state.tubes) {
     if (tube.flash > 0) {
       tube.flash = Math.max(0, tube.flash - dt * 2.8);
+    }
+    if (tube.locked && tube.exitProgress < 1) {
+      if (tube.exitDelay > 0) {
+        tube.exitDelay = Math.max(0, tube.exitDelay - dt);
+      } else {
+        const prev = tube.exitProgress;
+        tube.exitProgress = Math.min(1, tube.exitProgress + dt * 1.35);
+        // Subtle exhaust puffs as the loaded truck pulls away
+        if (
+          tube.exitProgress < 0.7 &&
+          Math.floor(prev * 14) !== Math.floor(tube.exitProgress * 14)
+        ) {
+          const easeY = tube.exitProgress * tube.exitProgress * 320;
+          state.sparks.push({
+            id: state.nextParticleId++,
+            x: tube.portX + (Math.random() - 0.5) * 8,
+            y: TUBE_TOP_Y + easeY - 2,
+            vx: (Math.random() - 0.5) * 18,
+            vy: -24 - Math.random() * 20,
+            color: 'rgba(203, 213, 225, 0.75)',
+            life: 0,
+            maxLife: 0.45,
+            size: 4 + Math.random() * 3,
+          });
+        }
+      }
     }
   }
 
@@ -344,9 +370,11 @@ export function stepSimulation(
           tube.flash = Math.min(1, tube.flash + 0.35);
           droppedThisFrame = p.color;
 
-          // Check if tube is now complete (100/100 single color!)
+          // Check if truck is now full (100/100 single color!)
           if (tube.totalCount === TUBE_CAPACITY && tube.segments.length === 1) {
             tube.locked = true;
+            tube.exitDelay = 0.24;
+            tube.exitProgress = 0;
             tube.intakeOpen = false;
             tube.flash = 1;
             spawnTubeCompleteSparks(state, tube, p.color);
@@ -392,10 +420,12 @@ export function stepSimulation(
     state.sparks = nextSparks;
   }
 
-  // Check win condition: no particles in flight AND every filled tube is locked
+  // Check win condition: no particles in flight AND every loaded truck has exited
   if (state.status === 'playing' && state.particles.length === 0) {
-    const solvedTubes = state.tubes.filter((t) => t.locked).length;
-    if (solvedTubes === state.config.numColors) {
+    const exitedTrucks = state.tubes.filter(
+      (t) => t.locked && t.exitProgress >= 1
+    ).length;
+    if (exitedTrucks === state.config.numColors) {
       state.status = 'won';
       callbacks.onLevelWin?.(state.level, state.moves);
     }

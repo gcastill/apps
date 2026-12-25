@@ -1,16 +1,16 @@
 export const BOARD_W = 360;
-export const BOARD_H = 470;
+export const BOARD_H = 490;
 
-// Stadium / racetrack rotating loop pipe positioned at the top of the board.
-// Bottom straightaway sits right above the tube intake nozzles.
+// Stadium / racetrack rotating conveyor loop positioned at the top of the depot.
+// Bottom straightaway sits right above the truck loading bay chutes.
 export const LOOP_LEFT = 22;
 export const LOOP_RIGHT = 338;
-export const LOOP_TOP = 30;
-export const LOOP_BOTTOM = 114;
+export const LOOP_TOP = 26;
+export const LOOP_BOTTOM = 110;
 export const LOOP_RADIUS = (LOOP_BOTTOM - LOOP_TOP) / 2; // 42
 export const LOOP_CX_LEFT = LOOP_LEFT + LOOP_RADIUS; // 64
 export const LOOP_CX_RIGHT = LOOP_RIGHT - LOOP_RADIUS; // 296
-export const LOOP_CY = (LOOP_TOP + LOOP_BOTTOM) / 2; // 72
+export const LOOP_CY = (LOOP_TOP + LOOP_BOTTOM) / 2; // 68
 export const LOOP_STRAIGHT_LEN = LOOP_CX_RIGHT - LOOP_CX_LEFT; // 232
 export const LOOP_ARC_LEN = Math.PI * LOOP_RADIUS; // ~131.95
 export const LOOP_PERIMETER = 2 * LOOP_STRAIGHT_LEN + 2 * LOOP_ARC_LEN;
@@ -18,9 +18,9 @@ export const LOOP_PERIMETER = 2 * LOOP_STRAIGHT_LEN + 2 * LOOP_ARC_LEN;
 export const PIPE_OUTER_STROKE = 30;
 export const PIPE_INNER_STROKE = 22;
 
-export const TUBE_TOP_Y = 172;
-export const TUBE_HEIGHT = 236;
-export const TUBE_BOTTOM_Y = TUBE_TOP_Y + TUBE_HEIGHT; // 408
+export const TUBE_TOP_Y = 164;
+export const TUBE_HEIGHT = 214;
+export const TUBE_BOTTOM_Y = TUBE_TOP_Y + TUBE_HEIGHT; // 378
 
 export interface LoopSample {
   x: number;

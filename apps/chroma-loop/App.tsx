@@ -148,15 +148,15 @@ export default function App() {
         feedback.playSound('valve');
         feedback.triggerHaptic('valve');
         if (res.starLost) {
-          showToast('Tube opened (−1 ★)');
+          showToast('Empty truck opened (−1 ★)');
         }
       } else if (res.type === 'error') {
         feedback.playSound('error');
         feedback.triggerHaptic('error');
         if (res.reason === 'pipe_full') {
-          showToast('Rotating pipe is full! Open an empty tube to catch boxes.');
+          showToast('Conveyor is full! Open an empty truck to catch crates.');
         } else if (res.reason === 'locked') {
-          showToast('Tube complete (100/100)!');
+          showToast('Truck dispatched (100/100)!');
         }
       }
       setRenderTick((t) => t + 1);
@@ -262,7 +262,7 @@ export default function App() {
               <Text style={styles.statValue}>{state.moves}</Text>
             </View>
             <View style={styles.statChip}>
-              <Text style={styles.statLabel}>SOLVED</Text>
+              <Text style={styles.statLabel}>TRUCKS</Text>
               <Text style={styles.statValue}>
                 {solvedCount}/{totalColors}
               </Text>
@@ -274,14 +274,14 @@ export default function App() {
         <View style={styles.subBar}>
           <View style={styles.pipeMeterBox}>
             <View style={styles.pipeMeterHeader}>
-              <Text style={styles.pipeMeterLabel}>PIPE LOAD</Text>
+              <Text style={styles.pipeMeterLabel}>CONVEYOR</Text>
               <Text
                 style={[
                   styles.pipeMeterCount,
                   pipeLoadPct >= 80 && styles.pipeMeterWarn,
                 ]}
               >
-                {pipeLoad} / {PIPE_CAPACITY} boxes
+                {pipeLoad} / {PIPE_CAPACITY} crates
               </Text>
             </View>
             <View style={styles.pipeMeterTrack}>
@@ -325,7 +325,7 @@ export default function App() {
             </View>
           ) : state.level === 1 && state.moves < 3 ? (
             <Text style={styles.hintText}>
-              Tap a tube to launch its top boxes into the rotating pipe · Tap an empty tube to catch passing boxes
+              Tap a truck to load its top crates onto the conveyor · Tap an empty truck to open its bay
             </Text>
           ) : null}
         </View>
@@ -365,7 +365,7 @@ export default function App() {
                 {'☆'.repeat(3 - starRating)}
               </Text>
               <Text style={styles.modalSubtitle}>
-                All {totalColors * 100} tiny boxes sorted in {state.moves} moves!
+                All {totalColors} trucks ({totalColors * 100} crates) dispatched in {state.moves} moves!
               </Text>
 
               <View style={styles.modalActions}>
@@ -490,26 +490,26 @@ export default function App() {
               </View>
 
               <Text style={styles.starsModalSummary}>
-                Sort all {totalColors * 100} boxes ({totalColors} colors). You
-                have opened {state.openedCount}{' '}
-                {state.openedCount === 1 ? 'tube' : 'tubes'} so far.
+                Dispatch all {totalColors} trucks ({totalColors * 100} crates).
+                You have opened {state.openedCount} empty{' '}
+                {state.openedCount === 1 ? 'truck' : 'trucks'} so far.
               </Text>
 
               {[
                 {
                   stars: 3,
-                  title: 'Open 0 empty tubes',
-                  detail: 'Solve using only the rotating pipe & matching stacks',
+                  title: 'Open 0 empty trucks',
+                  detail: 'Dispatch using only the conveyor & matching trucks',
                 },
                 {
                   stars: 2,
-                  title: 'Open 1 empty tube',
-                  detail: 'Use 1 empty tube to catch and stage boxes',
+                  title: 'Open 1 empty truck',
+                  detail: 'Use 1 empty truck bay to catch and stage crates',
                 },
                 {
                   stars: 1,
-                  title: 'Open 2 empty tubes',
-                  detail: 'Use 2 empty tubes to catch and stage boxes',
+                  title: 'Open 2 empty trucks',
+                  detail: 'Use 2 empty truck bays to catch and stage crates',
                 },
               ].map((tier) => {
                 const isCurrent = starRating === tier.stars;
