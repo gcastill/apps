@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Updates from 'expo-updates';
 import { GameBoard } from './src/components/GameBoard';
 import { generateLevel } from './src/game/levelGenerator';
 import {
@@ -36,6 +39,9 @@ export default function App() {
   const [renderTick, setRenderTick] = useState(0);
   const [showWinModal, setShowWinModal] = useState(false);
   const [showLevelsModal, setShowLevelsModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [jumpLevelInput, setJumpLevelInput] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -175,6 +181,33 @@ export default function App() {
     persistProgress({ ...cur, hapticsEnabled: !cur.hapticsEnabled });
   }, [persistProgress]);
 
+  const handleCheckForUpdates = useCallback(async () => {
+    if (checkingUpdate) return;
+    if (Platform.OS === 'web' || !Updates.isEnabled) {
+      setUpdateStatus('OTA updates are only available in installed mobile builds.');
+      return;
+    }
+    setCheckingUpdate(true);
+    setUpdateStatus('Checking for updates...');
+    try {
+      const check = await Updates.checkForUpdateAsync();
+      if (!check.isAvailable) {
+        setUpdateStatus("You're on the latest version!");
+        setCheckingUpdate(false);
+        return;
+      }
+      setUpdateStatus('Downloading update...');
+      await Updates.fetchUpdateAsync();
+      setUpdateStatus('Reloading app...');
+      await Updates.reloadAsync();
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to check for updates.';
+      setUpdateStatus(`Update check failed: ${message}`);
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate]);
+
   const state = gameRef.current;
   const pipeLoad = getPipeLoad(state);
   const pipeLoadPct = Math.min(100, Math.round((pipeLoad / PIPE_CAPACITY) * 100));
@@ -260,32 +293,18 @@ export default function App() {
           </View>
 
           <Pressable
-            onPress={toggleSound}
-            style={[
+            onPress={() => {
+              setUpdateStatus(null);
+              setShowSettingsModal(true);
+            }}
+            style={({ pressed }) => [
               styles.iconPill,
-              !progress.soundEnabled && styles.iconPillMuted,
+              pressed && styles.controlBtnPressed,
             ]}
-            accessibilityLabel="Toggle sound effects"
+            accessibilityLabel="Open settings"
           >
-            <Text style={styles.iconPillText}>
-              {progress.soundEnabled ? '🔊' : '🔇'}
-            </Text>
+            <Text style={styles.iconPillText}>⚙</Text>
           </Pressable>
-
-          {Platform.OS !== 'web' && (
-            <Pressable
-              onPress={toggleHaptics}
-              style={[
-                styles.iconPill,
-                !progress.hapticsEnabled && styles.iconPillMuted,
-              ]}
-              accessibilityLabel="Toggle haptics"
-            >
-              <Text style={styles.iconPillText}>
-                {progress.hapticsEnabled ? '📳' : '📴'}
-              </Text>
-            </Pressable>
-          )}
         </View>
 
         {/* Helper Banner / Toast */}
@@ -438,6 +457,83 @@ export default function App() {
                   );
                 })}
               </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Settings Modal */}
+        <Modal
+          visible={showSettingsModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowSettingsModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={[styles.modalCard, styles.settingsCard]}>
+              <View style={styles.levelsHeader}>
+                <Text style={styles.levelsTitle}>Settings</Text>
+                <Pressable onPress={() => setShowSettingsModal(false)}>
+                  <Text style={styles.levelsClose}>✕</Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.settingRow}>
+                <View>
+                  <Text style={styles.settingTitle}>Sound Effects</Text>
+                  <Text style={styles.settingSub}>
+                    Pop, drop, and completion chimes
+                  </Text>
+                </View>
+                <Switch
+                  value={progress.soundEnabled}
+                  onValueChange={toggleSound}
+                  trackColor={{ false: '#334155', true: '#0284C7' }}
+                  thumbColor={progress.soundEnabled ? '#38BDF8' : '#94A3B8'}
+                />
+              </View>
+
+              {Platform.OS !== 'web' && (
+                <View style={styles.settingRow}>
+                  <View>
+                    <Text style={styles.settingTitle}>Haptics</Text>
+                    <Text style={styles.settingSub}>
+                      Tactile vibration on taps and drops
+                    </Text>
+                  </View>
+                  <Switch
+                    value={progress.hapticsEnabled}
+                    onValueChange={toggleHaptics}
+                    trackColor={{ false: '#334155', true: '#0284C7' }}
+                    thumbColor={progress.hapticsEnabled ? '#38BDF8' : '#94A3B8'}
+                  />
+                </View>
+              )}
+
+              <View style={styles.settingDivider} />
+
+              <Pressable
+                onPress={handleCheckForUpdates}
+                disabled={checkingUpdate}
+                style={({ pressed }) => [
+                  styles.updateBtn,
+                  (pressed || checkingUpdate) && styles.controlBtnPressed,
+                ]}
+              >
+                {checkingUpdate ? (
+                  <ActivityIndicator size="small" color="#082F49" />
+                ) : (
+                  <Text style={styles.updateBtnText}>↻ Check for Updates</Text>
+                )}
+              </Pressable>
+
+              {updateStatus ? (
+                <Text style={styles.updateStatusText}>{updateStatus}</Text>
+              ) : null}
+
+              <Text style={styles.versionMeta}>
+                Chroma Loop v{Updates.runtimeVersion ?? '1.0.0'}
+                {Updates.updateId ? ` · ${Updates.updateId.slice(0, 8)}` : ''}
+              </Text>
             </View>
           </View>
         </Modal>
@@ -784,5 +880,54 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     marginTop: 2,
+  },
+  settingsCard: {
+    alignItems: 'stretch',
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+  },
+  settingTitle: {
+    color: '#F8FAFC',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  settingSub: {
+    color: '#94A3B8',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  settingDivider: {
+    height: 1,
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
+    marginVertical: 12,
+  },
+  updateBtn: {
+    backgroundColor: '#38BDF8',
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  updateBtnText: {
+    color: '#082F49',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  updateStatusText: {
+    color: '#7DD3FC',
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 10,
+  },
+  versionMeta: {
+    color: '#64748B',
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 14,
   },
 });
