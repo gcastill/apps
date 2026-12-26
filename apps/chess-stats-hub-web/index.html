@@ -916,17 +916,22 @@
       </div>
     </div>
     <!-- TAB 5: GAME ANALYZER (CHESSGROUND + CHESS.JS + STOCKFISH + SQUARE CONTROL) -->
-    <div id="tab-analyzer" class="hidden space-y-5">
-      <!-- Top Controls Bar -->
-      <div class="glass-card rounded-2xl p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="min-w-0">
+    <div id="tab-analyzer" data-mobile-subtab="moves" class="hidden space-y-3 lg:space-y-5">
+      <!-- Top Controls Bar (compact on mobile, expandable tools drawer) -->
+      <div class="glass-card rounded-2xl p-3 lg:p-4 space-y-2.5 lg:space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 lg:gap-3">
+          <div class="min-w-0 hidden lg:block">
             <h3 id="analyzer-game-title" class="text-sm sm:text-base font-bold text-white truncate">Game Analyzer</h3>
             <p id="analyzer-game-meta" class="text-xs text-slate-400">Select any synced game or paste a PGN for engine eval, interactive lines &amp; square control</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <select id="analyzer-game-select" class="bg-board-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 max-w-[240px] cursor-pointer"></select>
-            <select id="analyzer-theme-select" class="bg-board-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer" title="Board color theme">
+            <select id="analyzer-game-select" class="bg-board-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 flex-1 min-w-0 lg:flex-none lg:max-w-[240px] cursor-pointer"></select>
+            <button id="analyzer-tools-toggle-btn" type="button" class="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-board-950 hover:bg-slate-800 text-slate-300 border border-slate-700 transition cursor-pointer shrink-0" title="More board tools">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+              <span>Tools</span>
+            </button>
+            <div id="analyzer-extra-tools" class="hidden lg:flex flex-wrap items-center gap-2 w-full lg:w-auto pt-1 lg:pt-0">
+              <select id="analyzer-theme-select" class="bg-board-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer" title="Board color theme">
               <option value="slate" class="bg-slate-900">Slate Board</option>
               <option value="brown" class="bg-slate-900">Wood Board</option>
               <option value="green" class="bg-slate-900">Green Board</option>
@@ -943,6 +948,7 @@
               <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
               <span>Paste PGN</span>
             </button>
+            </div>
           </div>
         </div>
 
@@ -957,30 +963,34 @@
       </div>
 
       <!-- Main Split: Pro Board + Eval Bar (Left) | Engine + Moves + Control Graph (Right) -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start">
         <!-- Left Column: Player Bars + Eval Bar + Chessground Board + Controls -->
-        <div class="lg:col-span-6 glass-card rounded-2xl p-4 sm:p-5 space-y-3">
-          <!-- Explore Variation Banner (shown when exploring a suggested line or dragging pieces) -->
-          <div id="an-explore-banner" class="hidden rounded-xl border border-amber-500/35 bg-amber-950/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2 min-w-0 flex-1">
-              <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold text-[10px] uppercase shrink-0">Variation</span>
-              <div id="an-explore-moves" class="flex flex-wrap items-center gap-1 font-mono text-amber-200 min-w-0"></div>
+        <div class="lg:col-span-6 glass-card rounded-2xl p-3 sm:p-5 space-y-2.5 lg:space-y-3">
+          <!-- Explore / What-If Variation Banner (with live Eval Impact delta) -->
+          <div id="an-explore-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/40 px-3 py-2 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold text-[10px] uppercase shrink-0">What-If</span>
+                <span id="an-explore-impact" class="text-[11px] font-mono font-semibold text-slate-200 truncate"></span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="an-explore-prev-btn" type="button" class="px-2 py-1 rounded-md bg-slate-900/80 border border-slate-700 text-slate-200 hover:bg-slate-800 text-[11px] cursor-pointer" title="Undo hypothetical move">←</button>
+                <button id="an-explore-next-btn" type="button" class="hidden px-2 py-1 rounded-md bg-slate-900/80 border border-slate-700 text-slate-200 hover:bg-slate-800 text-[11px] cursor-pointer" title="Next variation move">→</button>
+                <button id="an-explore-reset-btn" type="button" class="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] cursor-pointer">Back to Game</button>
+              </div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button id="an-explore-prev-btn" type="button" class="px-2 py-1 rounded-md bg-slate-900/80 border border-slate-700 text-slate-200 hover:bg-slate-800 text-[11px] cursor-pointer" title="Previous variation move">←</button>
-              <button id="an-explore-next-btn" type="button" class="hidden px-2 py-1 rounded-md bg-slate-900/80 border border-slate-700 text-slate-200 hover:bg-slate-800 text-[11px] cursor-pointer" title="Next variation move">→</button>
-              <button id="an-explore-reset-btn" type="button" class="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] cursor-pointer">Back to Game</button>
-            </div>
+            <div id="an-explore-moves" class="flex flex-wrap items-center gap-1 font-mono text-amber-200 min-w-0"></div>
           </div>
 
           <!-- Top Player Bar -->
           <div id="an-player-top"></div>
 
           <!-- Eval Bar + Chessground Board -->
-          <div class="flex items-stretch gap-2.5">
+          <div class="flex items-stretch gap-2 sm:gap-2.5">
             <!-- Vertical Stockfish Evaluation Bar -->
             <div id="an-eval-bar" class="eval-bar-track w-6 sm:w-7 shrink-0 rounded-lg overflow-hidden border border-slate-700/80 bg-slate-900 relative flex flex-col-reverse select-none" title="Stockfish Evaluation">
               <div id="an-eval-white" class="eval-bar-white w-full bg-slate-100" style="height: 50%;"></div>
+              <div id="an-eval-baseline" class="hidden absolute inset-x-0 h-[2px] bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.95)] pointer-events-none z-10" style="bottom: 50%;"></div>
               <span id="an-eval-label-top" class="eval-label-top absolute top-1 inset-x-0 text-center text-[9px] font-bold font-mono leading-none text-slate-200 pointer-events-none"></span>
               <span id="an-eval-label-bottom" class="eval-label-bottom absolute bottom-1 inset-x-0 text-center text-[9px] font-bold font-mono leading-none text-slate-900 pointer-events-none">0.0</span>
             </div>
@@ -1023,11 +1033,20 @@
             </div>
           </div>
 
+          <!-- Compact Live Eval + What-If Hint Strip -->
+          <div id="an-quick-eval-strip" class="flex items-center justify-between gap-2 rounded-xl bg-board-950/75 border border-slate-800/90 px-2.5 py-1.5 text-[11px]">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="an-quick-eval-badge" class="px-1.5 py-0.5 rounded font-mono font-bold bg-slate-800 text-slate-200 shrink-0">0.0</span>
+              <span id="an-quick-best-line" class="font-mono text-slate-300 truncate">Tap or drag any piece to test a move</span>
+            </div>
+            <span class="text-[10px] text-slate-500 shrink-0 hidden sm:inline">What-If ready</span>
+          </div>
+
           <!-- Live Board-Attached Coach & Move Review Strip (updates as you step through moves) -->
           <div id="an-board-coach-strip" class="hidden rounded-xl border border-emerald-500/30 bg-board-950/90 p-3 space-y-1.5"></div>
 
-          <!-- Square-Control Heatmap & Attack-Arrow Inspector Controls -->
-          <div class="pt-2 border-t border-slate-800/80 space-y-2">
+          <!-- Square-Control Heatmap & Attack-Arrow Inspector Controls (tucked under Control sub-tab on mobile) -->
+          <div data-an-panel="control" class="an-mobile-panel pt-2 border-t border-slate-800/80 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1 bg-board-950/70 p-1 rounded-lg border border-slate-800" id="analyzer-overlay-group" title="Under-piece square control heatmap">
                 <button type="button" data-overlay="both" class="an-overlay-btn pill-active px-2 py-0.5 rounded-md text-[11px] transition cursor-pointer">Both</button>
@@ -1064,10 +1083,18 @@
           </div>
         </div>
 
+        <!-- Mobile Sub-Tab Switcher (keeps mobile clean & uncluttered) -->
+        <div id="an-mobile-subtabs" class="lg:hidden grid grid-cols-4 gap-1.5 bg-board-900/90 border border-slate-800 rounded-xl p-1" role="tablist">
+          <button type="button" role="tab" data-an-subtab="moves" aria-selected="true" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Moves</button>
+          <button type="button" role="tab" data-an-subtab="engine" aria-selected="false" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Engine</button>
+          <button type="button" role="tab" data-an-subtab="coach" aria-selected="false" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Coach</button>
+          <button type="button" role="tab" data-an-subtab="control" aria-selected="false" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Control</button>
+        </div>
+
         <!-- Right Column: AI Game Coach + Engine Lines + 2-Column Move Table + Control KPIs & Graph -->
-        <div class="lg:col-span-6 space-y-4">
+        <div class="lg:col-span-6 space-y-3 lg:space-y-4">
           <!-- AI Per-Game Coach Panel -->
-          <div id="ai-game-card" class="glass-card rounded-2xl p-4 space-y-3 border border-emerald-500/25">
+          <div id="ai-game-card" data-an-panel="coach" class="an-mobile-panel glass-card rounded-2xl p-4 space-y-3 border border-emerald-500/25">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <i data-lucide="sparkles" class="w-4 h-4 text-emerald-400"></i>
@@ -1086,7 +1113,7 @@
           </div>
 
           <!-- Stockfish Engine Analysis Panel -->
-          <div id="an-engine-panel" class="glass-card rounded-2xl p-4 space-y-2.5">
+          <div id="an-engine-panel" data-an-panel="engine" class="an-mobile-panel glass-card rounded-2xl p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <i data-lucide="cpu" class="w-4 h-4 text-emerald-400"></i>
@@ -1101,7 +1128,7 @@
           </div>
 
           <!-- Standard 2-Column Interactive Move Table + Inline Variations & Classifications -->
-          <div class="glass-card rounded-2xl p-4 space-y-2.5">
+          <div data-an-panel="moves" class="an-mobile-panel glass-card rounded-2xl p-3.5 lg:p-4 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <h4 class="text-xs sm:text-sm font-semibold text-white">Move List</h4>
@@ -1123,7 +1150,7 @@
           </div>
 
           <!-- Live Square Control Scoreboard -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div data-an-panel="control" class="an-mobile-panel an-mobile-panel-grid grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div class="glass-card rounded-xl p-3">
               <div id="an-kpi-white-label" class="text-[11px] text-slate-400">White Control</div>
               <div id="an-kpi-white" class="text-lg sm:text-xl font-bold text-sky-400">22</div>
@@ -1147,7 +1174,7 @@
           </div>
 
           <!-- Move-by-Move Attacked Squares Chart -->
-          <div class="glass-card rounded-2xl p-4">
+          <div data-an-panel="control" class="an-mobile-panel glass-card rounded-2xl p-4">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
                 <h4 class="text-xs sm:text-sm font-semibold text-white">Board Control Over Time</h4>

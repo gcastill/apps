@@ -46,6 +46,7 @@ let replayStepTimer = null;
 let exploreLineTimer = null;
 let exploreLineSteps = []; // full variation steps (user-played or Stockfish line)
 let exploreLineCursor = 0; // number of variation moves currently applied (0..exploreLineSteps.length)
+let exploreBaselineEval = null; // game position eval captured right before branching into a What-If move
 let reviewBusy = false;
 
 const GRADE_META = {
@@ -327,6 +328,8 @@ function ensureChessground() {
     });
     boardEl.addEventListener('click', (e) => {
       if (!ground) return;
+      // On mobile/uncluttered mode (when heatmap overlay is off), don't hijack piece taps with attacker arrows
+      if (state.analyzer.overlay === 'off') return;
       const key = ground.getKeyAtDomPos([e.clientX, e.clientY]);
       if (!key) return;
       pinnedSq = pinnedSq === key ? null : key;
@@ -360,6 +363,11 @@ function handleUserBoardMove(orig, dest) {
     return;
   }
 
+  // Capture the game position's Stockfish eval right before branching into a What-If variation
+  if (!an.exploreFen && an.lastEval) {
+    exploreBaselineEval = { ...an.lastEval };
+  }
+
   // Append user's move into unified variation steps (truncating any undone tail so ← / → works seamlessly)
   const step = { san: moved.san, from: moved.from, to: moved.to, fen: moved.fen };
   exploreLineSteps = exploreLineSteps.slice(0, exploreLineCursor);
@@ -382,6 +390,7 @@ export function clearExploreMode() {
   const hadExplore = Boolean(an.exploreFen) || exploreLineSteps.length > 0;
   exploreLineSteps = [];
   exploreLineCursor = 0;
+  exploreBaselineEval = null;
   an.exploreFen = null;
   an.exploreMoves = [];
   if (!hadExplore) return;
@@ -760,6 +769,9 @@ function renderEvalBar(evalData) {
   const labelTop = document.getElementById('an-eval-label-top');
   const labelBot = document.getElementById('an-eval-label-bottom');
   const barWrap = document.getElementById('an-eval-bar');
+  const baselineTick = document.getElementById('an-eval-baseline');
+  const quickBadge = document.getElementById('an-quick-eval-badge');
+  const impactEl = document.getElementById('an-explore-impact');
   if (!barWhite || !barWrap) return;
 
   const an = state.analyzer;
@@ -770,6 +782,9 @@ function renderEvalBar(evalData) {
     barWhite.style.height = '50%';
     if (labelTop) labelTop.textContent = '';
     if (labelBot) labelBot.textContent = an.engineEnabled ? '…' : 'OFF';
+    if (baselineTick) baselineTick.classList.add('hidden');
+    if (quickBadge) quickBadge.textContent = an.engineEnabled ? '…' : 'OFF';
+    if (impactEl) impactEl.textContent = an.exploreFen ? 'Evaluating…' : '';
     return;
   }
 
@@ -784,6 +799,61 @@ function renderEvalBar(evalData) {
   const showOnBottom = (whiteAhead && whiteOnBottom) || (!whiteAhead && !whiteOnBottom);
   if (labelBot) labelBot.textContent = showOnBottom ? scoreStr : '';
   if (labelTop) labelTop.textContent = showOnBottom ? '' : scoreStr;
+
+  // Update compact quick-eval badge under the board
+  if (quickBadge) {
+    quickBadge.textContent = scoreStr;
+    quickBadge.className = whiteAhead
+      ? 'px-1.5 py-0.5 rounded font-mono font-bold bg-slate-100 text-slate-950 shrink-0'
+      : 'px-1.5 py-0.5 rounded font-mono font-bold bg-slate-800 text-slate-100 border border-slate-700 shrink-0';
+  }
+
+  // Show visual baseline tick on the eval bar + exact eval delta when testing hypothetical moves!
+  if (an.exploreFen && exploreBaselineEval) {
+    const basePct = evalToWhitePercent(
+      exploreBaselineEval.scoreCp,
+      exploreBaselineEval.mate
+    );
+    if (baselineTick) {
+      baselineTick.classList.remove('hidden');
+      if (an.flipped) {
+        baselineTick.style.bottom = '';
+        baselineTick.style.top = `${basePct.toFixed(1)}%`;
+      } else {
+        baselineTick.style.top = '';
+        baselineTick.style.bottom = `${basePct.toFixed(1)}%`;
+      }
+    }
+    if (impactEl) {
+      const baseStr = formatEvalScore(
+        exploreBaselineEval.scoreCp,
+        exploreBaselineEval.mate
+      );
+      let deltaStr = '';
+      let deltaCls = 'text-slate-300';
+      if (
+        exploreBaselineEval.mate === null &&
+        evalData.mate === null &&
+        typeof exploreBaselineEval.scoreCp === 'number' &&
+        typeof evalData.scoreCp === 'number'
+      ) {
+        const diffPawns = (evalData.scoreCp - exploreBaselineEval.scoreCp) / 100;
+        const sign = diffPawns >= 0 ? '+' : '';
+        deltaStr = ` (${sign}${diffPawns.toFixed(1)})`;
+        deltaCls =
+          Math.abs(diffPawns) < 0.2
+            ? 'text-slate-300'
+            : diffPawns > 0
+            ? 'text-emerald-300'
+            : 'text-rose-300';
+      }
+      impactEl.className = `text-[11px] font-mono font-semibold truncate ${deltaCls}`;
+      impactEl.textContent = `${baseStr} → ${scoreStr}${deltaStr}`;
+    }
+  } else {
+    if (baselineTick) baselineTick.classList.add('hidden');
+    if (impactEl) impactEl.textContent = an.exploreFen ? scoreStr : '';
+  }
 }
 
 function renderEngineLines(evalData) {
@@ -813,6 +883,14 @@ function renderEngineLines(evalData) {
   }
 
   if (depthEl) depthEl.textContent = `depth ${evalData.depth}`;
+
+  const quickBestEl = document.getElementById('an-quick-best-line');
+  if (quickBestEl && evalData.lines[0]) {
+    const topSan = uciPvToSan(evalData.fen, evalData.lines[0].pv, 4);
+    quickBestEl.textContent = topSan
+      ? `Best: ${topSan}`
+      : 'Tap or drag any piece to test a move';
+  }
 
   container.innerHTML = evalData.lines
     .map((ln, idx) => {
@@ -1549,6 +1627,34 @@ export function bindAnalyzerEvents(onRenderAll) {
       state.analyzer.overlay = btn.getAttribute('data-overlay');
       savePreferences();
       renderAnalyzerTab();
+    });
+  });
+
+  document.getElementById('analyzer-tools-toggle-btn')?.addEventListener('click', () => {
+    document.getElementById('analyzer-extra-tools')?.classList.toggle('hidden');
+  });
+
+  // Mobile sub-tab switcher (Moves | Engine | Coach | Control)
+  const analyzerRoot = document.getElementById('tab-analyzer');
+  const subtabBtns = document.querySelectorAll('.an-subtab-btn');
+  const setMobileSubTab = (key) => {
+    state.analyzer.mobileSubTab = key;
+    if (analyzerRoot) analyzerRoot.setAttribute('data-mobile-subtab', key);
+    subtabBtns.forEach((b) => {
+      b.setAttribute(
+        'aria-selected',
+        b.getAttribute('data-an-subtab') === key ? 'true' : 'false'
+      );
+    });
+    if (key === 'control') {
+      // Ensure Chart.js resizes cleanly when revealed on mobile
+      setTimeout(() => renderAnalyzerChart(true), 30);
+    }
+  };
+  subtabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-an-subtab');
+      if (key) setMobileSubTab(key);
     });
   });
 

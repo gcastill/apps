@@ -72,7 +72,13 @@ export const state = {
     analysis: null,
     ply: 0,
     flipped: false,
-    overlay: 'both',         // 'both' | 'white' | 'black' | 'contested' | 'off'
+    overlay:
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 1024 ||
+        document.documentElement.classList.contains('native-app-mode'))
+        ? 'off'
+        : 'both',            // 'both' | 'white' | 'black' | 'contested' | 'off'
+    mobileSubTab: 'moves',   // 'moves' | 'engine' | 'coach' | 'control'
     controlMode: 'tactical', // 'tactical' | 'net' | 'raw'
     scope: 'all',            // 'all' | 'nonOwn'
     showAttackArrows: true,  // hover/click square draws SVG attacker arrows on Chessground

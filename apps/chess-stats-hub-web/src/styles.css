@@ -198,6 +198,33 @@ html.native-app-mode.has-connected-accounts #connected-accounts-section {
 }
 
 html.native-app-mode #app-main {
-  padding-top: 0.75rem;
+  padding-top: 0.5rem;
   padding-bottom: 1.5rem;
+}
+
+/* Mobile-first uncluttered Analyzer layout (< 1024px) */
+@media (max-width: 1023px) {
+  #tab-analyzer .an-mobile-panel {
+    display: none;
+  }
+  #tab-analyzer[data-mobile-subtab="moves"] .an-mobile-panel[data-an-panel="moves"],
+  #tab-analyzer[data-mobile-subtab="engine"] .an-mobile-panel[data-an-panel="engine"],
+  #tab-analyzer[data-mobile-subtab="coach"] .an-mobile-panel[data-an-panel="coach"],
+  #tab-analyzer[data-mobile-subtab="control"] .an-mobile-panel[data-an-panel="control"] {
+    display: block;
+  }
+  #tab-analyzer[data-mobile-subtab="control"] .an-mobile-panel-grid[data-an-panel="control"] {
+    display: grid;
+  }
+}
+
+.an-subtab-btn[aria-selected="true"] {
+  background-color: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+/* Baseline tick on eval bar when testing hypothetical moves */
+#an-eval-baseline {
+  transition: bottom 220ms ease, top 220ms ease;
 }
