@@ -916,9 +916,9 @@
       </div>
     </div>
     <!-- TAB 5: GAME ANALYZER (CHESSGROUND + CHESS.JS + STOCKFISH + SQUARE CONTROL) -->
-    <div id="tab-analyzer" data-mobile-subtab="moves" class="hidden space-y-3 lg:space-y-5">
-      <!-- Top Controls Bar (compact on mobile, expandable tools drawer) -->
-      <div class="glass-card rounded-2xl p-3 lg:p-4 space-y-2.5 lg:space-y-3">
+    <div id="tab-analyzer" data-mobile-subtab="none" class="hidden space-y-2 lg:space-y-5">
+      <!-- Top Controls Bar (minimal Lichess-style header on mobile) -->
+      <div class="an-top-bar glass-card rounded-2xl p-3 lg:p-4 space-y-2 lg:space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2 lg:gap-3">
           <div class="min-w-0 hidden lg:block">
             <h3 id="analyzer-game-title" class="text-sm sm:text-base font-bold text-white truncate">Game Analyzer</h3>
@@ -948,6 +948,14 @@
               <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
               <span>Paste PGN</span>
             </button>
+            <button id="an-mobile-flip-btn" type="button" class="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-board-950 hover:bg-slate-800 text-slate-300 border border-slate-700 transition cursor-pointer">
+              <i data-lucide="repeat-2" class="w-3.5 h-3.5"></i>
+              <span>Flip</span>
+            </button>
+            <button id="an-mobile-control-btn" type="button" class="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-board-950 hover:bg-slate-800 text-slate-300 border border-slate-700 transition cursor-pointer">
+              <i data-lucide="grid" class="w-3.5 h-3.5"></i>
+              <span>Square Control</span>
+            </button>
             </div>
           </div>
         </div>
@@ -962,10 +970,13 @@
         </div>
       </div>
 
+      <!-- Lichess-style Single-Line Horizontal Scrolling Move Tape (mobile only) -->
+      <div id="an-mobile-move-tape" class="lg:hidden flex items-center gap-1 overflow-x-auto no-scrollbar py-1 px-0.5 text-xs font-mono border-b border-slate-800/70 whitespace-nowrap"></div>
+
       <!-- Main Split: Pro Board + Eval Bar (Left) | Engine + Moves + Control Graph (Right) -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-5 items-start">
         <!-- Left Column: Player Bars + Eval Bar + Chessground Board + Controls -->
-        <div class="lg:col-span-6 glass-card rounded-2xl p-3 sm:p-5 space-y-2.5 lg:space-y-3">
+        <div class="an-board-card lg:col-span-6 glass-card rounded-2xl p-3 sm:p-5 space-y-2 lg:space-y-3">
           <!-- Explore / What-If Variation Banner (with live Eval Impact delta) -->
           <div id="an-explore-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/40 px-3 py-2 space-y-1.5 text-xs">
             <div class="flex items-center justify-between gap-2">
@@ -985,10 +996,10 @@
           <!-- Top Player Bar -->
           <div id="an-player-top"></div>
 
-          <!-- Eval Bar + Chessground Board -->
-          <div class="flex items-stretch gap-2 sm:gap-2.5">
-            <!-- Vertical Stockfish Evaluation Bar -->
-            <div id="an-eval-bar" class="eval-bar-track w-6 sm:w-7 shrink-0 rounded-lg overflow-hidden border border-slate-700/80 bg-slate-900 relative flex flex-col-reverse select-none" title="Stockfish Evaluation">
+          <!-- Eval Bar + Full-Bleed Edge-to-Edge Chessground Board -->
+          <div class="an-board-bleed flex items-stretch gap-0 lg:gap-2.5">
+            <!-- Vertical Stockfish Evaluation Bar (slim on mobile, full on desktop) -->
+            <div id="an-eval-bar" class="eval-bar-track w-4 lg:w-7 shrink-0 lg:rounded-lg overflow-hidden border-r lg:border border-slate-700/80 bg-slate-900 relative flex flex-col-reverse select-none" title="Stockfish Evaluation">
               <div id="an-eval-white" class="eval-bar-white w-full bg-slate-100" style="height: 50%;"></div>
               <div id="an-eval-baseline" class="hidden absolute inset-x-0 h-[2px] bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.95)] pointer-events-none z-10" style="bottom: 50%;"></div>
               <span id="an-eval-label-top" class="eval-label-top absolute top-1 inset-x-0 text-center text-[9px] font-bold font-mono leading-none text-slate-200 pointer-events-none"></span>
@@ -1004,8 +1015,8 @@
           <!-- Bottom Player Bar -->
           <div id="an-player-bottom"></div>
 
-          <!-- Playback Controls -->
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+          <!-- Playback Controls (desktop inline; mobile uses Lichess bottom bar) -->
+          <div class="hidden lg:flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
             <div class="flex items-center gap-1">
               <button id="an-first-btn" type="button" class="p-2 rounded-lg bg-board-950 border border-slate-700 hover:bg-slate-800 text-slate-200 cursor-pointer transition" title="Start position (Home / ↑)">
                 <i data-lucide="skip-back" class="w-3.5 h-3.5"></i>
@@ -1083,12 +1094,26 @@
           </div>
         </div>
 
-        <!-- Mobile Sub-Tab Switcher (keeps mobile clean & uncluttered) -->
-        <div id="an-mobile-subtabs" class="lg:hidden grid grid-cols-4 gap-1.5 bg-board-900/90 border border-slate-800 rounded-xl p-1" role="tablist">
-          <button type="button" role="tab" data-an-subtab="moves" aria-selected="true" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Moves</button>
-          <button type="button" role="tab" data-an-subtab="engine" aria-selected="false" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Engine</button>
-          <button type="button" role="tab" data-an-subtab="coach" aria-selected="false" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Coach</button>
-          <button type="button" role="tab" data-an-subtab="control" aria-selected="false" class="an-subtab-btn py-1.5 rounded-lg text-xs font-semibold border border-transparent text-slate-300 transition cursor-pointer">Control</button>
+        <!-- Lichess-Style Minimal Bottom Icon Bar (mobile only) -->
+        <div id="an-mobile-subtabs" class="lg:hidden grid grid-cols-5 items-center border-t border-slate-800/80 pt-2 pb-1 gap-1" role="tablist">
+          <button type="button" role="tab" data-an-subtab="engine" aria-selected="false" class="an-subtab-btn flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition cursor-pointer" title="Stockfish Engine">
+            <i data-lucide="cpu" class="w-4 h-4"></i>
+            <span class="text-[10px] font-medium">Engine</span>
+          </button>
+          <button type="button" role="tab" data-an-subtab="coach" aria-selected="false" class="an-subtab-btn flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition cursor-pointer" title="AI Coach & Move Review">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span class="text-[10px] font-medium">Coach</span>
+          </button>
+          <button type="button" role="tab" data-an-subtab="moves" aria-selected="false" class="an-subtab-btn flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition cursor-pointer" title="Full Move List & Review">
+            <i data-lucide="list" class="w-4 h-4"></i>
+            <span class="text-[10px] font-medium">Moves</span>
+          </button>
+          <button id="an-mobile-prev-btn" type="button" class="flex items-center justify-center py-2.5 rounded-xl text-slate-200 hover:bg-slate-800/80 active:bg-slate-800 transition cursor-pointer" title="Previous move">
+            <i data-lucide="chevron-left" class="w-6 h-6"></i>
+          </button>
+          <button id="an-mobile-next-btn" type="button" class="flex items-center justify-center py-2.5 rounded-xl text-slate-200 hover:bg-slate-800/80 active:bg-slate-800 transition cursor-pointer" title="Next move">
+            <i data-lucide="chevron-right" class="w-6 h-6"></i>
+          </button>
         </div>
 
         <!-- Right Column: AI Game Coach + Engine Lines + 2-Column Move Table + Control KPIs & Graph -->

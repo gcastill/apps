@@ -78,7 +78,7 @@ export const state = {
         document.documentElement.classList.contains('native-app-mode'))
         ? 'off'
         : 'both',            // 'both' | 'white' | 'black' | 'contested' | 'off'
-    mobileSubTab: 'moves',   // 'moves' | 'engine' | 'coach' | 'control'
+    mobileSubTab: 'none',    // 'none' | 'moves' | 'engine' | 'coach' | 'control'
     controlMode: 'tactical', // 'tactical' | 'net' | 'raw'
     scope: 'all',            // 'all' | 'nonOwn'
     showAttackArrows: true,  // hover/click square draws SVG attacker arrows on Chessground

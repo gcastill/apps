@@ -1312,6 +1312,54 @@ export function renderAnalyzerMoveList() {
     });
   });
 
+  // Lichess-style single-line horizontal move tape on mobile
+  const tapeEl = document.getElementById('an-mobile-move-tape');
+  if (tapeEl) {
+    const tapeParts = [];
+    for (let i = 1; i < positions.length; i += 2) {
+      const wPos = positions[i];
+      const bPos = positions[i + 1] || null;
+      const moveNum = wPos.moveNumber || Math.ceil(i / 2);
+      const wActive = !an.exploreFen && an.ply === wPos.ply;
+      const bActive = bPos && !an.exploreFen && an.ply === bPos.ply;
+      tapeParts.push(
+        `<span class="text-slate-500 pl-1.5 pr-0.5 select-none">${moveNum}.</span>`
+      );
+      tapeParts.push(
+        `<button type="button" data-tape-ply="${wPos.ply}" class="px-1.5 py-0.5 rounded transition cursor-pointer ${wActive ? 'bg-amber-500/20 text-amber-300 font-bold' : 'text-slate-300 hover:text-white'}">${escapeHtml(wPos.san)}</button>`
+      );
+      if (bPos) {
+        tapeParts.push(
+          `<button type="button" data-tape-ply="${bPos.ply}" class="px-1.5 py-0.5 rounded transition cursor-pointer ${bActive ? 'bg-amber-500/20 text-amber-300 font-bold' : 'text-slate-300 hover:text-white'}">${escapeHtml(bPos.san)}</button>`
+        );
+      }
+    }
+    tapeEl.innerHTML =
+      tapeParts.length > 0
+        ? tapeParts.join('')
+        : `<span class="text-slate-500 px-1">Start position</span>`;
+
+    tapeEl.querySelectorAll('[data-tape-ply]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        stopAnalyzerPlayback();
+        clearExploreModeSilent();
+        an.ply = Number(btn.getAttribute('data-tape-ply')) || 0;
+        syncAfterPlyChange();
+      });
+    });
+
+    const activeTapeBtn = tapeEl.querySelector(
+      `[data-tape-ply="${an.ply}"]`
+    );
+    if (activeTapeBtn && !an.exploreFen) {
+      activeTapeBtn.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }
+
   el.querySelectorAll('[data-ml-explore-step]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setExploreLineCursor(Number(btn.getAttribute('data-ml-explore-step')));
@@ -1634,20 +1682,20 @@ export function bindAnalyzerEvents(onRenderAll) {
     document.getElementById('analyzer-extra-tools')?.classList.toggle('hidden');
   });
 
-  // Mobile sub-tab switcher (Moves | Engine | Coach | Control)
+  // Mobile Lichess-style toggleable bottom bar (tapping active tab closes drawer back to pure board)
   const analyzerRoot = document.getElementById('tab-analyzer');
   const subtabBtns = document.querySelectorAll('.an-subtab-btn');
   const setMobileSubTab = (key) => {
-    state.analyzer.mobileSubTab = key;
-    if (analyzerRoot) analyzerRoot.setAttribute('data-mobile-subtab', key);
+    const nextKey = state.analyzer.mobileSubTab === key ? 'none' : key;
+    state.analyzer.mobileSubTab = nextKey;
+    if (analyzerRoot) analyzerRoot.setAttribute('data-mobile-subtab', nextKey);
     subtabBtns.forEach((b) => {
       b.setAttribute(
         'aria-selected',
-        b.getAttribute('data-an-subtab') === key ? 'true' : 'false'
+        b.getAttribute('data-an-subtab') === nextKey ? 'true' : 'false'
       );
     });
-    if (key === 'control') {
-      // Ensure Chart.js resizes cleanly when revealed on mobile
+    if (nextKey === 'control') {
       setTimeout(() => renderAnalyzerChart(true), 30);
     }
   };
@@ -1656,6 +1704,26 @@ export function bindAnalyzerEvents(onRenderAll) {
       const key = btn.getAttribute('data-an-subtab');
       if (key) setMobileSubTab(key);
     });
+  });
+
+  document.getElementById('an-mobile-prev-btn')?.addEventListener('click', () => {
+    stopAnalyzerPlayback();
+    if (stepExploreLine(-1)) return;
+    stepAnalyzerPly(-1);
+  });
+  document.getElementById('an-mobile-next-btn')?.addEventListener('click', () => {
+    stopAnalyzerPlayback();
+    if (stepExploreLine(1)) return;
+    stepAnalyzerPly(1);
+  });
+  document.getElementById('an-mobile-flip-btn')?.addEventListener('click', () => {
+    state.analyzer.flipped = !state.analyzer.flipped;
+    renderAnalyzerBoard();
+    renderEvalBar(state.analyzer.lastEval);
+  });
+  document.getElementById('an-mobile-control-btn')?.addEventListener('click', () => {
+    setMobileSubTab('control');
+    document.getElementById('analyzer-extra-tools')?.classList.add('hidden');
   });
 
   document.getElementById('analyzer-control-mode-select')?.addEventListener('change', (e) => {

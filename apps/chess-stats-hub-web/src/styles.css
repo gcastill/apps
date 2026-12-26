@@ -202,7 +202,7 @@ html.native-app-mode #app-main {
   padding-bottom: 1.5rem;
 }
 
-/* Mobile-first uncluttered Analyzer layout (< 1024px) */
+/* Lichess-style minimal, full-bleed mobile Analyzer (< 1024px) */
 @media (max-width: 1023px) {
   #tab-analyzer .an-mobile-panel {
     display: none;
@@ -216,6 +216,41 @@ html.native-app-mode #app-main {
   #tab-analyzer[data-mobile-subtab="control"] .an-mobile-panel-grid[data-an-panel="control"] {
     display: grid;
   }
+
+  /* Strip bulky card chrome & outer page padding on mobile so board is true edge-to-edge like Lichess */
+  #tab-analyzer .an-board-card {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  #tab-analyzer #analyzer-board-shell {
+    border-radius: 0 !important;
+    border-width: 0 !important;
+    box-shadow: none !important;
+  }
+
+  #tab-analyzer .an-board-bleed {
+    margin-left: -1rem;
+    margin-right: -1rem;
+  }
+
+  #tab-analyzer .an-top-bar {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 0 2px 0 !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .an-subtab-btn[aria-selected="true"] {
