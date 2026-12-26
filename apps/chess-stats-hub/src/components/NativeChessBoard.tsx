@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
+  Image,
+  ImageSourcePropType,
   Pressable,
   StyleSheet,
   Text,
@@ -48,20 +50,20 @@ const THEMES: Record<
   },
 };
 
-// High-contrast filled Staunton glyphs (colored cleanly via text color + shadow)
-const PIECE_GLYPH: Record<string, string> = {
-  wp: '♙',
-  wn: '♘',
-  wb: '♗',
-  wr: '♖',
-  wq: '♕',
-  wk: '♔',
-  bp: '♟',
-  bn: '♞',
-  bb: '♝',
-  br: '♜',
-  bq: '♛',
-  bk: '♚',
+// Official Cburnett chess pieces matching Chessground on web
+const PIECE_IMAGES: Record<string, ImageSourcePropType> = {
+  wp: require('../../assets/pieces/wp.png'),
+  wn: require('../../assets/pieces/wn.png'),
+  wb: require('../../assets/pieces/wb.png'),
+  wr: require('../../assets/pieces/wr.png'),
+  wq: require('../../assets/pieces/wq.png'),
+  wk: require('../../assets/pieces/wk.png'),
+  bp: require('../../assets/pieces/bp.png'),
+  bn: require('../../assets/pieces/bn.png'),
+  bb: require('../../assets/pieces/bb.png'),
+  br: require('../../assets/pieces/br.png'),
+  bq: require('../../assets/pieces/bq.png'),
+  bk: require('../../assets/pieces/bk.png'),
 };
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -273,17 +275,14 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
                   {isChecked && <View style={styles.checkGlow} />}
 
                   {piece ? (
-                    <Text
-                      style={[
-                        styles.pieceText,
-                        { fontSize: Math.floor(sqSize * 0.78) },
-                        piece.color === 'w'
-                          ? styles.whitePiece
-                          : styles.blackPiece,
-                      ]}
-                    >
-                      {PIECE_GLYPH[`${piece.color}${piece.type}`]}
-                    </Text>
+                    <Image
+                      source={PIECE_IMAGES[`${piece.color}${piece.type}`]}
+                      style={{
+                        width: sqSize * 0.92,
+                        height: sqSize * 0.92,
+                      }}
+                      resizeMode="contain"
+                    />
                   ) : null}
 
                   {/* Legal move dot (empty square) or capture ring (occupied square) */}
