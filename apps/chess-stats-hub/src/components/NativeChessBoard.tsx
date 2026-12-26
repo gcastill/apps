@@ -112,7 +112,7 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
   const boardSize = Math.min(screenWidth - evalBarWidth, 640);
   const sqSize = boardSize / 8;
 
-  const palette = THEMES[theme] || THEMES.slate;
+  const palette = THEMES[theme] || THEMES.green;
   const legalSet = useMemo(
     () => new Set(legalDestinations),
     [legalDestinations]

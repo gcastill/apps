@@ -284,7 +284,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
 
   const [ply, setPly] = useState(0);
   const [flipped, setFlipped] = useState(false);
-  const [theme, setTheme] = useState<BoardThemeKey>('slate');
+  const [theme, setTheme] = useState<BoardThemeKey>('green');
   const [engineEnabled, setEngineEnabled] = useState(true);
   const [selectedSq, setSelectedSq] = useState<string | null>(null);
   const [exploreSteps, setExploreSteps] = useState<ExploreStep[]>([]);
@@ -306,7 +306,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
     const initialPly =
       game.targetPly && game.targetPly > 0
         ? Math.min(plies.length - 1, game.targetPly)
-        : plies.length - 1;
+        : 0;
     setPly(Math.max(0, initialPly));
     setFlipped(Boolean(game.flipped));
     setSelectedSq(null);
@@ -1095,7 +1095,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                 <View style={styles.sheetBody}>
                   <Text style={styles.toolLabel}>Board Theme</Text>
                   <View style={styles.themeRow}>
-                    {(['slate', 'wood', 'green'] as BoardThemeKey[]).map(
+                    {(['green', 'slate', 'wood'] as BoardThemeKey[]).map(
                       (k) => (
                         <Pressable
                           key={k}
