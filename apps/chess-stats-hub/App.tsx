@@ -32,6 +32,11 @@ import {
   type WebViewMessageEvent,
   type WebViewNavigation,
 } from 'react-native-webview';
+import { NativeAnalyzerScreen } from './src/components/NativeAnalyzerScreen';
+import type {
+  NativeAnalyzerGame,
+  NativeEvalData,
+} from './src/types/analyzer';
 
 const APP_ORIGIN = 'https://chess-stats-hub.twistedmixes.workers.dev';
 const APP_URL = `${APP_ORIGIN}/?app=1`;
@@ -105,6 +110,11 @@ function ChessStatsHubShell() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [webViewKey, setWebViewKey] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [nativeAnalyzerGame, setNativeAnalyzerGame] =
+    useState<NativeAnalyzerGame | null>(null);
+  const [nativeEvalData, setNativeEvalData] = useState<NativeEvalData | null>(
+    null
+  );
 
   const [uiState, setUiState] = useState<NativeUiState>({
     authenticated: false,
@@ -242,6 +252,11 @@ function ChessStatsHubShell() {
             err instanceof Error ? err.message : 'Google sign-in failed.';
           deliverNativeSession(null, errMsg);
         }
+      } else if (msg?.type === 'OPEN_NATIVE_ANALYZER' && msg?.game) {
+        setNativeEvalData(null);
+        setNativeAnalyzerGame(msg.game as NativeAnalyzerGame);
+      } else if (msg?.type === 'NATIVE_EVAL' && msg?.evalData) {
+        setNativeEvalData(msg.evalData as NativeEvalData);
       } else if (msg?.type === 'GOOGLE_SIGN_OUT') {
         await signOutCloud();
         setInitialSession(null);
@@ -250,6 +265,25 @@ function ChessStatsHubShell() {
     },
     [deliverNativeSession]
   );
+
+  const handleRequestNativeEval = useCallback(
+    (fen: string, depth = 15) => {
+      callBridge(
+        `window.__chessHubBridge.evalNativeFen(${JSON.stringify(fen)}, ${depth});`
+      );
+    },
+    [callBridge]
+  );
+
+  const handleStopNativeEval = useCallback(() => {
+    callBridge('window.__chessHubBridge.stopNativeEval();');
+  }, [callBridge]);
+
+  const handleCloseNativeAnalyzer = useCallback(() => {
+    callBridge('window.__chessHubBridge.stopNativeEval();');
+    setNativeAnalyzerGame(null);
+    setNativeEvalData(null);
+  }, [callBridge]);
 
   const handleShouldStartLoad = useCallback((req: WebViewNavigation) => {
     const url = req.url || '';
@@ -616,6 +650,15 @@ function ChessStatsHubShell() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Full-Screen Native Dismissible Game Analyzer Page */}
+      <NativeAnalyzerScreen
+        game={nativeAnalyzerGame}
+        evalData={nativeEvalData}
+        onRequestEval={handleRequestNativeEval}
+        onStopEval={handleStopNativeEval}
+        onClose={handleCloseNativeAnalyzer}
+      />
     </SafeAreaView>
   );
 }

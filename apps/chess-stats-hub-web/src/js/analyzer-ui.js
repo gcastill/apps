@@ -1532,6 +1532,41 @@ export function openGameInAnalyzer(game, onAfterOpen, targetPly = 0) {
     showToast('Move notation not cached for this game — click Full Resync to backfill', 'info');
     return;
   }
+
+  // Inside the native Expo mobile app, open the full-screen native Analyzer page
+  // (dismissible with ←) instead of switching tabs inside the WebView!
+  if (typeof window !== 'undefined' && window.ReactNativeWebView) {
+    const playersMeta =
+      game.color === 'white'
+        ? { white: game.username, black: game.oppName, whiteElo: game.myRating || '', blackElo: game.oppRating || '' }
+        : { white: game.oppName, black: game.username, whiteElo: game.oppRating || '', blackElo: game.myRating || '' };
+    try {
+      window.ReactNativeWebView.postMessage(
+        JSON.stringify({
+          type: 'OPEN_NATIVE_ANALYZER',
+          game: {
+            id: game.id,
+            pgn: game.pgn,
+            white: playersMeta.white,
+            black: playersMeta.black,
+            whiteElo: playersMeta.whiteElo,
+            blackElo: playersMeta.blackElo,
+            flipped: game.color === 'black',
+            timeClass: game.timeClass || '',
+            result: game.result || '',
+            termination: game.termination || '',
+            openingName: game.openingName || '',
+            endTime: game.endTime || 0,
+            targetPly: targetPly > 0 ? Number(targetPly) : 0
+          }
+        })
+      );
+      return;
+    } catch (e) {
+      // Fallback to web analyzer if postMessage fails
+    }
+  }
+
   state.analyzer.selectedGameId = game.id;
   state.settings.activeTab = 'analyzer';
   const title = `${game.username} (${game.color}) vs ${game.oppName} — ${game.openingName}`;

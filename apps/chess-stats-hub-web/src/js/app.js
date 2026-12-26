@@ -31,6 +31,7 @@ import {
   getFilteredGames,
   exportFilteredCsv
 } from './utils.js';
+import { StockfishEngine } from './engine.js';
 import {
   syncAllAccounts,
   enableSampleMode,
@@ -656,7 +657,31 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 if (typeof window !== 'undefined') {
+  let nativeSfEngine = null;
+  function getNativeSfEngine() {
+    if (!nativeSfEngine) {
+      nativeSfEngine = new StockfishEngine();
+      nativeSfEngine.onUpdate = (evalData) => {
+        if (window.ReactNativeWebView) {
+          try {
+            window.ReactNativeWebView.postMessage(
+              JSON.stringify({ type: 'NATIVE_EVAL', evalData })
+            );
+          } catch (e) {}
+        }
+      };
+    }
+    return nativeSfEngine;
+  }
+
   window.__chessHubBridge = {
+    evalNativeFen(fen, depth = 15) {
+      if (!fen) return;
+      getNativeSfEngine().evaluate(fen, depth);
+    },
+    stopNativeEval() {
+      if (nativeSfEngine) nativeSfEngine.stop();
+    },
     switchTab(tab) {
       if (!['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;
       state.settings.activeTab = tab;
