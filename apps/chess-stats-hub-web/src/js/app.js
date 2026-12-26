@@ -31,7 +31,7 @@ import {
   getFilteredGames,
   exportFilteredCsv
 } from './utils.js';
-import { StockfishEngine } from './engine.js';
+import { StockfishEngine, scanGameWithStockfish } from './engine.js';
 import {
   syncAllAccounts,
   enableSampleMode,
@@ -674,6 +674,8 @@ if (typeof window !== 'undefined') {
     return nativeSfEngine;
   }
 
+  let nativeReviewRunId = 0;
+
   window.__chessHubBridge = {
     evalNativeFen(fen, depth = 15) {
       if (!fen) return;
@@ -681,6 +683,107 @@ if (typeof window !== 'undefined') {
     },
     stopNativeEval() {
       if (nativeSfEngine) nativeSfEngine.stop();
+    },
+    async reviewNativeGame(gameId, fens, movesUci) {
+      if (!Array.isArray(fens) || fens.length < 2) return;
+      const runId = ++nativeReviewRunId;
+      const cappedFens = fens.slice(0, 121);
+      const evals = await scanGameWithStockfish(cappedFens, {
+        depth: 10,
+        onProgress: (done, total) => {
+          if (runId !== nativeReviewRunId || !window.ReactNativeWebView) return;
+          try {
+            window.ReactNativeWebView.postMessage(
+              JSON.stringify({
+                type: 'NATIVE_REVIEW_PROGRESS',
+                gameId,
+                done,
+                total
+              })
+            );
+          } catch (e) {}
+        }
+      });
+      if (runId !== nativeReviewRunId || !evals || evals.length !== cappedFens.length) return;
+
+      const toMoverCp = (ev, isWhite) => {
+        if (!ev) return 0;
+        if (ev.mate !== null && ev.mate !== undefined) {
+          const val = ev.mate > 0 ? 10000 - Math.abs(ev.mate) * 10 : -10000 + Math.abs(ev.mate) * 10;
+          return isWhite ? val : -val;
+        }
+        const cp = typeof ev.scoreCp === 'number' ? ev.scoreCp : 0;
+        return isWhite ? cp : -cp;
+      };
+
+      const grades = {};
+      for (let i = 1; i < cappedFens.length; i++) {
+        const isWhite = i % 2 === 1;
+        const evBefore = evals[i - 1];
+        const evAfter = evals[i];
+        const beforeCp = toMoverCp(evBefore, isWhite);
+        const afterCp = toMoverCp(evAfter, isWhite);
+        const cpLoss = Math.max(0, beforeCp - afterCp);
+        const playedUci = Array.isArray(movesUci) ? movesUci[i] : null;
+        const bestUci = evBefore?.bestMoveUci || null;
+        const isBest = Boolean(playedUci && bestUci && playedUci.slice(0, 4) === bestUci.slice(0, 4));
+
+        let grade = 'good';
+        let symbol = '';
+        let label = 'Good';
+        let color = '#94A3B8';
+
+        if (cpLoss >= 220 || (beforeCp > -300 && afterCp <= -8000)) {
+          grade = 'blunder';
+          symbol = '??';
+          label = 'Blunder';
+          color = '#FB7185';
+        } else if (cpLoss >= 110) {
+          grade = 'mistake';
+          symbol = '?';
+          label = 'Mistake';
+          color = '#FB923C';
+        } else if (cpLoss >= 55) {
+          grade = 'inaccuracy';
+          symbol = '?!';
+          label = 'Inaccuracy';
+          color = '#FBBF24';
+        } else if (isBest || cpLoss <= 12) {
+          if (beforeCp < 120 && afterCp - beforeCp >= 120) {
+            grade = 'great';
+            symbol = '!';
+            label = 'Great';
+            color = '#38BDF8';
+          } else {
+            grade = 'best';
+            symbol = '★';
+            label = 'Best';
+            color = '#34D399';
+          }
+        }
+
+        grades[i] = {
+          ply: i,
+          grade,
+          symbol,
+          label,
+          color,
+          cpLoss: Math.round(cpLoss),
+          bestMoveUci: bestUci
+        };
+      }
+
+      if (window.ReactNativeWebView) {
+        try {
+          window.ReactNativeWebView.postMessage(
+            JSON.stringify({
+              type: 'NATIVE_REVIEW_DONE',
+              gameId,
+              grades
+            })
+          );
+        } catch (e) {}
+      }
     },
     switchTab(tab) {
       if (!['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;

@@ -112,7 +112,7 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
   const boardSize = Math.min(screenWidth - evalBarWidth, 640);
   const sqSize = boardSize / 8;
 
-  const palette = THEMES[theme] || THEMES.wood;
+  const palette = THEMES[theme] || THEMES.slate;
   const legalSet = useMemo(
     () => new Set(legalDestinations),
     [legalDestinations]
@@ -250,11 +250,8 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
               const isChecked = checkedKingSq === sq;
 
               let bg = isLight ? palette.light : palette.dark;
-              if (isLast) {
-                bg = isLight ? '#CDD26A' : '#AAA23A';
-              }
               if (isSelected) {
-                bg = '#7CB342';
+                bg = '#10B981';
               }
 
               const showRank = visualCol === 7;
@@ -272,6 +269,7 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
                     { width: sqSize, height: sqSize, backgroundColor: bg },
                   ]}
                 >
+                  {isLast && !isSelected && <View style={styles.lastMoveOverlay} />}
                   {isChecked && <View style={styles.checkGlow} />}
 
                   {piece ? (
@@ -351,15 +349,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   evalBar: {
-    backgroundColor: '#1E242B',
+    backgroundColor: '#111822',
     overflow: 'hidden',
     position: 'relative',
     borderRightWidth: 1,
-    borderRightColor: '#0B0F14',
+    borderRightColor: '#1E293B',
   },
   evalWhite: {
     width: '100%',
-    backgroundColor: '#EEF2F6',
+    backgroundColor: '#F1F5F9',
   },
   baselineTick: {
     position: 'absolute',
@@ -393,6 +391,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  lastMoveOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(16, 185, 129, 0.28)',
+    borderWidth: 2,
+    borderColor: '#34D399',
   },
   checkGlow: {
     position: 'absolute',

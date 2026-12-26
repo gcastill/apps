@@ -34,8 +34,10 @@ import {
 } from 'react-native-webview';
 import { NativeAnalyzerScreen } from './src/components/NativeAnalyzerScreen';
 import type {
+  MoveQualityInfo,
   NativeAnalyzerGame,
   NativeEvalData,
+  NativeReviewProgress,
 } from './src/types/analyzer';
 
 const APP_ORIGIN = 'https://chess-stats-hub.twistedmixes.workers.dev';
@@ -115,6 +117,11 @@ function ChessStatsHubShell() {
   const [nativeEvalData, setNativeEvalData] = useState<NativeEvalData | null>(
     null
   );
+  const [nativeReviewGrades, setNativeReviewGrades] = useState<
+    Record<number, MoveQualityInfo>
+  >({});
+  const [nativeReviewProgress, setNativeReviewProgress] =
+    useState<NativeReviewProgress | null>(null);
 
   const [uiState, setUiState] = useState<NativeUiState>({
     authenticated: false,
@@ -254,9 +261,19 @@ function ChessStatsHubShell() {
         }
       } else if (msg?.type === 'OPEN_NATIVE_ANALYZER' && msg?.game) {
         setNativeEvalData(null);
+        setNativeReviewGrades({});
+        setNativeReviewProgress(null);
         setNativeAnalyzerGame(msg.game as NativeAnalyzerGame);
       } else if (msg?.type === 'NATIVE_EVAL' && msg?.evalData) {
         setNativeEvalData(msg.evalData as NativeEvalData);
+      } else if (msg?.type === 'NATIVE_REVIEW_PROGRESS') {
+        setNativeReviewProgress({
+          done: Number(msg.done) || 0,
+          total: Number(msg.total) || 0,
+        });
+      } else if (msg?.type === 'NATIVE_REVIEW_DONE' && msg?.grades) {
+        setNativeReviewGrades(msg.grades as Record<number, MoveQualityInfo>);
+        setNativeReviewProgress(null);
       } else if (msg?.type === 'GOOGLE_SIGN_OUT') {
         await signOutCloud();
         setInitialSession(null);
@@ -279,10 +296,21 @@ function ChessStatsHubShell() {
     callBridge('window.__chessHubBridge.stopNativeEval();');
   }, [callBridge]);
 
+  const handleRequestNativeReview = useCallback(
+    (gameId: string, fens: string[], movesUci: Array<string | null>) => {
+      callBridge(
+        `window.__chessHubBridge.reviewNativeGame(${JSON.stringify(gameId)}, ${JSON.stringify(fens)}, ${JSON.stringify(movesUci)});`
+      );
+    },
+    [callBridge]
+  );
+
   const handleCloseNativeAnalyzer = useCallback(() => {
     callBridge('window.__chessHubBridge.stopNativeEval();');
     setNativeAnalyzerGame(null);
     setNativeEvalData(null);
+    setNativeReviewGrades({});
+    setNativeReviewProgress(null);
   }, [callBridge]);
 
   const handleShouldStartLoad = useCallback((req: WebViewNavigation) => {
@@ -655,8 +683,11 @@ function ChessStatsHubShell() {
       <NativeAnalyzerScreen
         game={nativeAnalyzerGame}
         evalData={nativeEvalData}
+        reviewGrades={nativeReviewGrades}
+        reviewProgress={nativeReviewProgress}
         onRequestEval={handleRequestNativeEval}
         onStopEval={handleStopNativeEval}
+        onRequestReview={handleRequestNativeReview}
         onClose={handleCloseNativeAnalyzer}
       />
     </SafeAreaView>

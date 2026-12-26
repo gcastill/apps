@@ -1,4 +1,28 @@
-export type BoardThemeKey = 'wood' | 'slate' | 'green';
+export type BoardThemeKey = 'slate' | 'wood' | 'green';
+
+export type MoveGradeKey =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'good'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'blunder';
+
+export interface MoveQualityInfo {
+  ply: number;
+  grade: MoveGradeKey;
+  symbol: string;
+  label: string;
+  color: string;
+  cpLoss: number;
+  bestMoveUci?: string | null;
+}
+
+export interface NativeReviewProgress {
+  done: number;
+  total: number;
+}
 
 export interface NativeAnalyzerGame {
   id: string;

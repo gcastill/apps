@@ -13,16 +13,25 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   BoardThemeKey,
   ExploreStep,
+  MoveQualityInfo,
   NativeAnalyzerGame,
   NativeEvalData,
+  NativeReviewProgress,
 } from '../types/analyzer';
 import { formatEvalShort, NativeChessBoard } from './NativeChessBoard';
 
 interface NativeAnalyzerScreenProps {
   game: NativeAnalyzerGame | null;
   evalData: NativeEvalData | null;
+  reviewGrades: Record<number, MoveQualityInfo>;
+  reviewProgress: NativeReviewProgress | null;
   onRequestEval: (fen: string, depth?: number) => void;
   onStopEval: () => void;
+  onRequestReview: (
+    gameId: string,
+    fens: string[],
+    movesUci: Array<string | null>
+  ) => void;
   onClose: () => void;
 }
 
@@ -30,9 +39,14 @@ interface ParsedPly {
   ply: number;
   fen: string;
   san: string;
+  uci: string | null;
   from: string | null;
   to: string | null;
   moveNumber: number;
+  whiteClock: string | null;
+  blackClock: string | null;
+  whiteClockSec: number | null;
+  blackClockSec: number | null;
 }
 
 const PIECE_VALUES: Record<string, number> = {
@@ -58,6 +72,60 @@ const CAPTURE_GLYPH: Record<string, string> = {
   r: '♜',
   q: '♛',
 };
+
+function parseClockToSeconds(raw: string): number | null {
+  const parts = raw.trim().split(':');
+  if (parts.length === 3) {
+    const h = Number(parts[0]);
+    const m = Number(parts[1]);
+    const s = Number(parts[2]);
+    if (Number.isFinite(h) && Number.isFinite(m) && Number.isFinite(s)) {
+      return h * 3600 + m * 60 + s;
+    }
+  } else if (parts.length === 2) {
+    const m = Number(parts[0]);
+    const s = Number(parts[1]);
+    if (Number.isFinite(m) && Number.isFinite(s)) {
+      return m * 60 + s;
+    }
+  }
+  return null;
+}
+
+function formatClockDisplay(seconds: number | null): string | null {
+  if (seconds === null || !Number.isFinite(seconds)) return null;
+  const clamped = Math.max(0, seconds);
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  if (hrs > 0) {
+    return `${hrs}:${mins.toString().padStart(2, '0')}:${Math.floor(secs)
+      .toString()
+      .padStart(2, '0')}`;
+  }
+  if (clamped < 20) {
+    return `0:${secs.toFixed(1).padStart(4, '0')}`;
+  }
+  return `${mins}:${Math.floor(secs).toString().padStart(2, '0')}`;
+}
+
+function extractBaseSecondsFromPgn(pgn: string): number | null {
+  const match = pgn.match(/\[TimeControl\s+"(\d+)/);
+  if (!match) return null;
+  const base = Number(match[1]);
+  return Number.isFinite(base) && base > 0 ? base : null;
+}
+
+function extractClkSequenceFromPgn(pgn: string): Array<number | null> {
+  // Match all {[%clk H:MM:SS(.d)]} annotations in move order
+  const clocks: Array<number | null> = [];
+  const regex = /\[%clk\s+([0-9:.]+)\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(pgn)) !== null) {
+    clocks.push(parseClockToSeconds(m[1]));
+  }
+  return clocks;
+}
 
 function computeMaterial(fen: string): {
   whiteCaptured: string[];
@@ -128,8 +196,26 @@ function uciLineToSan(fen: string, pv: string[], maxMoves = 5): string {
 function parsePgnToPlies(pgn: string): ParsedPly[] {
   const chess = new Chess();
   const startFen = chess.fen();
+  const baseSec = extractBaseSecondsFromPgn(pgn);
+  const clkSeq = extractClkSequenceFromPgn(pgn);
+
+  let curWhiteSec: number | null = baseSec ?? (clkSeq[0] ?? null);
+  let curBlackSec: number | null = baseSec ?? (clkSeq[1] ?? curWhiteSec);
+
   const plies: ParsedPly[] = [
-    { ply: 0, fen: startFen, san: 'Start', from: null, to: null, moveNumber: 0 },
+    {
+      ply: 0,
+      fen: startFen,
+      san: 'Start',
+      uci: null,
+      from: null,
+      to: null,
+      moveNumber: 0,
+      whiteClock: formatClockDisplay(curWhiteSec),
+      blackClock: formatClockDisplay(curBlackSec),
+      whiteClockSec: curWhiteSec,
+      blackClockSec: curBlackSec,
+    },
   ];
   try {
     chess.loadPgn(pgn);
@@ -137,13 +223,24 @@ function parsePgnToPlies(pgn: string): ParsedPly[] {
     const replay = new Chess();
     history.forEach((m, idx) => {
       replay.move(m);
+      const isWhiteMove = idx % 2 === 0;
+      const clkAtPly = idx < clkSeq.length ? clkSeq[idx] : null;
+      if (clkAtPly !== null) {
+        if (isWhiteMove) curWhiteSec = clkAtPly;
+        else curBlackSec = clkAtPly;
+      }
       plies.push({
         ply: idx + 1,
         fen: replay.fen(),
         san: m.san,
+        uci: `${m.from}${m.to}${m.promotion || ''}`,
         from: m.from,
         to: m.to,
         moveNumber: Math.floor(idx / 2) + 1,
+        whiteClock: formatClockDisplay(curWhiteSec),
+        blackClock: formatClockDisplay(curBlackSec),
+        whiteClockSec: curWhiteSec,
+        blackClockSec: curBlackSec,
       });
     });
   } catch {
@@ -173,8 +270,11 @@ function formatGameSubtitle(game: NativeAnalyzerGame): string {
 export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
   game,
   evalData,
+  reviewGrades,
+  reviewProgress,
   onRequestEval,
   onStopEval,
+  onRequestReview,
   onClose,
 }) => {
   const plies = useMemo(
@@ -184,7 +284,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
 
   const [ply, setPly] = useState(0);
   const [flipped, setFlipped] = useState(false);
-  const [theme, setTheme] = useState<BoardThemeKey>('wood');
+  const [theme, setTheme] = useState<BoardThemeKey>('slate');
   const [engineEnabled, setEngineEnabled] = useState(true);
   const [selectedSq, setSelectedSq] = useState<string | null>(null);
   const [exploreSteps, setExploreSteps] = useState<ExploreStep[]>([]);
@@ -200,7 +300,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
   const evalRef = useRef<NativeEvalData | null>(null);
   evalRef.current = evalData;
 
-  // Reset state when a new game opens
+  // Reset state & auto-trigger background move-quality review when a new game opens
   useEffect(() => {
     if (!game) return;
     const initialPly =
@@ -214,7 +314,13 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
     setExploreCursor(0);
     setBaselineEval(null);
     setActiveSheet(null);
-  }, [game, plies.length]);
+
+    if (plies.length >= 2) {
+      const fens = plies.map((p) => p.fen);
+      const movesUci = plies.map((p) => p.uci);
+      onRequestReview(game.id, fens, movesUci);
+    }
+  }, [game, onRequestReview, plies]);
 
   const inExplore = exploreCursor > 0 && exploreSteps.length >= exploreCursor;
   const activeExploreStep = inExplore ? exploreSteps[exploreCursor - 1] : null;
@@ -228,6 +334,11 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
     : currentGamePly?.from && currentGamePly?.to
     ? { from: currentGamePly.from, to: currentGamePly.to }
     : null;
+
+  const sideToMove = useMemo<'w' | 'b'>(() => {
+    const parts = currentFen.split(' ');
+    return parts[1] === 'b' ? 'b' : 'w';
+  }, [currentFen]);
 
   // Trigger Stockfish evaluation whenever position changes
   useEffect(() => {
@@ -256,6 +367,19 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
   }, [currentFen, selectedSq]);
 
   const material = useMemo(() => computeMaterial(currentFen), [currentFen]);
+
+  // Review summary counts for Moves bottom sheet
+  const reviewCounts = useMemo(() => {
+    const counts = { best: 0, great: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
+    Object.values(reviewGrades).forEach((g) => {
+      if (g.grade === 'best') counts.best += 1;
+      else if (g.grade === 'great' || g.grade === 'brilliant') counts.great += 1;
+      else if (g.grade === 'inaccuracy') counts.inaccuracy += 1;
+      else if (g.grade === 'mistake') counts.mistake += 1;
+      else if (g.grade === 'blunder') counts.blunder += 1;
+    });
+    return counts;
+  }, [reviewGrades]);
 
   const exitExplore = useCallback(() => {
     setExploreSteps([]);
@@ -310,7 +434,6 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
         return false;
       }
 
-      // If on main line and user plays the exact next move of the game, just advance ply
       if (!inExplore && ply < plies.length - 1) {
         const nextGamePly = plies[ply + 1];
         if (nextGamePly && nextGamePly.from === from && nextGamePly.to === to) {
@@ -332,7 +455,6 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
       }
       if (!moved) return false;
 
-      // Capture baseline eval of the actual game position before branching
       if (!inExplore && evalRef.current) {
         setBaselineEval(evalRef.current);
       }
@@ -364,7 +486,6 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
           return;
         }
       }
-      // Select piece of the side to move
       const chess = new Chess();
       try {
         chess.load(currentFen);
@@ -385,6 +506,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
 
   const matchingEval =
     evalData && evalData.fen === currentFen ? evalData : null;
+  const activeMoveGrade = !inExplore ? reviewGrades[ply] || null : null;
 
   // Compute exact eval delta when exploring a What-If move
   let impactText = '';
@@ -414,6 +536,11 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
     impactText = 'Evaluating…';
   }
 
+  const whiteClock = currentGamePly?.whiteClock ?? null;
+  const blackClock = currentGamePly?.blackClock ?? null;
+  const whiteClockSec = currentGamePly?.whiteClockSec ?? null;
+  const blackClockSec = currentGamePly?.blackClockSec ?? null;
+
   const topPlayer = flipped
     ? {
         name: game.white || 'White',
@@ -421,6 +548,9 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
         captured: material.whiteCaptured,
         adv: material.whiteAdv > 0 ? `+${material.whiteAdv}` : '',
         dotColor: '#F8FAFC',
+        clock: whiteClock,
+        clockLow: whiteClockSec !== null && whiteClockSec < 60,
+        isTurn: !inExplore && sideToMove === 'w',
       }
     : {
         name: game.black || 'Black',
@@ -428,6 +558,9 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
         captured: material.blackCaptured,
         adv: material.whiteAdv < 0 ? `+${Math.abs(material.whiteAdv)}` : '',
         dotColor: '#475569',
+        clock: blackClock,
+        clockLow: blackClockSec !== null && blackClockSec < 60,
+        isTurn: !inExplore && sideToMove === 'b',
       };
 
   const bottomPlayer = flipped
@@ -437,6 +570,9 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
         captured: material.blackCaptured,
         adv: material.whiteAdv < 0 ? `+${Math.abs(material.whiteAdv)}` : '',
         dotColor: '#475569',
+        clock: blackClock,
+        clockLow: blackClockSec !== null && blackClockSec < 60,
+        isTurn: !inExplore && sideToMove === 'b',
       }
     : {
         name: game.white || 'White',
@@ -444,12 +580,17 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
         captured: material.whiteCaptured,
         adv: material.whiteAdv > 0 ? `+${material.whiteAdv}` : '',
         dotColor: '#F8FAFC',
+        clock: whiteClock,
+        clockLow: whiteClockSec !== null && whiteClockSec < 60,
+        isTurn: !inExplore && sideToMove === 'w',
       };
 
   const topEngineLine =
     matchingEval && matchingEval.lines[0]
       ? uciLineToSan(currentFen, matchingEval.lines[0].pv, 5)
       : '';
+
+  const hasReviewGrades = Object.keys(reviewGrades).length > 0;
 
   return (
     <Modal
@@ -459,7 +600,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
       onRequestClose={onClose}
     >
       <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-        {/* 1. Lichess-Style Minimal Top Bar */}
+        {/* 1. Chess Stats Hub Native Top Bar */}
         <View style={styles.topBar}>
           <Pressable
             onPress={onClose}
@@ -467,7 +608,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             style={styles.topIconBtn}
             accessibilityLabel="Close analyzer"
           >
-            <Ionicons name="arrow-back" size={23} color="#F8FAFC" />
+            <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
           </Pressable>
 
           <View style={styles.topTitleWrap}>
@@ -481,17 +622,25 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             ) : null}
           </View>
 
+          {reviewProgress ? (
+            <View style={styles.reviewChip}>
+              <Text style={styles.reviewChipText}>
+                {reviewProgress.done}/{reviewProgress.total}
+              </Text>
+            </View>
+          ) : null}
+
           <Pressable
             onPress={() => setActiveSheet('tools')}
             hitSlop={12}
             style={styles.topIconBtn}
             accessibilityLabel="Board options"
           >
-            <Ionicons name="ellipsis-horizontal" size={22} color="#E2E8F0" />
+            <Ionicons name="ellipsis-horizontal" size={21} color="#CBD5E1" />
           </Pressable>
         </View>
 
-        {/* 2. Single-Line Horizontal Scrolling Move Tape */}
+        {/* 2. Single-Line Horizontal Scrolling Move Tape (with quality badges!) */}
         <View style={styles.tapeWrap}>
           <ScrollView
             ref={moveTapeRef}
@@ -505,6 +654,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
               plies.slice(1).map((p, idx) => {
                 const isWhite = idx % 2 === 0;
                 const isActive = !inExplore && ply === p.ply;
+                const q = reviewGrades[p.ply];
                 return (
                   <React.Fragment key={p.ply}>
                     {isWhite && (
@@ -525,6 +675,13 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                       >
                         {p.san}
                       </Text>
+                      {q && q.symbol ? (
+                        <Text
+                          style={[styles.tapeGradeSym, { color: q.color }]}
+                        >
+                          {q.symbol}
+                        </Text>
+                      ) : null}
                     </Pressable>
                   </React.Fragment>
                 );
@@ -533,7 +690,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
           </ScrollView>
         </View>
 
-        {/* 3. What-If Hypothetical Banner (shown when testing hypothetical moves) */}
+        {/* 3. What-If Hypothetical Banner */}
         {inExplore ? (
           <View style={styles.whatIfBar}>
             <View style={styles.whatIfLeft}>
@@ -557,9 +714,9 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
           </View>
         ) : null}
 
-        {/* 4. Main Non-Scrolling Centered Board Area */}
+        {/* 4. Non-Scrolling Full-Screen Centered Board Stage */}
         <View style={styles.centerStage}>
-          {/* Opponent Row */}
+          {/* Opponent Row with Live Game Clock */}
           <View style={styles.playerRow}>
             <View style={styles.playerLeft}>
               <View
@@ -568,21 +725,46 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                   { backgroundColor: topPlayer.dotColor },
                 ]}
               />
-              <Text style={styles.playerName} numberOfLines={1}>
-                {topPlayer.name}
-              </Text>
-              {topPlayer.elo ? (
-                <Text style={styles.playerElo}>{topPlayer.elo}</Text>
-              ) : null}
+              <View style={styles.playerMetaCol}>
+                <View style={styles.playerNameLine}>
+                  <Text style={styles.playerName} numberOfLines={1}>
+                    {topPlayer.name}
+                  </Text>
+                  {topPlayer.elo ? (
+                    <Text style={styles.playerElo}>{topPlayer.elo}</Text>
+                  ) : null}
+                </View>
+                {topPlayer.captured.length > 0 || topPlayer.adv ? (
+                  <View style={styles.captureRow}>
+                    <Text style={styles.captureText} numberOfLines={1}>
+                      {topPlayer.captured.join('')}
+                    </Text>
+                    {topPlayer.adv ? (
+                      <Text style={styles.advText}>{topPlayer.adv}</Text>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
             </View>
-            <View style={styles.captureRow}>
-              <Text style={styles.captureText} numberOfLines={1}>
-                {topPlayer.captured.join('')}
-              </Text>
-              {topPlayer.adv ? (
-                <Text style={styles.advText}>{topPlayer.adv}</Text>
-              ) : null}
-            </View>
+            {topPlayer.clock ? (
+              <View
+                style={[
+                  styles.clockPill,
+                  topPlayer.isTurn && styles.clockPillActive,
+                  topPlayer.clockLow && styles.clockPillLow,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.clockText,
+                    topPlayer.isTurn && styles.clockTextActive,
+                    topPlayer.clockLow && styles.clockTextLow,
+                  ]}
+                >
+                  {topPlayer.clock}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {/* Edge-to-Edge Native Board + Slim Eval Bar */}
@@ -599,7 +781,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             onSquarePress={handleSquarePress}
           />
 
-          {/* Bottom Player Row */}
+          {/* Bottom Player Row with Live Game Clock */}
           <View style={styles.playerRow}>
             <View style={styles.playerLeft}>
               <View
@@ -608,24 +790,49 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                   { backgroundColor: bottomPlayer.dotColor },
                 ]}
               />
-              <Text style={styles.playerName} numberOfLines={1}>
-                {bottomPlayer.name}
-              </Text>
-              {bottomPlayer.elo ? (
-                <Text style={styles.playerElo}>{bottomPlayer.elo}</Text>
-              ) : null}
+              <View style={styles.playerMetaCol}>
+                <View style={styles.playerNameLine}>
+                  <Text style={styles.playerName} numberOfLines={1}>
+                    {bottomPlayer.name}
+                  </Text>
+                  {bottomPlayer.elo ? (
+                    <Text style={styles.playerElo}>{bottomPlayer.elo}</Text>
+                  ) : null}
+                </View>
+                {bottomPlayer.captured.length > 0 || bottomPlayer.adv ? (
+                  <View style={styles.captureRow}>
+                    <Text style={styles.captureText} numberOfLines={1}>
+                      {bottomPlayer.captured.join('')}
+                    </Text>
+                    {bottomPlayer.adv ? (
+                      <Text style={styles.advText}>{bottomPlayer.adv}</Text>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
             </View>
-            <View style={styles.captureRow}>
-              <Text style={styles.captureText} numberOfLines={1}>
-                {bottomPlayer.captured.join('')}
-              </Text>
-              {bottomPlayer.adv ? (
-                <Text style={styles.advText}>{bottomPlayer.adv}</Text>
-              ) : null}
-            </View>
+            {bottomPlayer.clock ? (
+              <View
+                style={[
+                  styles.clockPill,
+                  bottomPlayer.isTurn && styles.clockPillActive,
+                  bottomPlayer.clockLow && styles.clockPillLow,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.clockText,
+                    bottomPlayer.isTurn && styles.clockTextActive,
+                    bottomPlayer.clockLow && styles.clockTextLow,
+                  ]}
+                >
+                  {bottomPlayer.clock}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
-          {/* Compact 1-Line Live Engine Bar */}
+          {/* Compact 1-Line Live Engine & Move Quality Bar */}
           <Pressable
             onPress={() => setActiveSheet('engine')}
             style={styles.engineStrip}
@@ -639,6 +846,23 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                   : '…'}
               </Text>
             </View>
+            {activeMoveGrade && activeMoveGrade.symbol ? (
+              <View
+                style={[
+                  styles.qualityPill,
+                  { borderColor: activeMoveGrade.color },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.qualityPillText,
+                    { color: activeMoveGrade.color },
+                  ]}
+                >
+                  {activeMoveGrade.symbol} {activeMoveGrade.label}
+                </Text>
+              </View>
+            ) : null}
             <Text style={styles.engineBestText} numberOfLines={1}>
               {!engineEnabled
                 ? 'Engine off · Tap any piece to test moves'
@@ -652,7 +876,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
           </Pressable>
         </View>
 
-        {/* 5. Fixed Lichess-Style Bottom 5-Icon Navigation Bar */}
+        {/* 5. Fixed Bottom 5-Icon Navigation Bar */}
         <View style={styles.bottomBar}>
           <Pressable
             onPress={() => setActiveSheet('moves')}
@@ -714,7 +938,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
               <View style={styles.sheetHeader}>
                 <Text style={styles.sheetTitle}>
                   {activeSheet === 'moves'
-                    ? 'Move List'
+                    ? 'Move List & Quality'
                     : activeSheet === 'engine'
                     ? 'Stockfish Lines (Tap to test)'
                     : 'Analyzer Options'}
@@ -725,50 +949,105 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
               </View>
 
               {activeSheet === 'moves' && (
-                <ScrollView style={styles.sheetScroll}>
-                  {Array.from(
-                    { length: Math.ceil((plies.length - 1) / 2) },
-                    (_, rowIdx) => {
-                      const w = plies[rowIdx * 2 + 1];
-                      const b = plies[rowIdx * 2 + 2];
-                      return (
-                        <View key={rowIdx} style={styles.moveRow}>
-                          <Text style={styles.moveRowNum}>{rowIdx + 1}.</Text>
-                          <Pressable
-                            onPress={() => {
-                              jumpToPly(w.ply);
-                              setActiveSheet(null);
-                            }}
-                            style={[
-                              styles.moveCell,
-                              !inExplore && ply === w.ply && styles.moveCellActive,
-                            ]}
-                          >
-                            <Text style={styles.moveCellText}>{w.san}</Text>
-                          </Pressable>
-                          {b ? (
+                <>
+                  {reviewProgress ? (
+                    <Text style={styles.reviewStatusLine}>
+                      Analyzing move quality ({reviewProgress.done}/
+                      {reviewProgress.total})…
+                    </Text>
+                  ) : hasReviewGrades ? (
+                    <View style={styles.summaryRow}>
+                      <Text style={[styles.summaryPill, { color: '#34D399' }]}>
+                        ★ {reviewCounts.best} Best
+                      </Text>
+                      {reviewCounts.great > 0 && (
+                        <Text
+                          style={[styles.summaryPill, { color: '#38BDF8' }]}
+                        >
+                          ! {reviewCounts.great} Great
+                        </Text>
+                      )}
+                      <Text style={[styles.summaryPill, { color: '#FBBF24' }]}>
+                        ?! {reviewCounts.inaccuracy}
+                      </Text>
+                      <Text style={[styles.summaryPill, { color: '#FB923C' }]}>
+                        ? {reviewCounts.mistake}
+                      </Text>
+                      <Text style={[styles.summaryPill, { color: '#FB7185' }]}>
+                        ?? {reviewCounts.blunder}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <ScrollView style={styles.sheetScroll}>
+                    {Array.from(
+                      { length: Math.ceil((plies.length - 1) / 2) },
+                      (_, rowIdx) => {
+                        const w = plies[rowIdx * 2 + 1];
+                        const b = plies[rowIdx * 2 + 2];
+                        const wQ = reviewGrades[w.ply];
+                        const bQ = b ? reviewGrades[b.ply] : null;
+                        return (
+                          <View key={rowIdx} style={styles.moveRow}>
+                            <Text style={styles.moveRowNum}>{rowIdx + 1}.</Text>
                             <Pressable
                               onPress={() => {
-                                jumpToPly(b.ply);
+                                jumpToPly(w.ply);
                                 setActiveSheet(null);
                               }}
                               style={[
                                 styles.moveCell,
                                 !inExplore &&
-                                  ply === b.ply &&
+                                  ply === w.ply &&
                                   styles.moveCellActive,
                               ]}
                             >
-                              <Text style={styles.moveCellText}>{b.san}</Text>
+                              <Text style={styles.moveCellText}>{w.san}</Text>
+                              {wQ && wQ.symbol ? (
+                                <Text
+                                  style={[
+                                    styles.moveCellGrade,
+                                    { color: wQ.color },
+                                  ]}
+                                >
+                                  {wQ.symbol}
+                                </Text>
+                              ) : null}
                             </Pressable>
-                          ) : (
-                            <View style={styles.moveCell} />
-                          )}
-                        </View>
-                      );
-                    }
-                  )}
-                </ScrollView>
+                            {b ? (
+                              <Pressable
+                                onPress={() => {
+                                  jumpToPly(b.ply);
+                                  setActiveSheet(null);
+                                }}
+                                style={[
+                                  styles.moveCell,
+                                  !inExplore &&
+                                    ply === b.ply &&
+                                    styles.moveCellActive,
+                                ]}
+                              >
+                                <Text style={styles.moveCellText}>{b.san}</Text>
+                                {bQ && bQ.symbol ? (
+                                  <Text
+                                    style={[
+                                      styles.moveCellGrade,
+                                      { color: bQ.color },
+                                    ]}
+                                  >
+                                    {bQ.symbol}
+                                  </Text>
+                                ) : null}
+                              </Pressable>
+                            ) : (
+                              <View style={styles.moveCell} />
+                            )}
+                          </View>
+                        );
+                      }
+                    )}
+                  </ScrollView>
+                </>
               )}
 
               {activeSheet === 'engine' && (
@@ -816,7 +1095,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                 <View style={styles.sheetBody}>
                   <Text style={styles.toolLabel}>Board Theme</Text>
                   <View style={styles.themeRow}>
-                    {(['wood', 'slate', 'green'] as BoardThemeKey[]).map(
+                    {(['slate', 'wood', 'green'] as BoardThemeKey[]).map(
                       (k) => (
                         <Pressable
                           key={k}
@@ -880,7 +1159,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#121210',
+    backgroundColor: '#0B0F14',
   },
   topBar: {
     flexDirection: 'row',
@@ -888,6 +1167,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 8,
     paddingVertical: 6,
+    backgroundColor: '#0B0F14',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.12)',
   },
   topIconBtn: {
     width: 40,
@@ -910,7 +1192,23 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     marginTop: 1,
   },
+  reviewChip: {
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginRight: 4,
+  },
+  reviewChipText: {
+    color: '#34D399',
+    fontSize: 10.5,
+    fontWeight: '700',
+    fontFamily: 'monospace',
+  },
   tapeWrap: {
+    backgroundColor: '#111822',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(148, 163, 184, 0.14)',
     paddingVertical: 5,
@@ -932,12 +1230,17 @@ const styles = StyleSheet.create({
     marginRight: 2,
   },
   tapeMoveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
     paddingHorizontal: 6,
     paddingVertical: 3,
     borderRadius: 6,
   },
   tapeMoveBtnActive: {
-    backgroundColor: 'rgba(251, 191, 36, 0.2)',
+    backgroundColor: 'rgba(16, 185, 129, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.45)',
   },
   tapeMoveText: {
     color: '#CBD5E1',
@@ -945,8 +1248,12 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   tapeMoveTextActive: {
-    color: '#FBBF24',
+    color: '#34D399',
     fontWeight: '800',
+  },
+  tapeGradeSym: {
+    fontSize: 10.5,
+    fontWeight: '900',
   },
   whatIfBar: {
     flexDirection: 'row',
@@ -1007,13 +1314,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 8,
+    gap: 10,
   },
   playerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     flex: 1,
+    minWidth: 0,
+  },
+  playerMetaCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  playerNameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   playerDot: {
     width: 9,
@@ -1035,15 +1353,46 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    marginTop: 1,
   },
   captureText: {
     color: '#94A3B8',
-    fontSize: 12,
+    fontSize: 11.5,
   },
   advText: {
     color: '#CBD5E1',
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
+  },
+  clockPill: {
+    backgroundColor: '#111822',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    minWidth: 64,
+    alignItems: 'center',
+  },
+  clockPillActive: {
+    backgroundColor: '#161F2C',
+    borderColor: 'rgba(52, 211, 153, 0.5)',
+  },
+  clockPillLow: {
+    backgroundColor: 'rgba(159, 18, 57, 0.35)',
+    borderColor: 'rgba(251, 113, 133, 0.55)',
+  },
+  clockText: {
+    color: '#94A3B8',
+    fontSize: 14.5,
+    fontWeight: '700',
+    fontFamily: 'monospace',
+  },
+  clockTextActive: {
+    color: '#F8FAFC',
+  },
+  clockTextLow: {
+    color: '#FDA4AF',
   },
   engineStrip: {
     flexDirection: 'row',
@@ -1054,12 +1403,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: 'rgba(30, 41, 59, 0.55)',
+    backgroundColor: '#111822',
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.14)',
+    borderColor: 'rgba(148, 163, 184, 0.16)',
   },
   engineBadge: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#F1F5F9',
     borderRadius: 5,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -1067,10 +1416,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   engineBadgeText: {
-    color: '#0F172A',
+    color: '#0B0F14',
     fontSize: 11,
     fontWeight: '800',
     fontFamily: 'monospace',
+  },
+  qualityPill: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+  },
+  qualityPillText: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   engineBestText: {
     flex: 1,
@@ -1088,10 +1448,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-around',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(148, 163, 184, 0.12)',
+    borderTopColor: 'rgba(148, 163, 184, 0.14)',
     paddingVertical: 6,
     paddingHorizontal: 6,
-    backgroundColor: '#121210',
+    backgroundColor: '#111822',
   },
   bottomBtn: {
     flex: 1,
@@ -1102,17 +1462,17 @@ const styles = StyleSheet.create({
   },
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
     justifyContent: 'flex-end',
   },
   sheetCard: {
-    backgroundColor: '#161B22',
+    backgroundColor: '#111822',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     borderTopWidth: 1,
     borderColor: 'rgba(148, 163, 184, 0.2)',
     padding: 18,
-    maxHeight: '60%',
+    maxHeight: '64%',
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -1124,6 +1484,30 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontSize: 16,
     fontWeight: '800',
+  },
+  reviewStatusLine: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 10,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.14)',
+  },
+  summaryPill: {
+    fontSize: 12,
+    fontWeight: '800',
+    backgroundColor: '#161F2C',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
   sheetScroll: {
     maxHeight: 320,
@@ -1150,12 +1534,15 @@ const styles = StyleSheet.create({
   },
   moveCell: {
     flex: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
     borderRadius: 6,
   },
   moveCellActive: {
-    backgroundColor: 'rgba(251, 191, 36, 0.2)',
+    backgroundColor: 'rgba(16, 185, 129, 0.22)',
   },
   moveCellText: {
     color: '#E2E8F0',
@@ -1163,11 +1550,16 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontWeight: '600',
   },
+  moveCellGrade: {
+    fontSize: 12,
+    fontWeight: '900',
+    marginLeft: 6,
+  },
   engineLineRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(30, 41, 59, 0.7)',
+    backgroundColor: '#161F2C',
     padding: 10,
     borderRadius: 10,
   },
@@ -1200,13 +1592,13 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#161F2C',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: 'rgba(148, 163, 184, 0.2)',
   },
   themePillActive: {
-    borderColor: '#34D399',
+    borderColor: '#10B981',
     backgroundColor: 'rgba(16, 185, 129, 0.16)',
   },
   themePillText: {
@@ -1215,7 +1607,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   toolBtn: {
-    backgroundColor: '#1E293B',
+    backgroundColor: '#161F2C',
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
