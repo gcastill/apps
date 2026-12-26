@@ -32,6 +32,7 @@ import {
   exportFilteredCsv
 } from './utils.js';
 import { StockfishEngine, scanGameWithStockfish } from './engine.js';
+import { detectBookPlyDepthAsync } from './opening-book.js';
 import {
   syncAllAccounts,
   enableSampleMode,
@@ -706,6 +707,19 @@ if (typeof window !== 'undefined') {
       });
       if (runId !== nativeReviewRunId || !evals || evals.length !== cappedFens.length) return;
 
+      // Detect opening book moves using the Lichess Masters + local opening book
+      let bookDepth = 0;
+      try {
+        const bookPositions = cappedFens.map((fen, idx) => ({
+          fen,
+          san: Array.isArray(movesUci) ? movesUci[idx] || '' : ''
+        }));
+        bookDepth = await detectBookPlyDepthAsync(bookPositions);
+      } catch (e) {
+        bookDepth = 0;
+      }
+      if (runId !== nativeReviewRunId) return;
+
       const toMoverCp = (ev, isWhite) => {
         if (!ev) return 0;
         if (ev.mate !== null && ev.mate !== undefined) {
@@ -733,22 +747,27 @@ if (typeof window !== 'undefined') {
         let label = 'Good';
         let color = '#94A3B8';
 
-        if (cpLoss >= 220 || (beforeCp > -300 && afterCp <= -8000)) {
+        if (i <= bookDepth && cpLoss < 180) {
+          grade = 'book';
+          symbol = '📖';
+          label = 'Book';
+          color = '#D6B88D';
+        } else if (cpLoss >= 220 || (beforeCp > -300 && afterCp <= -8000)) {
           grade = 'blunder';
           symbol = '??';
           label = 'Blunder';
           color = '#FB7185';
-        } else if (cpLoss >= 110) {
+        } else if (cpLoss >= 120) {
           grade = 'mistake';
           symbol = '?';
           label = 'Mistake';
           color = '#FB923C';
-        } else if (cpLoss >= 55) {
+        } else if (cpLoss >= 70) {
           grade = 'inaccuracy';
           symbol = '?!';
           label = 'Inaccuracy';
           color = '#FBBF24';
-        } else if (isBest || cpLoss <= 12) {
+        } else if (isBest || cpLoss <= 15) {
           if (beforeCp < 120 && afterCp - beforeCp >= 120) {
             grade = 'great';
             symbol = '!';

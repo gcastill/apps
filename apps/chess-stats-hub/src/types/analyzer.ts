@@ -1,6 +1,7 @@
 export type BoardThemeKey = 'slate' | 'wood' | 'green';
 
 export type MoveGradeKey =
+  | 'book'
   | 'brilliant'
   | 'great'
   | 'best'
