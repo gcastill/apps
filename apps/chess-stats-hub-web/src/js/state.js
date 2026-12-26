@@ -56,7 +56,7 @@ export const state = {
   settings: {
     monthsToFetch: 3,
     zenMode: false,
-    activeTab: 'overview',
+    activeTab: 'today',
     wdlPeriod: 'week',
     wdlMode: 'count',
     wdlMinGames: 1,

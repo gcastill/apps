@@ -108,7 +108,7 @@ function ChessStatsHubShell() {
 
   const [uiState, setUiState] = useState<NativeUiState>({
     authenticated: false,
-    activeTab: 'overview',
+    activeTab: 'today',
     zenMode: false,
     syncing: false,
     monthsToFetch: 3,
