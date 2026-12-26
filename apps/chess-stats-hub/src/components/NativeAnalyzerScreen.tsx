@@ -865,10 +865,10 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             ) : null}
             <Text style={styles.engineBestText} numberOfLines={1}>
               {!engineEnabled
-                ? 'Engine off · Tap any piece to test moves'
+                ? 'Engine paused'
                 : topEngineLine
                 ? `Best: ${topEngineLine}`
-                : 'Tap any piece to test a hypothetical move'}
+                : 'Evaluating…'}
             </Text>
             {matchingEval && matchingEval.depth > 0 ? (
               <Text style={styles.engineDepth}>d{matchingEval.depth}</Text>

@@ -887,9 +887,7 @@ function renderEngineLines(evalData) {
   const quickBestEl = document.getElementById('an-quick-best-line');
   if (quickBestEl && evalData.lines[0]) {
     const topSan = uciPvToSan(evalData.fen, evalData.lines[0].pv, 4);
-    quickBestEl.textContent = topSan
-      ? `Best: ${topSan}`
-      : 'Tap or drag any piece to test a move';
+    quickBestEl.textContent = topSan ? `Best: ${topSan}` : 'Evaluating…';
   }
 
   container.innerHTML = evalData.lines
