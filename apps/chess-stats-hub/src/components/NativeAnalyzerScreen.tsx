@@ -30,7 +30,8 @@ interface NativeAnalyzerScreenProps {
   onRequestReview: (
     gameId: string,
     fens: string[],
-    movesUci: Array<string | null>
+    movesUci: Array<string | null>,
+    force?: boolean
   ) => void;
   onClose: () => void;
 }
@@ -1146,6 +1147,20 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                   >
                     <Text style={styles.toolBtnText}>Jump to Start</Text>
                   </Pressable>
+
+                  {plies.length >= 2 && (
+                    <Pressable
+                      onPress={() => {
+                        const fens = plies.map((p) => p.fen);
+                        const movesUci = plies.map((p) => p.uci);
+                        onRequestReview(game.id, fens, movesUci, true);
+                        setActiveSheet(null);
+                      }}
+                      style={styles.toolBtn}
+                    >
+                      <Text style={styles.toolBtnText}>Re-analyze Game</Text>
+                    </Pressable>
+                  )}
                 </View>
               )}
             </Pressable>

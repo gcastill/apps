@@ -33,6 +33,11 @@ import {
   type WebViewNavigation,
 } from 'react-native-webview';
 import { NativeAnalyzerScreen } from './src/components/NativeAnalyzerScreen';
+import {
+  clearCachedReview,
+  getCachedReview,
+  saveCachedReview,
+} from './src/services/reviewCache';
 import type {
   MoveQualityInfo,
   NativeAnalyzerGame,
@@ -122,6 +127,7 @@ function ChessStatsHubShell() {
   >({});
   const [nativeReviewProgress, setNativeReviewProgress] =
     useState<NativeReviewProgress | null>(null);
+  const activeReviewGameIdRef = useRef<string | null>(null);
 
   const [uiState, setUiState] = useState<NativeUiState>({
     authenticated: false,
@@ -260,20 +266,50 @@ function ChessStatsHubShell() {
           deliverNativeSession(null, errMsg);
         }
       } else if (msg?.type === 'OPEN_NATIVE_ANALYZER' && msg?.game) {
+        const nextGame = msg.game as NativeAnalyzerGame;
+        activeReviewGameIdRef.current = nextGame.id;
         setNativeEvalData(null);
-        setNativeReviewGrades({});
         setNativeReviewProgress(null);
-        setNativeAnalyzerGame(msg.game as NativeAnalyzerGame);
+        setNativeReviewGrades({});
+        setNativeAnalyzerGame(nextGame);
+        getCachedReview(nextGame.id).then((cached) => {
+          if (cached && activeReviewGameIdRef.current === nextGame.id) {
+            setNativeReviewGrades(cached);
+            setNativeReviewProgress(null);
+          }
+        });
       } else if (msg?.type === 'NATIVE_EVAL' && msg?.evalData) {
         setNativeEvalData(msg.evalData as NativeEvalData);
       } else if (msg?.type === 'NATIVE_REVIEW_PROGRESS') {
-        setNativeReviewProgress({
-          done: Number(msg.done) || 0,
-          total: Number(msg.total) || 0,
-        });
+        const msgGameId =
+          typeof msg.gameId === 'string' ? msg.gameId : null;
+        if (
+          !msgGameId ||
+          !activeReviewGameIdRef.current ||
+          msgGameId === activeReviewGameIdRef.current
+        ) {
+          setNativeReviewProgress({
+            done: Number(msg.done) || 0,
+            total: Number(msg.total) || 0,
+          });
+        }
       } else if (msg?.type === 'NATIVE_REVIEW_DONE' && msg?.grades) {
-        setNativeReviewGrades(msg.grades as Record<number, MoveQualityInfo>);
-        setNativeReviewProgress(null);
+        const grades = msg.grades as Record<number, MoveQualityInfo>;
+        const doneGameId =
+          typeof msg.gameId === 'string' && msg.gameId
+            ? msg.gameId
+            : activeReviewGameIdRef.current;
+        if (doneGameId) {
+          saveCachedReview(doneGameId, grades);
+        }
+        if (
+          !doneGameId ||
+          !activeReviewGameIdRef.current ||
+          doneGameId === activeReviewGameIdRef.current
+        ) {
+          setNativeReviewGrades(grades);
+          setNativeReviewProgress(null);
+        }
       } else if (msg?.type === 'GOOGLE_SIGN_OUT') {
         await signOutCloud();
         setInitialSession(null);
@@ -297,7 +333,28 @@ function ChessStatsHubShell() {
   }, [callBridge]);
 
   const handleRequestNativeReview = useCallback(
-    (gameId: string, fens: string[], movesUci: Array<string | null>) => {
+    async (
+      gameId: string,
+      fens: string[],
+      movesUci: Array<string | null>,
+      force = false
+    ) => {
+      if (!force) {
+        const cached = await getCachedReview(gameId);
+        if (cached) {
+          if (activeReviewGameIdRef.current === gameId) {
+            setNativeReviewGrades(cached);
+            setNativeReviewProgress(null);
+          }
+          return;
+        }
+      } else {
+        await clearCachedReview(gameId);
+        if (activeReviewGameIdRef.current === gameId) {
+          setNativeReviewGrades({});
+        }
+      }
+      if (activeReviewGameIdRef.current !== gameId) return;
       callBridge(
         `window.__chessHubBridge.reviewNativeGame(${JSON.stringify(gameId)}, ${JSON.stringify(fens)}, ${JSON.stringify(movesUci)});`
       );
@@ -306,6 +363,7 @@ function ChessStatsHubShell() {
   );
 
   const handleCloseNativeAnalyzer = useCallback(() => {
+    activeReviewGameIdRef.current = null;
     callBridge('window.__chessHubBridge.stopNativeEval();');
     setNativeAnalyzerGame(null);
     setNativeEvalData(null);
