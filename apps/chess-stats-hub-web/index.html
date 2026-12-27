@@ -195,6 +195,10 @@
             <i data-lucide="list" class="w-4 h-4"></i>
             <span>Game Log</span>
           </button>
+          <button type="button" role="tab" data-tab="vs" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
+            <i data-lucide="swords" class="w-4 h-4"></i>
+            <span>Vs</span>
+          </button>
           <button type="button" role="tab" data-tab="analyzer" aria-selected="false" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:text-white transition cursor-pointer">
             <i data-lucide="grid-3x3" class="w-4 h-4"></i>
             <span>Game Analyzer</span>
@@ -915,6 +919,44 @@
         </div>
       </div>
     </div>
+    <!-- TAB: VS / FREQUENT OPPONENTS -->
+    <div id="tab-vs" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- Left: Frequent Opponents List -->
+        <div class="lg:col-span-4 glass-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="swords" class="w-4 h-4 text-emerald-400"></i>
+              <h3 class="text-sm font-bold text-white">Frequent Opponents</h3>
+            </div>
+            <span id="vs-rivals-count" class="text-[11px] font-mono text-slate-400">0 opponents</span>
+          </div>
+
+          <input id="vs-search-input" type="search" placeholder="Search opponent username…" class="w-full bg-board-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+
+          <div class="flex items-center gap-2">
+            <select id="vs-min-games-select" class="flex-1 bg-board-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none cursor-pointer">
+              <option value="2" selected class="bg-slate-900">2+ games</option>
+              <option value="3" class="bg-slate-900">3+ games</option>
+              <option value="5" class="bg-slate-900">5+ games</option>
+              <option value="1" class="bg-slate-900">All opponents</option>
+            </select>
+            <select id="vs-sort-select" class="flex-1 bg-board-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none cursor-pointer">
+              <option value="games" selected class="bg-slate-900">Most Played</option>
+              <option value="recent" class="bg-slate-900">Most Recent</option>
+              <option value="best" class="bg-slate-900">Best Score %</option>
+              <option value="toughest" class="bg-slate-900">Toughest</option>
+            </select>
+          </div>
+
+          <div id="vs-rivals-list" class="space-y-2 max-h-[620px] overflow-y-auto scrollbar-thin pr-1"></div>
+        </div>
+
+        <!-- Right: Head-to-Head Matchup & AI Scouting -->
+        <div id="vs-detail-panel" class="lg:col-span-8"></div>
+      </div>
+    </div>
+
     <!-- TAB 5: GAME ANALYZER (CHESSGROUND + CHESS.JS + STOCKFISH + SQUARE CONTROL) -->
     <div id="tab-analyzer" data-mobile-subtab="none" data-show-overlay="false" class="hidden space-y-2 lg:space-y-3">
       <!-- Slim Focused Game Top Bar (Lichess-style, zero dashboard clutter) -->

@@ -8,6 +8,7 @@ import {
   GEMINI_MODEL,
   generateDailyChessCoach,
   generateGameChessCoach,
+  generateRivalChessCoach,
   generateWeeklyChessCoach,
   generateWorkoutCoach,
 } from './gemini';
@@ -885,6 +886,93 @@ export async function handler(
         coaching,
         cached: false,
         date: dateStr,
+        model: GEMINI_MODEL,
+        createdAt: saved.rows[0]?.created_at ?? new Date().toISOString(),
+      });
+    }
+
+    // GET /ai/chess-rival?opponent=... — Return persisted head-to-head scouting report (0 Gemini calls)
+    if (method === 'GET' && rawPath === '/ai/chess-rival') {
+      const rawOpp = event.queryStringParameters?.opponent?.trim().toLowerCase().slice(0, 80);
+      if (!rawOpp) {
+        return jsonResponse(400, { error: 'Missing opponent query parameter' });
+      }
+      const insightKey = `rival:v1:${rawOpp}`;
+      const existing = await query<AiInsightRow>(
+        `SELECT insight_key, kind, model, payload, created_at
+         FROM ai_insights
+         WHERE user_id = $1 AND insight_key = $2`,
+        [user.userId, insightKey]
+      );
+      if (existing.rows.length === 0) {
+        return jsonResponse(200, { coaching: null, cached: false });
+      }
+      const row = existing.rows[0];
+      return jsonResponse(200, {
+        coaching: row.payload,
+        cached: true,
+        model: row.model,
+        createdAt: row.created_at,
+      });
+    }
+
+    // POST /ai/chess-rival — Head-to-head AI scouting report against a frequent opponent
+    if (method === 'POST' && rawPath === '/ai/chess-rival') {
+      const body = parseJsonBody<Record<string, unknown>>(event.body);
+      if (!body || typeof body.opponent !== 'string' || !body.opponent.trim()) {
+        return jsonResponse(400, { error: 'Missing opponent in request body' });
+      }
+      const normOpp = body.opponent.trim().toLowerCase().slice(0, 80);
+      const insightKey = `rival:v1:${normOpp}`;
+      const forceRefresh = body.forceRefresh === true;
+
+      if (!forceRefresh) {
+        const existing = await query<AiInsightRow>(
+          `SELECT insight_key, kind, model, payload, created_at
+           FROM ai_insights
+           WHERE user_id = $1 AND insight_key = $2`,
+          [user.userId, insightKey]
+        );
+        if (existing.rows.length > 0) {
+          const row = existing.rows[0];
+          return jsonResponse(200, {
+            coaching: row.payload,
+            cached: true,
+            model: row.model,
+            createdAt: row.created_at,
+          });
+        }
+      }
+
+      const recentCount = await query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt
+         FROM ai_insights
+         WHERE user_id = $1
+           AND kind = 'chess_rival'
+           AND created_at >= NOW() - INTERVAL '24 hours'`,
+        [user.userId]
+      );
+      if (Number(recentCount.rows[0]?.cnt ?? 0) >= MAX_NEW_GAME_COACH_PER_24H) {
+        return jsonResponse(429, {
+          error: `Daily rival scouting limit reached (${MAX_NEW_GAME_COACH_PER_24H}/day). Saved scouting reports remain available anytime.`,
+        });
+      }
+
+      const coaching = await generateRivalChessCoach(body);
+      await upsertUser(user);
+      const saved = await query<{ created_at: string }>(
+        `INSERT INTO ai_insights (user_id, insight_key, kind, model, payload, created_at)
+         VALUES ($1, $2, 'chess_rival', $3, $4::jsonb, NOW())
+         ON CONFLICT (user_id, insight_key) DO UPDATE SET
+           model = EXCLUDED.model,
+           payload = EXCLUDED.payload,
+           created_at = NOW()
+         RETURNING created_at`,
+        [user.userId, insightKey, GEMINI_MODEL, JSON.stringify(coaching)]
+      );
+      return jsonResponse(200, {
+        coaching,
+        cached: false,
         model: GEMINI_MODEL,
         createdAt: saved.rows[0]?.created_at ?? new Date().toISOString(),
       });

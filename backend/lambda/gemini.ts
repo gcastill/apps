@@ -130,6 +130,22 @@ export interface GameCoachResponse {
   takeaway: string;
 }
 
+export interface RivalCoachResponse {
+  headline: string;
+  verdict: string;
+  opponentHabits: string[];
+  yourLeaks: string[];
+  gamePlanWhite: string;
+  gamePlanBlack: string;
+  keyExamples: Array<{
+    title: string;
+    note: string;
+    gameId?: string;
+    ply?: number;
+    moveLabel?: string;
+  }>;
+}
+
 export async function generateWeeklyChessCoach(
   payload: unknown
 ): Promise<WeeklyCoachResponse> {
@@ -331,6 +347,69 @@ export async function generateGameChessCoach(
   }
 
   return result;
+}
+
+export async function generateRivalChessCoach(
+  payload: unknown
+): Promise<RivalCoachResponse> {
+  const systemInstruction = [
+    'You are a sharp, practical chess coach preparing a head-to-head scouting report against a frequent opponent.',
+    'Analyze the player’s actual record, openings, color splits (White vs Black), time-control results, terminations, and real move sequences from their head-to-head games.',
+    'Identify specific recurring habits the opponent repeats, the player’s biggest leaks in this matchup, and a concrete game plan for both White and Black next time they play.',
+    'Whenever you cite a concrete moment in `keyExamples`, ALWAYS use the exact `gameId`, exact 1-based `ply` from that game’s `plies` list, and `moveLabel` (e.g. "11... Nxe4") so the user can click straight into that position on the board.',
+    'Never invent games, openings, ratings, or moves not present in the input. Keep every point punchy and actionable.',
+  ].join(' ');
+
+  const userPrompt = `Prepare a head-to-head scouting report for this matchup:\n\n${JSON.stringify(
+    payload
+  )}`;
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      headline: { type: 'STRING' },
+      verdict: { type: 'STRING' },
+      opponentHabits: {
+        type: 'ARRAY',
+        items: { type: 'STRING' },
+      },
+      yourLeaks: {
+        type: 'ARRAY',
+        items: { type: 'STRING' },
+      },
+      gamePlanWhite: { type: 'STRING' },
+      gamePlanBlack: { type: 'STRING' },
+      keyExamples: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            note: { type: 'STRING' },
+            gameId: { type: 'STRING' },
+            ply: { type: 'INTEGER' },
+            moveLabel: { type: 'STRING' },
+          },
+          required: ['title', 'note'],
+        },
+      },
+    },
+    required: [
+      'headline',
+      'verdict',
+      'opponentHabits',
+      'yourLeaks',
+      'gamePlanWhite',
+      'gamePlanBlack',
+      'keyExamples',
+    ],
+  };
+
+  return callGeminiJson<RivalCoachResponse>(
+    systemInstruction,
+    userPrompt,
+    schema
+  );
 }
 
 export interface WorkoutCoachResponse {

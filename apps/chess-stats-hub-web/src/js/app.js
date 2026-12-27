@@ -70,6 +70,7 @@ import {
 } from './analyzer-ui.js';
 import { bindAiCoachEvents, loadSavedWeeklyCoach } from './ai-coach.js';
 import { bindTodayTabEvents, renderTodayTab } from './daily-view.js';
+import { renderVsTab } from './vs-view.js';
 
 function notifyNativeUiState() {
   if (typeof window === 'undefined' || !window.ReactNativeWebView) return;
@@ -150,7 +151,7 @@ function renderAll() {
     zenLabel.textContent = state.settings.zenMode ? 'Zen: On' : 'Zen Mode';
   }
 
-  const tabs = ['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'];
+  const tabs = ['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'vs', 'analyzer'];
   tabs.forEach((t) => {
     const panel = document.getElementById(`tab-${t}`);
     if (panel) panel.classList.toggle('hidden', state.settings.activeTab !== t);
@@ -174,6 +175,7 @@ function renderAll() {
   else if (state.settings.activeTab === 'openings') renderOpeningsTab(games);
   else if (state.settings.activeTab === 'timetilt') renderTimeTiltTab(games);
   else if (state.settings.activeTab === 'games') renderGamesTab(games);
+  else if (state.settings.activeTab === 'vs') renderVsTab();
   else if (state.settings.activeTab === 'analyzer') renderAnalyzerTab();
 
   notifyNativeUiState();
@@ -901,7 +903,7 @@ if (typeof window !== 'undefined') {
       }
     },
     switchTab(tab) {
-      if (!['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(tab)) return;
+      if (!['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'vs', 'analyzer'].includes(tab)) return;
       state.settings.activeTab = tab;
       renderAll();
       window.scrollTo({ top: 0, behavior: 'instant' });

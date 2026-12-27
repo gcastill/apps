@@ -377,6 +377,20 @@ export async function requestDailyAiCoach(payload) {
   });
 }
 
+export async function fetchSavedRivalAiCoach(opponent) {
+  if (!opponent) return null;
+  return authedApiFetch(`/ai/chess-rival?opponent=${encodeURIComponent(opponent)}`, {
+    method: 'GET'
+  });
+}
+
+export async function requestRivalAiCoach(payload) {
+  return authedApiFetch('/ai/chess-rival', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function signOutCloud() {
   if (saveTimer) {
     clearTimeout(saveTimer);

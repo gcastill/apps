@@ -48,7 +48,7 @@ const APP_ORIGIN = 'https://chess-stats-hub.twistedmixes.workers.dev';
 const APP_URL = `${APP_ORIGIN}/?app=1`;
 const WEB_SESSION_STORAGE_KEY = 'chess_stats_hub_cloud_session_v1';
 
-type WebTabKey = 'today' | 'overview' | 'coach' | 'openings' | 'timetilt' | 'games' | 'analyzer';
+type WebTabKey = 'today' | 'overview' | 'coach' | 'openings' | 'timetilt' | 'games' | 'vs' | 'analyzer';
 
 interface ConnectedAccountSummary {
   id: string;
@@ -92,7 +92,7 @@ const TABS: Array<{
   { key: 'today', label: 'Today', icon: 'today' },
   { key: 'overview', label: 'Overview', icon: 'stats-chart' },
   { key: 'openings', label: 'Openings', icon: 'book' },
-  { key: 'timetilt', label: 'Tilt', icon: 'timer' },
+  { key: 'vs', label: 'Vs', icon: 'people' },
   { key: 'games', label: 'Games', icon: 'list' },
   { key: 'analyzer', label: 'Analyzer', icon: 'grid' },
 ];
@@ -236,7 +236,7 @@ function ChessStatsHubShell() {
               : prev.authenticated,
           activeTab:
             typeof msg?.activeTab === 'string' &&
-            ['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'analyzer'].includes(
+            ['today', 'overview', 'coach', 'openings', 'timetilt', 'games', 'vs', 'analyzer'].includes(
               msg.activeTab
             )
               ? (msg.activeTab as WebTabKey)
