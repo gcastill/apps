@@ -152,6 +152,7 @@ export function setAnalyzerCoachMoments(moments) {
     ? [...moments].sort((a, b) => (Number(a?.ply) || 0) - (Number(b?.ply) || 0))
     : [];
   renderBoardCoachStrip();
+  renderAnalyzerMoveList();
 }
 
 function renderBoardCoachStrip() {
@@ -1313,6 +1314,17 @@ export function renderAnalyzerMoveList() {
 
   const positions = an.analysis.positions;
   const revMap = an.reviewByPly || {};
+  const momentMap = {};
+  (an.coachMoments || []).forEach((m) => {
+    if (m && typeof m.ply === 'number') momentMap[m.ply] = m;
+  });
+  const momentAccent = {
+    blunder: { border: 'border-l-2 border-rose-400', bg: 'bg-rose-500/10', dot: 'text-rose-400' },
+    mistake: { border: 'border-l-2 border-amber-400', bg: 'bg-amber-500/10', dot: 'text-amber-400' },
+    inaccuracy: { border: 'border-l-2 border-sky-400', bg: 'bg-sky-500/10', dot: 'text-sky-400' },
+    turning_point: { border: 'border-l-2 border-violet-400', bg: 'bg-violet-500/10', dot: 'text-violet-400' },
+    brilliant: { border: 'border-l-2 border-emerald-400', bg: 'bg-emerald-500/10', dot: 'text-emerald-400' }
+  };
   const rows = [];
 
   const buildInlineVariationRow = () => {
@@ -1344,11 +1356,25 @@ export function renderAnalyzerMoveList() {
 
   const renderMoveBtn = (pos, isActive) => {
     const rev = revMap[pos.ply];
-    const badge =
+    const moment = momentMap[pos.ply];
+    const mStyle = moment ? momentAccent[moment.tag] || momentAccent.turning_point : null;
+    const gradeBadge =
       rev && rev.grade !== 'good'
-        ? `<span class="text-[10px] ml-1 shrink-0 ${rev.badgeCls}" title="${escapeHtml(rev.label)}">${rev.symbol}</span>`
+        ? `<span class="text-[10px] shrink-0 ${rev.badgeCls}" title="${escapeHtml(rev.label)}">${rev.symbol}</span>`
         : '';
-    return `<button type="button" data-an-ply="${pos.ply}" class="flex items-center justify-between gap-1 text-left px-2 py-1 rounded font-mono transition cursor-pointer ${isActive ? 'bg-emerald-500/25 text-emerald-200 font-semibold ring-1 ring-emerald-500/40' : 'text-slate-200 hover:bg-slate-800/80'}"><span class="truncate">${escapeHtml(pos.san)}</span>${badge}</button>`;
+    const insightBadge = moment
+      ? `<span class="text-[10px] font-bold shrink-0 ${mStyle.dot}" title="AI Insight: ${escapeHtml(moment.title || '')}">✦</span>`
+      : '';
+    const badges =
+      gradeBadge || insightBadge
+        ? `<span class="inline-flex items-center gap-1 ml-1 shrink-0">${gradeBadge}${insightBadge}</span>`
+        : '';
+    const stateCls = isActive
+      ? 'bg-emerald-500/25 text-emerald-200 font-semibold ring-1 ring-emerald-500/40'
+      : moment
+        ? `${mStyle.border} ${mStyle.bg} text-slate-100 hover:bg-slate-800/80`
+        : 'text-slate-200 hover:bg-slate-800/80';
+    return `<button type="button" data-an-ply="${pos.ply}" class="flex items-center justify-between gap-1 text-left px-2 py-1 rounded font-mono transition cursor-pointer ${stateCls}"><span class="truncate">${escapeHtml(pos.san)}</span>${badges}</button>`;
   };
 
   for (let i = 1; i < positions.length; i += 2) {
@@ -1376,6 +1402,8 @@ export function renderAnalyzerMoveList() {
     rows.length > 0
       ? rows.join('')
       : `<div class="py-4 text-center text-xs text-slate-500">No moves loaded.</div>`;
+
+  window.dispatchEvent(new CustomEvent('chesshub:analyzer-ply-changed', { detail: { ply: an.ply } }));
 
   el.querySelectorAll('[data-an-ply]').forEach((btn) => {
     btn.addEventListener('click', () => {

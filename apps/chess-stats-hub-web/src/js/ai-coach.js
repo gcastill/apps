@@ -38,6 +38,7 @@ import { detectBookPlyDepthAsync } from './opening-book.js';
 let weeklyBusy = false;
 let gameBusy = false;
 const gameCoachCache = new Map();
+let activeCoachRes = null;
 
 function extractNumberedPliesFromPgn(pgn, maxPlies = 80) {
   if (!pgn || typeof pgn !== 'string') return [];
@@ -546,9 +547,28 @@ function buildCurrentGamePayload() {
 function renderGameCoachResult(res) {
   const coaching = res?.coaching || res;
   if (!coaching) return;
+  activeCoachRes = res;
   setAnalyzerCoachMoments(coaching.keyMoments || []);
+  renderContextualCoachPanel();
+}
+
+function renderContextualCoachPanel() {
   const body = document.getElementById('ai-game-body');
-  if (!body) return;
+  if (!body || !activeCoachRes) return;
+  const coaching = activeCoachRes?.coaching || activeCoachRes;
+  if (!coaching) return;
+
+  const an = state.analyzer;
+  const curPly = Number(an.ply) || 0;
+  const totalPlies = Math.max(0, (an.analysis?.positions?.length || 1) - 1);
+  const moments = [...(coaching.keyMoments || [])].sort(
+    (a, b) => (Number(a.ply) || 0) - (Number(b.ply) || 0)
+  );
+  const exactIdx = moments.findIndex((m) => Number(m.ply) === curPly);
+  const activeMoment = exactIdx >= 0 ? moments[exactIdx] : null;
+  const prevMoment = [...moments].reverse().find((m) => Number(m.ply) < curPly) || null;
+  const nextMoment = moments.find((m) => Number(m.ply) > curPly) || null;
+  const curRev = an.reviewByPly?.[curPly] || null;
 
   const tagStyle = {
     blunder: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
@@ -558,67 +578,92 @@ function renderGameCoachResult(res) {
     brilliant: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
   };
 
-  const momentsHtml = (coaching.keyMoments || [])
-    .map((m, idx) => {
-      const ply = Number(m.ply) || 0;
-      const lineSan = typeof m.betterLineSan === 'string' ? m.betterLineSan.trim() : '';
-      const exploreBtn = lineSan
-        ? `<button type="button" data-ai-explore-ply="${Math.max(0, ply - 1)}" data-ai-explore-line="${escapeHtml(lineSan)}" class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition cursor-pointer">
-            <i data-lucide="git-branch" class="w-3 h-3"></i>
-            <span>Explore this line</span>
-          </button>`
-        : '';
+  // Compact navigation header (Accuracy + Prev/Next Insight jump buttons)
+  const summary = activeCoachRes?.summary || null;
+  const accHtml = summary
+    ? `<span class="text-[11px] font-mono text-slate-300">W <strong class="text-emerald-300">${Number(summary.whiteAccuracy).toFixed(1)}%</strong> · B <strong class="text-emerald-300">${Number(summary.blackAccuracy).toFixed(1)}%</strong></span>`
+    : `<span class="text-[11px] text-slate-400">${moments.length} AI insight${moments.length === 1 ? '' : 's'}</span>`;
 
-      return `
-      <div data-ai-ply="${ply}" data-ai-moment-idx="${idx}" role="button" tabindex="0" class="w-full text-left rounded-xl border border-slate-800 hover:border-emerald-500/50 bg-board-950/75 hover:bg-board-900 p-3 transition cursor-pointer space-y-1">
+  const navBtns =
+    moments.length > 0
+      ? `<div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" data-coach-jump="${prevMoment ? prevMoment.ply : ''}" ${prevMoment ? '' : 'disabled'} class="px-2 py-1 rounded-md text-[11px] font-semibold bg-board-950 border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition" title="${prevMoment ? `Jump to ${escapeHtml(prevMoment.moveLabel)}` : 'No earlier insight'}">← Prev</button>
+          <button type="button" data-coach-jump="${nextMoment ? nextMoment.ply : ''}" ${nextMoment ? '' : 'disabled'} class="px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition" title="${nextMoment ? `Jump to ${escapeHtml(nextMoment.moveLabel)}` : 'No later insight'}">Next ✦ →</button>
+        </div>`
+      : '';
+
+  let mainContent = '';
+  if (activeMoment) {
+    const ply = Number(activeMoment.ply) || 0;
+    const lineSan = typeof activeMoment.betterLineSan === 'string' ? activeMoment.betterLineSan.trim() : '';
+    const exploreBtn = lineSan
+      ? `<button type="button" data-ai-explore-ply="${Math.max(0, ply - 1)}" data-ai-explore-line="${escapeHtml(lineSan)}" class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition cursor-pointer">
+          <i data-lucide="git-branch" class="w-3 h-3"></i>
+          <span>Explore best line (${escapeHtml(lineSan)})</span>
+        </button>`
+      : '';
+    mainContent = `
+      <div class="rounded-xl border border-emerald-500/45 bg-emerald-950/20 p-3 space-y-1.5">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="px-1.5 py-0.5 rounded font-mono text-[11px] font-bold bg-emerald-500/15 text-emerald-300 shrink-0">${escapeHtml(m.moveLabel)}</span>
-            <span class="text-xs font-bold text-white truncate">${escapeHtml(m.title)}</span>
+            <span class="px-1.5 py-0.5 rounded font-mono text-[11px] font-bold bg-emerald-500/20 text-emerald-300 shrink-0">${escapeHtml(activeMoment.moveLabel)}</span>
+            <span class="text-xs font-bold text-white truncate">${escapeHtml(activeMoment.title)}</span>
           </div>
-          <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase shrink-0 ${tagStyle[m.tag] || tagStyle.turning_point}">${escapeHtml(String(m.tag || '').replace('_', ' '))}</span>
+          <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase shrink-0 ${tagStyle[activeMoment.tag] || tagStyle.turning_point}">${escapeHtml(String(activeMoment.tag || '').replace('_', ' '))}</span>
         </div>
-        <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(m.explanation)}</p>
-        <p class="text-[11px] text-emerald-300 font-medium leading-relaxed">Better idea: ${escapeHtml(m.betterIdea)}</p>
+        <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(activeMoment.explanation)}</p>
+        <p class="text-[11px] text-emerald-300 font-medium leading-relaxed">Better idea: ${escapeHtml(activeMoment.betterIdea)}</p>
         ${exploreBtn}
-      </div>`;
-    })
-    .join('');
+      </div>
+    `;
+  } else if (curPly === 0) {
+    mainContent = `
+      <div class="rounded-xl bg-board-950/75 border border-slate-800 p-3 space-y-1.5">
+        <div class="text-xs font-bold text-white">${escapeHtml(coaching.verdict)}</div>
+        ${coaching.openingReview ? `<p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(coaching.openingReview)}</p>` : ''}
+        ${nextMoment ? `<button type="button" data-coach-jump="${nextMoment.ply}" class="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 transition cursor-pointer">Jump to 1st insight (${escapeHtml(nextMoment.moveLabel)}) →</button>` : ''}
+      </div>
+    `;
+  } else if (totalPlies > 0 && curPly >= totalPlies && coaching.takeaway) {
+    mainContent = `
+      <div class="rounded-xl bg-emerald-950/25 border border-emerald-500/30 p-3 space-y-1">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Game Takeaway</div>
+        <p class="text-xs text-emerald-100 leading-relaxed">${escapeHtml(coaching.takeaway)}</p>
+      </div>
+    `;
+  } else {
+    const revLine = curRev
+      ? `<div class="flex flex-wrap items-center gap-2">
+          <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${curRev.pillCls}">${curRev.symbol} ${escapeHtml(curRev.label)}</span>
+          <span class="text-xs font-mono font-semibold text-slate-200">${escapeHtml(curRev.moveLabel)}</span>
+          ${curRev.evalBeforeWhite && curRev.evalAfterWhite ? `<span class="text-[11px] font-mono text-slate-400">${escapeHtml(curRev.evalBeforeWhite)} → ${escapeHtml(curRev.evalAfterWhite)}</span>` : ''}
+        </div>
+        ${curRev.bestLineSan && curRev.grade !== 'book' && curRev.grade !== 'best' ? `<div class="text-[11px] font-mono text-emerald-300 truncate">Best: ${escapeHtml(curRev.bestLineSan)}</div>` : ''}`
+      : `<div class="text-xs text-slate-400">Step through moves or click any <span class="text-emerald-300 font-semibold">✦</span> move in the list for AI coaching.</div>`;
+
+    mainContent = `
+      <div class="rounded-xl bg-board-950/75 border border-slate-800 p-2.5 space-y-1">
+        ${revLine}
+        ${nextMoment ? `<div class="text-[11px] text-slate-400 pt-0.5">Next insight at <button type="button" data-coach-jump="${nextMoment.ply}" class="text-emerald-300 hover:underline font-mono font-semibold cursor-pointer">${escapeHtml(nextMoment.moveLabel)} (${escapeHtml(nextMoment.title)})</button></div>` : ''}
+      </div>
+    `;
+  }
 
   body.innerHTML = `
-    <div class="space-y-3">
-      ${buildCoachMetaBar(res, false)}
-      <div class="rounded-xl bg-board-950/70 border border-slate-800 p-3 space-y-1">
-        <div class="text-xs font-bold text-white">${escapeHtml(coaching.verdict)}</div>
-        <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(coaching.openingReview)}</p>
+    <div class="space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        ${accHtml}
+        ${navBtns}
       </div>
-      <div class="space-y-2">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Click any turning point to watch the move replay on the board</div>
-        ${momentsHtml}
-      </div>
-      <div class="rounded-xl bg-emerald-950/30 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">
-        <span class="font-bold text-emerald-300">Takeaway:</span> ${escapeHtml(coaching.takeaway)}
-      </div>
+      ${mainContent}
     </div>
   `;
 
-  body.querySelectorAll('[data-ai-ply]').forEach((card) => {
-    const activateCard = () => {
-      const ply = Number(card.getAttribute('data-ai-ply'));
-      body.querySelectorAll('[data-ai-ply]').forEach((b) => {
-        b.classList.toggle('border-emerald-500', b === card);
-        b.classList.toggle('bg-emerald-950/20', b === card);
-      });
-      replayAnalyzerPly(ply);
-    };
-    card.addEventListener('click', (e) => {
-      if (e.target.closest('[data-ai-explore-line]')) return;
-      activateCard();
-    });
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        activateCard();
+  body.querySelectorAll('[data-coach-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ply = Number(btn.getAttribute('data-coach-jump'));
+      if (Number.isFinite(ply) && ply > 0) {
+        replayAnalyzerPly(ply);
       }
     });
   });
@@ -628,11 +673,6 @@ function renderGameCoachResult(res) {
       e.stopPropagation();
       const beforePly = Number(btn.getAttribute('data-ai-explore-ply'));
       const lineSan = btn.getAttribute('data-ai-explore-line') || '';
-      const parentCard = btn.closest('[data-ai-ply]');
-      body.querySelectorAll('[data-ai-ply]').forEach((b) => {
-        b.classList.toggle('border-amber-500/70', b === parentCard);
-        b.classList.remove('border-emerald-500', 'bg-emerald-950/20');
-      });
       exploreLineFromPly(beforePly, lineSan);
     });
   });
@@ -652,6 +692,7 @@ export function resetGameCoachPanel() {
   if (localAnalysis?.coaching) {
     const wrapped = {
       coaching: localAnalysis.coaching,
+      summary: localAnalysis.summary || null,
       cached: true,
       createdAt: localAnalysis.analyzedAt
     };
@@ -659,10 +700,11 @@ export function resetGameCoachPanel() {
     renderGameCoachResult(wrapped);
     return;
   }
+  activeCoachRes = null;
   setAnalyzerCoachMoments([]);
   body.innerHTML = `
     <p class="text-xs text-slate-400">
-      Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Stockfish-grounded breakdown with clickable turning points that jump this board straight to each critical move.
+      Click <span class="text-emerald-300 font-semibold">Analyze Game</span> for Stockfish accuracy, move badges, and step-by-step AI insights on key moments.
     </p>
   `;
 }
@@ -672,11 +714,18 @@ export function bindAiCoachEvents(onRenderAll) {
     resetGameCoachPanel();
   });
 
+  window.addEventListener('chesshub:analyzer-ply-changed', () => {
+    if (activeCoachRes) {
+      renderContextualCoachPanel();
+    }
+  });
+
   window.addEventListener('chesshub:backend-analysis-ready', (ev) => {
     const { gameId, analysis, cached } = ev.detail || {};
     if (!gameId || !analysis?.coaching) return;
     const wrapped = {
       coaching: analysis.coaching,
+      summary: analysis.summary || null,
       cached: Boolean(cached),
       createdAt: analysis.analyzedAt
     };
@@ -775,6 +824,7 @@ export function bindAiCoachEvents(onRenderAll) {
           if (backendRes.analysis.coaching) {
             res = {
               coaching: backendRes.analysis.coaching,
+              summary: backendRes.analysis.summary || null,
               cached: Boolean(backendRes.cached),
               createdAt: backendRes.analysis.analyzedAt
             };

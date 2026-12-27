@@ -300,6 +300,11 @@ html.web-game-focus #app-main {
   }
 
   #tab-analyzer[data-show-overlay="false"] [data-an-panel="control"] {
-    display: none;
+    display: none !important;
+  }
+
+  /* On desktop, contextual AI insights live in the right-hand Coach card so the board never shifts */
+  html.web-game-focus #an-board-coach-strip {
+    display: none !important;
   }
 }

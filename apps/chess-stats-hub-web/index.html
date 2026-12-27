@@ -1127,21 +1127,21 @@
 
         <!-- Right Column: AI Game Coach + Engine Lines + 2-Column Move Table + Control KPIs & Graph -->
         <div class="an-side-column lg:col-span-5 space-y-3 lg:space-y-3.5">
-          <!-- AI Per-Game Coach Panel -->
-          <div id="ai-game-card" data-an-panel="coach" class="an-mobile-panel glass-card rounded-2xl p-4 space-y-3 border border-emerald-500/25">
+          <!-- AI Per-Game Coach Panel (contextual to current move — zero clutter!) -->
+          <div id="ai-game-card" data-an-panel="coach" class="an-mobile-panel glass-card rounded-2xl p-3.5 lg:p-4 space-y-2.5 border border-emerald-500/25">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <i data-lucide="sparkles" class="w-4 h-4 text-emerald-400"></i>
-                <h4 class="text-xs sm:text-sm font-semibold text-white">AI Game Coach</h4>
+                <h4 class="text-xs sm:text-sm font-semibold text-white">Game Review &amp; Coach</h4>
               </div>
               <button id="ai-game-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                <span>Coach This Game</span>
+                <span>Analyze Game</span>
               </button>
             </div>
             <div id="ai-game-body">
               <p class="text-xs text-slate-400">
-                Click <span class="text-emerald-300 font-semibold">Coach This Game</span> for a Stockfish-grounded breakdown with clickable turning points that jump this board straight to each critical move.
+                Click <span class="text-emerald-300 font-semibold">Analyze Game</span> for Stockfish accuracy, move badges, and step-by-step AI insights on key moments.
               </p>
             </div>
           </div>
@@ -1161,17 +1161,13 @@
             </div>
           </div>
 
-          <!-- Standard 2-Column Interactive Move Table + Inline Variations & Classifications -->
+          <!-- Standard 2-Column Interactive Move Table + Inline Variations & Insight Markers -->
           <div data-an-panel="moves" class="an-mobile-panel glass-card rounded-2xl p-3.5 lg:p-4 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <h4 class="text-xs sm:text-sm font-semibold text-white">Move List</h4>
-                <span class="text-[10px] text-slate-500 hidden sm:inline">← / → step · Drag pieces to explore</span>
+                <span class="text-[10px] text-slate-500 hidden sm:inline">← / → step · ✦ = AI insight</span>
               </div>
-              <button id="an-review-moves-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 transition cursor-pointer" title="Scan all moves with Stockfish to label Best, Inaccuracies, Mistakes, Misses, Blunders & Best Lines">
-                <i data-lucide="scan-search" class="w-3.5 h-3.5"></i>
-                <span>Review Moves</span>
-              </button>
             </div>
             <div id="an-review-summary" class="hidden flex flex-wrap items-center gap-1.5 text-[11px]"></div>
             <div id="an-best-line-bar" class="hidden rounded-xl border border-slate-700/80 bg-board-950/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
@@ -1180,7 +1176,7 @@
               <span class="pl-2">White</span>
               <span class="pl-2">Black</span>
             </div>
-            <div id="analyzer-moves-list" class="max-h-52 overflow-y-auto scrollbar-thin space-y-0.5 pr-1"></div>
+            <div id="analyzer-moves-list" class="max-h-72 overflow-y-auto scrollbar-thin space-y-0.5 pr-1"></div>
           </div>
 
           <!-- Live Square Control Scoreboard -->
