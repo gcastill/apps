@@ -544,10 +544,28 @@ function buildCurrentGamePayload() {
   };
 }
 
+function updateAnalyzeBtnState(analyzed) {
+  const btn = document.getElementById('ai-game-btn');
+  if (!btn) return;
+  if (analyzed) {
+    btn.dataset.analyzed = 'true';
+    btn.className =
+      'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-board-950 hover:bg-slate-800 text-slate-300 border border-slate-700 transition cursor-pointer';
+    btn.innerHTML = `<i data-lucide="rotate-ccw" class="w-3 h-3"></i><span>Re-analyze</span>`;
+  } else {
+    btn.dataset.analyzed = 'false';
+    btn.className =
+      'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer';
+    btn.innerHTML = `<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Analyze Game</span>`;
+  }
+  refreshIcons();
+}
+
 function renderGameCoachResult(res) {
   const coaching = res?.coaching || res;
   if (!coaching) return;
   activeCoachRes = res;
+  updateAnalyzeBtnState(true);
   setAnalyzerCoachMoments(coaching.keyMoments || []);
   renderContextualCoachPanel();
 }
@@ -701,6 +719,7 @@ export function resetGameCoachPanel() {
     return;
   }
   activeCoachRes = null;
+  updateAnalyzeBtnState(false);
   setAnalyzerCoachMoments([]);
   body.innerHTML = `
     <p class="text-xs text-slate-400">
@@ -784,13 +803,13 @@ export function bindAiCoachEvents(onRenderAll) {
       return;
     }
 
+    const forceReanalyze = gameBtn.dataset.analyzed === 'true';
     gameBusy = true;
     const body = document.getElementById('ai-game-body');
-    const origHtml = gameBtn.innerHTML;
     gameBtn.disabled = true;
-    gameBtn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Analyzing...</span>`;
+    gameBtn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>${forceReanalyze ? 'Re-analyzing…' : 'Analyzing…'}</span>`;
     if (body) {
-      body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">Checking saved coaching…</div>`;
+      body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">${forceReanalyze ? 'Running fresh Stockfish 19 + AI Coach…' : 'Checking saved analysis…'}</div>`;
     }
     refreshIcons();
 
@@ -816,7 +835,8 @@ export function bindAiCoachEvents(onRenderAll) {
           userColor: syncedGame.color || 'white',
           result: syncedGame.result || '',
           timeClass: syncedGame.timeClass || '',
-          openingName: syncedGame.openingName || ''
+          openingName: syncedGame.openingName || '',
+          force: forceReanalyze
         });
         if (backendRes?.analysis) {
           saveCachedWebAnalysis(syncedGame.id, backendRes.analysis);
@@ -867,8 +887,7 @@ export function bindAiCoachEvents(onRenderAll) {
     } finally {
       gameBusy = false;
       gameBtn.disabled = false;
-      gameBtn.innerHTML = origHtml;
-      refreshIcons();
+      updateAnalyzeBtnState(Boolean(activeCoachRes));
     }
   });
 }
