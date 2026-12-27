@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AboutAndLegalCard,
   AccountSignOutRow,
   AllAppsHistoryCard,
   AppUpdateCard,
@@ -373,6 +374,9 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
           <Text style={styles.testBtnText}>Test OTF Coach Cue</Text>
         </Pressable>
       </View>
+
+      {/* About & Legal */}
+      <AboutAndLegalCard appId="tread-studio" accentColor={COLORS.accent} />
 
       {/* App Updates */}
       <FeedbackCard appId="tread-studio" appVersion="1.0.0" accentColor={COLORS.accent} />

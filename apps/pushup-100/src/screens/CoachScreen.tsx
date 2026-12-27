@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AboutAndLegalCard,
   AccountSignOutRow,
   AppUpdateCard,
   FeedbackCard,
@@ -236,6 +237,9 @@ export const CoachScreen: React.FC<CoachScreenProps> = ({
         onUpdateRestDays={cloudSync.updateRestDays}
         accentColor={COLORS.accent}
       />
+
+      {/* About & Legal */}
+      <AboutAndLegalCard appId="pushup-100" accentColor={COLORS.accent} />
 
       {/* App Updates */}
       <FeedbackCard appId="pushup-100" appVersion="1.0.0" accentColor={COLORS.accent} />

@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AboutAndLegalCard,
   AccountSignOutRow,
   AppUpdateCard,
   FeedbackCard,
@@ -199,9 +200,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         accentColor={COLORS.accent}
       />
 
-      {/* About & One-Time Unlock */}
+      {/* One-Time Unlock */}
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Program Access &amp; Story</Text>
+        <Text style={styles.sectionTitle}>Program Access</Text>
 
         <View style={[styles.row, styles.rowBorder]}>
           <View style={styles.rowText}>
@@ -229,7 +230,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           )}
         </View>
 
-        <View style={[styles.row, styles.rowBorder]}>
+        <View style={styles.row}>
           <View style={styles.rowText}>
             <Text style={styles.rowTitle}>Preview Free Tier (Weeks 1–2)</Text>
             <Text style={styles.rowSub}>
@@ -243,21 +244,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             thumbColor={COLORS.white}
           />
         </View>
-
-        <Pressable
-          style={({ pressed }) => [styles.aboutBtn, pressed && { opacity: 0.8 }]}
-          onPress={onOpenAbout}
-        >
-          <Ionicons name="heart-outline" size={18} color={COLORS.accent} />
-          <Text style={styles.aboutBtnText}>Why I Built This App</Text>
-          <Ionicons
-            name="chevron-forward"
-            size={16}
-            color={COLORS.textMuted}
-            style={{ marginLeft: 'auto' }}
-          />
-        </Pressable>
       </View>
+
+      {/* About & Legal */}
+      <AboutAndLegalCard
+        appId="c25k"
+        accentColor={COLORS.accent}
+        onOpenAbout={onOpenAbout}
+      />
 
       {/* App Updates */}
       <FeedbackCard appId="c25k" appVersion="1.0.0" accentColor={COLORS.accent} />

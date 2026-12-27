@@ -144,6 +144,15 @@ export {
   type MediaControlsBarProps,
 } from './ui/MediaControlsBar';
 export { FeedbackCard, type FeedbackCardProps } from './ui/FeedbackCard';
+export {
+  AboutAndLegalCard,
+  AboutAppModal,
+  FITNESS_SITE_BASE_URL,
+  PRIVACY_POLICY_URL,
+  TERMS_OF_USE_URL,
+  type AboutAndLegalCardProps,
+  type AboutAppModalProps,
+} from './ui/AboutAndLegalCard';
 export { COLORS } from './ui/theme';
 export {
   DEFAULT_COACH_SETTINGS,
