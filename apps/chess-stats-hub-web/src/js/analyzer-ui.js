@@ -30,6 +30,8 @@ import {
   scanGameWithStockfish
 } from './engine.js';
 import { detectBookPlyDepthAsync } from './opening-book.js';
+import { getCloudSession, requestBackendGameAnalysis } from './cloud.js';
+import { getCachedWebAnalysis, saveCachedWebAnalysis } from './analysis-cache.js';
 
 const CAPTURED_GLYPHS = {
   w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
@@ -110,6 +112,39 @@ export function applyGameReviewDiagnostics(diagnostics) {
   renderBestLineBar();
   renderBoardCoachStrip();
   renderAnalyzerMoveList();
+}
+
+export function applyBackendGameAnalysis(analysis) {
+  if (!analysis || !analysis.grades) return;
+  const positions = state.analyzer.analysis?.positions || [];
+  const diagnostics = [];
+  for (const [plyStr, g] of Object.entries(analysis.grades)) {
+    const ply = Number(plyStr);
+    if (!Number.isFinite(ply) || !g) continue;
+    const pos = positions[ply];
+    const side = ply % 2 === 1 ? 'white' : 'black';
+    const meta = GRADE_META[g.grade] || GRADE_META.good;
+    diagnostics.push({
+      ply,
+      moveLabel:
+        pos?.moveLabel ||
+        `${Math.floor((ply - 1) / 2) + 1}${side === 'white' ? '.' : '...'} ${pos?.san || ''}`,
+      grade: g.grade,
+      symbol: g.symbol ?? meta.symbol,
+      label: g.label ?? meta.label,
+      badgeCls: meta.badgeCls,
+      pillCls: meta.pillCls,
+      cpLoss: g.cpLoss ?? 0,
+      evalBeforeWhite: g.evalBefore || '',
+      evalAfterWhite: g.evalAfter || '',
+      bestMoveSan: g.bestMoveSan || null,
+      bestLineSan: g.bestLineSan || ''
+    });
+  }
+  applyGameReviewDiagnostics(diagnostics);
+  if (analysis.coaching?.keyMoments) {
+    setAnalyzerCoachMoments(analysis.coaching.keyMoments);
+  }
 }
 
 export function setAnalyzerCoachMoments(moments) {
@@ -1170,6 +1205,47 @@ async function runMoveListReview() {
     refreshIcons();
   }
   try {
+    const selectedId = state.analyzer.selectedGameId;
+    const syncedGame = selectedId
+      ? getActiveSourceGames().find((g) => g.id === selectedId)
+      : null;
+
+    // Prefer backend Stockfish 19 + AI Key Moments Lambda when signed in on a real game
+    if (getCloudSession() && syncedGame && syncedGame.pgn) {
+      if (btn) {
+        btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Analyzing…</span>`;
+        refreshIcons();
+      }
+      const res = await requestBackendGameAnalysis({
+        gameId: syncedGame.id,
+        pgn: syncedGame.pgn,
+        white: syncedGame.color === 'white' ? syncedGame.username : syncedGame.oppName,
+        black: syncedGame.color === 'white' ? syncedGame.oppName : syncedGame.username,
+        whiteElo: syncedGame.color === 'white' ? syncedGame.myRating : syncedGame.oppRating,
+        blackElo: syncedGame.color === 'white' ? syncedGame.oppRating : syncedGame.myRating,
+        userColor: syncedGame.color || 'white',
+        result: syncedGame.result || '',
+        timeClass: syncedGame.timeClass || '',
+        openingName: syncedGame.openingName || ''
+      });
+      if (res?.analysis) {
+        saveCachedWebAnalysis(syncedGame.id, res.analysis);
+        applyBackendGameAnalysis(res.analysis);
+        window.dispatchEvent(
+          new CustomEvent('chesshub:backend-analysis-ready', {
+            detail: { gameId: syncedGame.id, analysis: res.analysis, cached: Boolean(res.cached) }
+          })
+        );
+        showToast(
+          res.cached
+            ? 'Loaded saved cloud Stockfish + AI analysis'
+            : 'Stockfish + AI analysis complete — saved to cloud',
+          'success'
+        );
+        return;
+      }
+    }
+
     const positions = an.analysis.positions.slice(0, 101);
     const fens = positions.map((p) => p.fen);
     const evals = await scanGameWithStockfish(fens, {
@@ -1576,6 +1652,11 @@ export function openGameInAnalyzer(game, onAfterOpen, targetPly = 0) {
 
   const startPly = targetPly > 0 ? Math.max(0, Number(targetPly) - 1) : 0;
   loadPgnIntoAnalyzer(game.pgn, title, meta, game.color === 'black', playersMeta, startPly);
+  // Hydrate instantly from local browser cache if previously analyzed (zero backend calls on view!)
+  const cachedLocal = getCachedWebAnalysis(game.id);
+  if (cachedLocal) {
+    applyBackendGameAnalysis(cachedLocal);
+  }
   if (typeof onAfterOpen === 'function') onAfterOpen();
   if (targetPly > 0) {
     replayAnalyzerPly(targetPly);

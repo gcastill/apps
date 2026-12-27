@@ -6,9 +6,12 @@ import { state } from './state.js';
 import {
   fetchSavedGameAiCoach,
   fetchSavedWeeklyAiCoach,
+  getCloudSession,
+  requestBackendGameAnalysis,
   requestGameAiCoach,
   requestWeeklyAiCoach
 } from './cloud.js';
+import { getCachedWebAnalysis, saveCachedWebAnalysis } from './analysis-cache.js';
 import {
   computeSummary,
   escapeHtml,
@@ -20,6 +23,7 @@ import {
 } from './utils.js';
 import { getGameTimeStats, getBreakBetweenGamesMs } from './time-stats.js';
 import {
+  applyBackendGameAnalysis,
   applyGameReviewDiagnostics,
   classifyMoveFromEval,
   exploreLineFromPly,
@@ -644,6 +648,17 @@ export function resetGameCoachPanel() {
     renderGameCoachResult(gameCoachCache.get(cacheKey));
     return;
   }
+  const localAnalysis = cacheKey ? getCachedWebAnalysis(cacheKey) : null;
+  if (localAnalysis?.coaching) {
+    const wrapped = {
+      coaching: localAnalysis.coaching,
+      cached: true,
+      createdAt: localAnalysis.analyzedAt
+    };
+    gameCoachCache.set(cacheKey, wrapped);
+    renderGameCoachResult(wrapped);
+    return;
+  }
   setAnalyzerCoachMoments([]);
   body.innerHTML = `
     <p class="text-xs text-slate-400">
@@ -655,6 +670,20 @@ export function resetGameCoachPanel() {
 export function bindAiCoachEvents(onRenderAll) {
   window.addEventListener('chesshub:analyzer-game-changed', () => {
     resetGameCoachPanel();
+  });
+
+  window.addEventListener('chesshub:backend-analysis-ready', (ev) => {
+    const { gameId, analysis, cached } = ev.detail || {};
+    if (!gameId || !analysis?.coaching) return;
+    const wrapped = {
+      coaching: analysis.coaching,
+      cached: Boolean(cached),
+      createdAt: analysis.analyzedAt
+    };
+    gameCoachCache.set(gameId, wrapped);
+    if (state.analyzer.selectedGameId === gameId) {
+      renderGameCoachResult(wrapped);
+    }
   });
 
   const weeklyBtn = document.getElementById('ai-weekly-btn');
@@ -718,8 +747,42 @@ export function bindAiCoachEvents(onRenderAll) {
 
     try {
       const cacheKey = state.analyzer.selectedGameId || state.analyzer.analysis?.meta?.title || '';
+      const syncedGame = state.analyzer.selectedGameId
+        ? getActiveSourceGames().find((g) => g.id === state.analyzer.selectedGameId)
+        : null;
       let res = null;
-      if (payload.gameId) {
+
+      // Use unified backend Stockfish 19 + AI Key Moments Lambda (shared Aurora DSQL cache with mobile!)
+      if (getCloudSession() && syncedGame && syncedGame.pgn) {
+        if (body) {
+          body.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">Running Stockfish 19 + AI Coach on backend…</div>`;
+        }
+        const backendRes = await requestBackendGameAnalysis({
+          gameId: syncedGame.id,
+          pgn: syncedGame.pgn,
+          white: syncedGame.color === 'white' ? syncedGame.username : syncedGame.oppName,
+          black: syncedGame.color === 'white' ? syncedGame.oppName : syncedGame.username,
+          whiteElo: syncedGame.color === 'white' ? syncedGame.myRating : syncedGame.oppRating,
+          blackElo: syncedGame.color === 'white' ? syncedGame.oppRating : syncedGame.myRating,
+          userColor: syncedGame.color || 'white',
+          result: syncedGame.result || '',
+          timeClass: syncedGame.timeClass || '',
+          openingName: syncedGame.openingName || ''
+        });
+        if (backendRes?.analysis) {
+          saveCachedWebAnalysis(syncedGame.id, backendRes.analysis);
+          applyBackendGameAnalysis(backendRes.analysis);
+          if (backendRes.analysis.coaching) {
+            res = {
+              coaching: backendRes.analysis.coaching,
+              cached: Boolean(backendRes.cached),
+              createdAt: backendRes.analysis.analyzedAt
+            };
+          }
+        }
+      }
+
+      if (!res && payload.gameId) {
         const saved = await fetchSavedGameAiCoach(payload.gameId).catch(() => null);
         if (saved?.coaching) {
           res = saved;
