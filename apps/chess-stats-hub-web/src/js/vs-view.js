@@ -14,7 +14,7 @@ import {
 } from './utils.js';
 import { openGameInAnalyzer } from './analyzer-ui.js';
 
-const RIVAL_CACHE_KEY = 'chess_stats_hub_rival_coach_v2';
+const RIVAL_CACHE_KEY = 'chess_stats_hub_rival_coach_v3';
 let selectedOppKey = null;
 let vsSearch = '';
 let vsMinGames = 2;
@@ -171,7 +171,12 @@ function buildRivalAiPayload(rival) {
     .sort((a, b) => b.userWins + b.draws + b.userLosses - (a.userWins + a.draws + a.userLosses))
     .slice(0, 8);
 
-  const sampleGames = rival.games.slice(0, 10).map((g) => {
+  // Prioritize losses (up to 6) + recent wins/draws (up to 4) so the AI always sees the exact games that cost the user
+  const lossGames = rival.games.filter((g) => g.result === 'loss').slice(0, 6);
+  const otherGames = rival.games.filter((g) => g.result !== 'loss').slice(0, Math.max(4, 10 - lossGames.length));
+  const selectedForAi = [...lossGames, ...otherGames].slice(0, 10);
+
+  const sampleGames = selectedForAi.map((g) => {
     const userColor = g.color === 'black' ? 'black' : 'white';
     const opponentColor = userColor === 'white' ? 'black' : 'white';
     return {
@@ -286,7 +291,7 @@ function renderRivalScoutingBody(rival, savedReport) {
           <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(coaching.gamePlanBlack)}</p>
         </div>
       </div>
-      ${examplesHtml ? `<div class="space-y-1.5"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Key Matchup Moments (Click to open on board)</div>${examplesHtml}</div>` : ''}
+      ${examplesHtml ? `<div class="space-y-1.5"><div class="text-[10px] font-bold uppercase tracking-wider text-rose-400">Key Moments That Cost You Games (Click to open on board)</div>${examplesHtml}</div>` : ''}
     </div>
   `;
 

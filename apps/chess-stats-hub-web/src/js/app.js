@@ -70,7 +70,7 @@ import {
 } from './analyzer-ui.js';
 import { bindAiCoachEvents, loadSavedWeeklyCoach } from './ai-coach.js';
 import { bindTodayTabEvents, renderTodayTab } from './daily-view.js';
-import { renderVsTab } from './vs-view.js';
+import { renderVsTab } from './vs-view.js?v=3';
 
 function notifyNativeUiState() {
   if (typeof window === 'undefined' || !window.ReactNativeWebView) return;
