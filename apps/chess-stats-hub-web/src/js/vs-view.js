@@ -319,8 +319,73 @@ function renderRivalDetail(rival) {
   }
 
   const zen = state.settings.zenMode;
-  const whiteTotal = rival.whiteW + rival.whiteD + rival.whiteL;
-  const blackTotal = rival.blackW + rival.blackD + rival.blackL;
+  const whiteGames = rival.games.filter((g) => g.color === 'white');
+  const blackGames = rival.games.filter((g) => g.color === 'black');
+  const whiteTotal = whiteGames.length;
+  const blackTotal = blackGames.length;
+  const whiteScorePct = whiteTotal > 0 ? ((rival.whiteW + 0.5 * rival.whiteD) / whiteTotal) * 100 : 0;
+  const blackScorePct = blackTotal > 0 ? ((rival.blackW + 0.5 * rival.blackD) / blackTotal) * 100 : 0;
+
+  const summarizeEndings = (list, resType) => {
+    const counts = {};
+    for (const g of list) {
+      if (g.result !== resType) continue;
+      const t = g.termination || 'other';
+      counts[t] = (counts[t] || 0) + 1;
+    }
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([k, v]) => `${v} ${k}`)
+      .join(' · ');
+  };
+
+  const buildColorSplitCard = (label, isWhite, list, w, d, l, scorePct) => {
+    const tot = list.length;
+    const winW = pct(w, tot);
+    const drawW = pct(d, tot);
+    const lossW = Math.max(0, 100 - winW - drawW);
+    const winRate = tot > 0 ? Math.round((w / tot) * 100) : 0;
+    const avgMoves =
+      tot > 0
+        ? Math.round(list.reduce((s, g) => s + (Number(g.moves) || 0), 0) / tot)
+        : 0;
+    const winEnds = summarizeEndings(list, 'win');
+    const lossEnds = summarizeEndings(list, 'loss');
+    return `
+      <div class="rounded-xl bg-board-950/75 border border-slate-800 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-sm shrink-0 ${isWhite ? 'bg-slate-100 border border-slate-400' : 'bg-slate-900 border border-slate-500'}"></span>
+            <span class="text-xs font-bold text-white">${label}</span>
+            <span class="text-[11px] font-mono text-slate-400">(${tot} game${tot === 1 ? '' : 's'})</span>
+          </div>
+          <span class="text-xs font-mono font-bold ${tot === 0 ? 'text-slate-500' : scorePct >= 50 ? 'text-emerald-400' : 'text-rose-400'}">
+            ${tot > 0 ? `${winRate}% win · ${scorePct.toFixed(0)}% score` : '—'}
+          </span>
+        </div>
+        <div class="flex items-center justify-between text-xs font-mono">
+          <span><strong class="text-emerald-400">${w}W</strong> · <span class="text-slate-400">${d}D</span> · <strong class="text-rose-400">${l}L</strong></span>
+          ${avgMoves > 0 ? `<span class="text-[11px] text-slate-400">avg ${avgMoves} moves</span>` : ''}
+        </div>
+        <div class="h-2 w-full rounded-full overflow-hidden flex bg-slate-800">
+          ${tot > 0 ? `<div class="bg-emerald-500" style="width:${winW}%"></div><div class="bg-slate-500" style="width:${drawW}%"></div><div class="bg-rose-500" style="width:${lossW}%"></div>` : ''}
+        </div>
+        ${winEnds || lossEnds ? `
+        <div class="text-[11px] text-slate-400 space-y-0.5 pt-0.5">
+          ${winEnds ? `<div><span class="text-emerald-400 font-semibold">Wins:</span> ${escapeHtml(winEnds)}</div>` : ''}
+          ${lossEnds ? `<div><span class="text-rose-400 font-semibold">Losses:</span> ${escapeHtml(lossEnds)}</div>` : ''}
+        </div>` : ''}
+      </div>
+    `;
+  };
+
+  const colorSplitHtml = `
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      ${buildColorSplitCard('Playing as White', true, whiteGames, rival.whiteW, rival.whiteD, rival.whiteL, whiteScorePct)}
+      ${buildColorSplitCard('Playing as Black', false, blackGames, rival.blackW, rival.blackD, rival.blackL, blackScorePct)}
+    </div>
+  `;
 
   // Openings breakdown
   const opMap = new Map();
@@ -417,22 +482,24 @@ function renderRivalDetail(rival) {
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div class="rounded-xl bg-board-950/75 border border-slate-800 p-2.5">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400">Head-to-Head</div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Overall Record</div>
             <div class="text-base font-bold font-mono text-white mt-0.5"><span class="text-emerald-400">${rival.wins}</span>-<span class="text-slate-400">${rival.draws}</span>-<span class="text-rose-400">${rival.losses}</span></div>
           </div>
           <div class="rounded-xl bg-board-950/75 border border-slate-800 p-2.5">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400">Score %</div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Overall Score</div>
             <div class="text-base font-bold font-mono ${rival.scorePct >= 50 ? 'text-emerald-400' : 'text-rose-400'} mt-0.5">${rival.scorePct.toFixed(1)}%</div>
           </div>
           <div class="rounded-xl bg-board-950/75 border border-slate-800 p-2.5">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400">As White (${whiteTotal})</div>
-            <div class="text-sm font-bold font-mono text-slate-200 mt-0.5">${rival.whiteW}W-${rival.whiteD}D-${rival.whiteL}L</div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Wins as White</div>
+            <div class="text-base font-bold font-mono text-slate-100 mt-0.5">${rival.whiteW}<span class="text-xs font-normal text-slate-400"> / ${whiteTotal} (${whiteTotal > 0 ? Math.round((rival.whiteW / whiteTotal) * 100) : 0}%)</span></div>
           </div>
           <div class="rounded-xl bg-board-950/75 border border-slate-800 p-2.5">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400">As Black (${blackTotal})</div>
-            <div class="text-sm font-bold font-mono text-slate-200 mt-0.5">${rival.blackW}W-${rival.blackD}D-${rival.blackL}L</div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Wins as Black</div>
+            <div class="text-base font-bold font-mono text-slate-100 mt-0.5">${rival.blackW}<span class="text-xs font-normal text-slate-400"> / ${blackTotal} (${blackTotal > 0 ? Math.round((rival.blackW / blackTotal) * 100) : 0}%)</span></div>
           </div>
         </div>
+
+        ${colorSplitHtml}
       </div>
 
       <!-- AI Scouting Report Card -->
