@@ -1650,6 +1650,18 @@ export function openGameInAnalyzer(game, onAfterOpen, targetPly = 0) {
       ? { white: game.username, black: game.oppName, whiteElo: game.myRating || '', blackElo: game.oppRating || '' }
       : { white: game.oppName, black: game.username, whiteElo: game.oppRating || '', blackElo: game.myRating || '' };
 
+  // Reflect the active game in the browser URL (?game=<id>) so links & Back button work cleanly
+  if (typeof window !== 'undefined' && !window.ReactNativeWebView) {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('game') !== game.id) {
+        url.searchParams.set('game', game.id);
+        window.history.pushState({ gameId: game.id }, '', url.toString());
+      }
+      document.title = `${game.username} vs ${game.oppName} · Chess Stats Hub`;
+    } catch {}
+  }
+
   const startPly = targetPly > 0 ? Math.max(0, Number(targetPly) - 1) : 0;
   loadPgnIntoAnalyzer(game.pgn, title, meta, game.color === 'black', playersMeta, startPly);
   // Hydrate instantly from local browser cache if previously analyzed (zero backend calls on view!)
@@ -1790,6 +1802,26 @@ export function bindAnalyzerEvents(onRenderAll) {
       savePreferences();
       renderAnalyzerTab();
     });
+  });
+
+  document.getElementById('an-back-btn')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('chesshub:exit-analyzer'));
+  });
+
+  document.getElementById('an-desktop-overlay-btn')?.addEventListener('click', () => {
+    const root = document.getElementById('tab-analyzer');
+    const btn = document.getElementById('an-desktop-overlay-btn');
+    if (!root) return;
+    const next = root.getAttribute('data-show-overlay') !== 'true';
+    root.setAttribute('data-show-overlay', next ? 'true' : 'false');
+    if (btn) {
+      btn.classList.toggle('border-emerald-500/40', next);
+      btn.classList.toggle('bg-emerald-500/15', next);
+      btn.classList.toggle('text-emerald-300', next);
+    }
+    if (next) {
+      setTimeout(() => renderAnalyzerChart(true), 30);
+    }
   });
 
   document.getElementById('analyzer-tools-toggle-btn')?.addEventListener('click', () => {

@@ -29,6 +29,7 @@ import {
   escapeHtml,
   showToast,
   refreshIcons,
+  getActiveSourceGames,
   getFilteredGames,
   exportFilteredCsv
 } from './utils.js';
@@ -96,6 +97,41 @@ function notifyNativeUiState() {
   );
 }
 
+let lastDashboardTab = 'today';
+
+function clearGameUrlParam(push = true) {
+  if (typeof window === 'undefined' || window.ReactNativeWebView) return;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('game')) {
+      url.searchParams.delete('game');
+      if (push) {
+        window.history.pushState({}, '', url.toString());
+      } else {
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+    document.title = 'Chess Stats Hub — Cross-Account Analytics';
+  } catch {}
+}
+
+function exitAnalyzerToDashboard(pushHistory = true) {
+  state.settings.activeTab = lastDashboardTab || 'today';
+  clearGameUrlParam(pushHistory);
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function openGameFromUrlIfPresent() {
+  if (typeof window === 'undefined' || window.ReactNativeWebView) return false;
+  const gameId = new URLSearchParams(window.location.search).get('game');
+  if (!gameId) return false;
+  const target = getActiveSourceGames().find((g) => g.id === gameId);
+  if (!target) return false;
+  openGameInAnalyzer(target, renderAll);
+  return true;
+}
+
 function renderAll() {
   renderAccountsGrid();
   renderAccountFilterPills();
@@ -123,8 +159,14 @@ function renderAll() {
     btn.setAttribute('aria-selected', btn.getAttribute('data-tab') === state.settings.activeTab ? 'true' : 'false');
   });
 
-  if (state.settings.activeTab !== 'analyzer') {
+  const isAnalyzer = state.settings.activeTab === 'analyzer';
+  if (!isAnalyzer) {
+    lastDashboardTab = state.settings.activeTab;
     pauseAnalyzerBackgroundWork();
+  }
+  document.documentElement.classList.toggle('web-game-focus', isAnalyzer);
+  if (isAnalyzer) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   if (state.settings.activeTab === 'today') renderTodayTab();
@@ -611,12 +653,39 @@ async function enterAuthenticatedApp(session, justSignedIn = false) {
   }
 
   await loadPersistedGames();
-  renderAll();
+  const openedFromUrl = openGameFromUrlIfPresent();
+  if (!openedFromUrl) {
+    renderAll();
+  }
   refreshIcons();
   loadSavedWeeklyCoach(renderAll);
   if (state.accounts.length > 0) {
-    syncAllAccounts({ forceFull: false });
+    syncAllAccounts({ forceFull: false }).then(() => {
+      if (!openedFromUrl) {
+        openGameFromUrlIfPresent();
+      }
+    });
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('chesshub:exit-analyzer', () => {
+    exitAnalyzerToDashboard(true);
+  });
+
+  window.addEventListener('popstate', () => {
+    const gameId = new URLSearchParams(window.location.search).get('game');
+    if (gameId) {
+      const target = getActiveSourceGames().find((g) => g.id === gameId);
+      if (target) {
+        openGameInAnalyzer(target, renderAll);
+        return;
+      }
+    }
+    if (state.settings.activeTab === 'analyzer') {
+      exitAnalyzerToDashboard(false);
+    }
+  });
 }
 
 window.addEventListener('DOMContentLoaded', async () => {

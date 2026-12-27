@@ -263,3 +263,43 @@ html.native-app-mode #app-main {
 #an-eval-baseline {
   transition: bottom 220ms ease, top 220ms ease;
 }
+
+/* ============================================================================
+   Dedicated Web Game Focus Mode (hides dashboard chrome, centers board in 100vh)
+   ============================================================================ */
+html.web-game-focus #app-header,
+html.web-game-focus #connected-accounts-section,
+html.web-game-focus #dashboard-nav-section,
+html.web-game-focus #status-banner,
+html.web-game-focus footer {
+  display: none !important;
+}
+
+html.web-game-focus #app-main {
+  max-width: 1440px;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+  html.web-game-focus #tab-analyzer .an-board-card {
+    position: sticky;
+    top: 0.75rem;
+    align-items: center;
+  }
+
+  html.web-game-focus #tab-analyzer .an-board-card > * {
+    width: 100%;
+    max-width: min(620px, calc(100vh - 220px));
+  }
+
+  html.web-game-focus #tab-analyzer .an-side-column {
+    max-height: calc(100vh - 86px);
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  #tab-analyzer[data-show-overlay="false"] [data-an-panel="control"] {
+    display: none;
+  }
+}
