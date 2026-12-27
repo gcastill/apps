@@ -290,7 +290,7 @@ html.web-game-focus #app-main {
 
   html.web-game-focus #tab-analyzer .an-board-card > * {
     width: 100%;
-    max-width: min(620px, calc(100vh - 220px));
+    max-width: min(760px, calc(100vh - 165px));
   }
 
   html.web-game-focus #tab-analyzer .an-side-column {
