@@ -14,7 +14,7 @@ import {
 } from './utils.js';
 import { openGameInAnalyzer } from './analyzer-ui.js';
 
-const RIVAL_CACHE_KEY = 'chess_stats_hub_rival_coach_v1';
+const RIVAL_CACHE_KEY = 'chess_stats_hub_rival_coach_v2';
 let selectedOppKey = null;
 let vsSearch = '';
 let vsMinGames = 2;
@@ -140,51 +140,69 @@ function buildRivalsList(games) {
 
 function buildRivalAiPayload(rival) {
   const openingsMap = new Map();
-  const termMap = { win: {}, loss: {} };
+  const termMap = { userWins: {}, userLosses: {} };
   for (const g of rival.games) {
-    const opKey = `${g.color}:${g.openingName || 'Unknown'}`;
+    const userColor = g.color === 'black' ? 'black' : 'white';
+    const opponentColor = userColor === 'white' ? 'black' : 'white';
+    const opKey = `${userColor}:${g.openingName || 'Unknown'}`;
     const cur = openingsMap.get(opKey) || {
-      color: g.color,
+      userColor,
+      opponentColor,
       opening: g.openingName || 'Unknown',
-      w: 0,
-      d: 0,
-      l: 0
+      userWins: 0,
+      draws: 0,
+      userLosses: 0
     };
-    if (g.result === 'win') cur.w++;
-    else if (g.result === 'draw') cur.d++;
-    else cur.l++;
+    if (g.result === 'win') cur.userWins++;
+    else if (g.result === 'draw') cur.draws++;
+    else cur.userLosses++;
     openingsMap.set(opKey, cur);
 
-    if (g.result === 'win' || g.result === 'loss') {
+    if (g.result === 'win') {
       const t = g.termination || 'other';
-      termMap[g.result][t] = (termMap[g.result][t] || 0) + 1;
+      termMap.userWins[t] = (termMap.userWins[t] || 0) + 1;
+    } else if (g.result === 'loss') {
+      const t = g.termination || 'other';
+      termMap.userLosses[t] = (termMap.userLosses[t] || 0) + 1;
     }
   }
 
   const topOpenings = Array.from(openingsMap.values())
-    .sort((a, b) => b.w + b.d + b.l - (a.w + a.d + a.l))
+    .sort((a, b) => b.userWins + b.draws + b.userLosses - (a.userWins + a.draws + a.userLosses))
     .slice(0, 8);
 
-  const sampleGames = rival.games.slice(0, 10).map((g) => ({
-    gameId: g.id,
-    date: formatDateShort(g.endTime),
-    color: g.color,
-    result: g.result,
-    termination: g.termination,
-    timeClass: g.timeClass,
-    opening: g.openingName,
-    myRating: g.myRating,
-    oppRating: g.oppRating,
-    movesCount: g.moves,
-    plies: extractPliesFromPgn(g.pgn, 50)
-  }));
+  const sampleGames = rival.games.slice(0, 10).map((g) => {
+    const userColor = g.color === 'black' ? 'black' : 'white';
+    const opponentColor = userColor === 'white' ? 'black' : 'white';
+    return {
+      gameId: g.id,
+      date: formatDateShort(g.endTime),
+      userColor,
+      opponentColor,
+      whitePlayer: userColor === 'white' ? 'USER' : rival.name,
+      blackPlayer: userColor === 'black' ? 'USER' : rival.name,
+      userResult: g.result,
+      termination: g.termination,
+      timeClass: g.timeClass,
+      opening: g.openingName,
+      userRating: g.myRating,
+      opponentRating: g.oppRating,
+      movesCount: g.moves,
+      plies: extractPliesFromPgn(g.pgn, 50)
+    };
+  });
 
   return {
     opponent: rival.name,
     totalGames: rival.total,
-    record: { wins: rival.wins, draws: rival.draws, losses: rival.losses, scorePct: Math.round(rival.scorePct * 10) / 10 },
-    asWhite: { wins: rival.whiteW, draws: rival.whiteD, losses: rival.whiteL },
-    asBlack: { wins: rival.blackW, draws: rival.blackD, losses: rival.blackL },
+    userRecordVsOpponent: {
+      userWins: rival.wins,
+      draws: rival.draws,
+      userLosses: rival.losses,
+      userScorePct: Math.round(rival.scorePct * 10) / 10
+    },
+    userAsWhite: { userWins: rival.whiteW, draws: rival.whiteD, userLosses: rival.whiteL },
+    userAsBlack: { userWins: rival.blackW, draws: rival.blackD, userLosses: rival.blackL },
     currentStreak: rival.streakType ? `${rival.streakType[0].toUpperCase()}${rival.streakLen}` : '',
     terminations: termMap,
     topOpenings,

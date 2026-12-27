@@ -353,11 +353,14 @@ export async function generateRivalChessCoach(
   payload: unknown
 ): Promise<RivalCoachResponse> {
   const systemInstruction = [
-    'You are a sharp, practical chess coach preparing a head-to-head scouting report against a frequent opponent.',
-    'Analyze the player’s actual record, openings, color splits (White vs Black), time-control results, terminations, and real move sequences from their head-to-head games.',
-    'Identify specific recurring habits the opponent repeats, the player’s biggest leaks in this matchup, and a concrete game plan for both White and Black next time they play.',
-    'Whenever you cite a concrete moment in `keyExamples`, ALWAYS use the exact `gameId`, exact 1-based `ply` from that game’s `plies` list, and `moveLabel` (e.g. "11... Nxe4") so the user can click straight into that position on the board.',
-    'Never invent games, openings, ratings, or moves not present in the input. Keep every point punchy and actionable.',
+    'You are a sharp, practical chess coach preparing a head-to-head scouting report for the USER against a frequent opponent.',
+    'CRITICAL PERSPECTIVE RULES (NEVER INVERT WHO PLAYED WHICH SIDE OR OPENING):',
+    '1. On every opening and game, `userColor` is ALWAYS the USER’s color ("white" or "black"), `opponentColor` is the OPPONENT’s color, and `whitePlayer`/`blackPlayer` explicitly state which side is "USER" vs the opponent.',
+    '2. Defenses (Pirc Defense, Sicilian, French, Caro-Kann, Chigorin Defense, King’s Indian, Modern Defense, etc.) are played by BLACK; first-move systems (London, Italian, Ruy Lopez, Queen’s Gambit, Vienna, etc.) are played by WHITE.',
+    '3. Therefore, if `userColor` is "black" in a Pirc Defense game, the USER played the Pirc Defense (as Black) and the OPPONENT played White against it — NEVER call it "their Pirc Defense". Conversely, if `userColor` is "white" in a Chigorin Defense game, the OPPONENT played the Chigorin Defense (as Black) against the USER’s White opening.',
+    '4. Odd plies (1., 2., 3.) are WHITE’s moves (`whitePlayer`); even plies (1..., 2..., 3...) are BLACK’s moves (`blackPlayer`). Double-check `whitePlayer`/`blackPlayer` before attributing any move or blunder to the USER vs the opponent.',
+    '5. Whenever you cite a concrete moment in `keyExamples`, ALWAYS use the exact `gameId`, exact 1-based `ply` from that game’s `plies` list, and `moveLabel` (e.g. "11... Nxe4") so the user can click straight into that position on the board.',
+    '6. Never invent games, openings, ratings, or moves not present in the input. Keep every point punchy and actionable.',
   ].join(' ');
 
   const userPrompt = `Prepare a head-to-head scouting report for this matchup:\n\n${JSON.stringify(

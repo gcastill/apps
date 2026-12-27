@@ -897,7 +897,7 @@ export async function handler(
       if (!rawOpp) {
         return jsonResponse(400, { error: 'Missing opponent query parameter' });
       }
-      const insightKey = `rival:v1:${rawOpp}`;
+      const insightKey = `rival:v2:${rawOpp}`;
       const existing = await query<AiInsightRow>(
         `SELECT insight_key, kind, model, payload, created_at
          FROM ai_insights
@@ -923,7 +923,7 @@ export async function handler(
         return jsonResponse(400, { error: 'Missing opponent in request body' });
       }
       const normOpp = body.opponent.trim().toLowerCase().slice(0, 80);
-      const insightKey = `rival:v1:${normOpp}`;
+      const insightKey = `rival:v2:${normOpp}`;
       const forceRefresh = body.forceRefresh === true;
 
       if (!forceRefresh) {
