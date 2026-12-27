@@ -549,16 +549,13 @@ function updateAnalyzeBtnState(analyzed) {
   if (!btn) return;
   if (analyzed) {
     btn.dataset.analyzed = 'true';
-    btn.className =
-      'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-board-950 hover:bg-slate-800 text-slate-300 border border-slate-700 transition cursor-pointer';
-    btn.innerHTML = `<i data-lucide="rotate-ccw" class="w-3 h-3"></i><span>Re-analyze</span>`;
+    btn.classList.add('hidden');
   } else {
     btn.dataset.analyzed = 'false';
-    btn.className =
-      'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer';
+    btn.classList.remove('hidden');
     btn.innerHTML = `<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Analyze Game</span>`;
+    refreshIcons();
   }
-  refreshIcons();
 }
 
 function renderGameCoachResult(res) {

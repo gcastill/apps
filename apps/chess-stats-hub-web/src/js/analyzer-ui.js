@@ -675,6 +675,18 @@ function renderPlayerBars(pos) {
       .map((pt) => `<span class="an-cap-piece">${CAPTURED_GLYPHS[capturedGlyphColor][pt] || ''}</span>`)
       .join('');
     const advBadge = adv > 0 ? `<span class="text-[11px] font-semibold text-emerald-400 ml-1">+${adv}</span>` : '';
+    const clockStr = isWhite ? pos.whiteClock : pos.blackClock;
+    const clockSec = isWhite ? pos.whiteClockSec : pos.blackClockSec;
+    const isLow = clockSec !== null && clockSec !== undefined && clockSec < 60;
+    const clockBadge = clockStr
+      ? `<span class="ml-2 px-2 py-0.5 rounded-md font-mono text-xs font-bold border ${
+          isLow
+            ? 'bg-rose-500/20 border-rose-500/45 text-rose-300'
+            : isToMove
+              ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-200'
+              : 'bg-slate-900/90 border-slate-700/80 text-slate-300'
+        }">${escapeHtml(clockStr)}</span>`
+      : '';
 
     return `
       <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-board-950/80 border ${isToMove ? 'border-emerald-500/40' : 'border-slate-800/80'}">
@@ -685,7 +697,7 @@ function renderPlayerBars(pos) {
           ${isToMove ? `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="To move"></span>` : ''}
         </div>
         <div class="flex items-center gap-0.5 text-xs text-slate-300 shrink-0 leading-none">
-          ${capturedHtml}${advBadge}
+          ${capturedHtml}${advBadge}${clockBadge}
         </div>
       </div>
     `;

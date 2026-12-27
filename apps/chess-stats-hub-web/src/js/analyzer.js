@@ -656,6 +656,61 @@ function parsePgnHeaders(pgnText) {
   return headers;
 }
 
+function parseClockToSeconds(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const parts = raw.trim().split(':');
+  if (parts.length === 3) {
+    const h = Number(parts[0]);
+    const m = Number(parts[1]);
+    const s = Number(parts[2]);
+    if (Number.isFinite(h) && Number.isFinite(m) && Number.isFinite(s)) {
+      return h * 3600 + m * 60 + s;
+    }
+  } else if (parts.length === 2) {
+    const m = Number(parts[0]);
+    const s = Number(parts[1]);
+    if (Number.isFinite(m) && Number.isFinite(s)) {
+      return m * 60 + s;
+    }
+  }
+  return null;
+}
+
+function formatClockDisplay(seconds) {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return null;
+  const clamped = Math.max(0, seconds);
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(Math.floor(secs)).padStart(2, '0')}`;
+  }
+  if (clamped < 20) {
+    return `0:${secs.toFixed(1).padStart(4, '0')}`;
+  }
+  return `${mins}:${String(Math.floor(secs)).padStart(2, '0')}`;
+}
+
+function extractBaseSecondsFromHeaders(headers) {
+  const tc = headers?.TimeControl;
+  if (!tc || typeof tc !== 'string') return null;
+  const m = tc.match(/^(\d+)/);
+  if (!m) return null;
+  const base = Number(m[1]);
+  return Number.isFinite(base) && base > 0 ? base : null;
+}
+
+function extractClkSequenceFromPgn(pgnText) {
+  if (!pgnText || typeof pgnText !== 'string') return [];
+  const clocks = [];
+  const re = /\[%clk\s+([0-9:.]+)\]/g;
+  let m;
+  while ((m = re.exec(pgnText)) !== null) {
+    clocks.push(parseClockToSeconds(m[1]));
+  }
+  return clocks;
+}
+
 export function analyzePgn(pgnText, meta = {}) {
   const rawHeaders = parsePgnHeaders(pgnText);
   const loader = new Chess();
@@ -685,6 +740,11 @@ export function analyzePgn(pgnText, meta = {}) {
     verboseMoves = fallback.history({ verbose: true });
   }
 
+  const baseSec = extractBaseSecondsFromHeaders(rawHeaders);
+  const clkSeq = extractClkSequenceFromPgn(pgnText);
+  let curWhiteSec = baseSec ?? (clkSeq[0] ?? null);
+  let curBlackSec = baseSec ?? (clkSeq[1] ?? curWhiteSec);
+
   const replay = startFen ? new Chess(startFen) : new Chess();
   const startMoveNum = replay.moveNumber();
   const positions = [
@@ -701,6 +761,10 @@ export function analyzePgn(pgnText, meta = {}) {
       inCheck: replay.inCheck(),
       isCheckmate: replay.isCheckmate(),
       isDraw: replay.isDraw(),
+      whiteClock: formatClockDisplay(curWhiteSec),
+      blackClock: formatClockDisplay(curBlackSec),
+      whiteClockSec: curWhiteSec,
+      blackClockSec: curBlackSec,
       material: computeMaterialFromChess(replay),
       attacks: computeAttackMapFromChess(replay)
     }
@@ -712,6 +776,12 @@ export function analyzePgn(pgnText, meta = {}) {
     const turnJustMoved = replay.turn();
     const applied = replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
     if (!applied) break;
+
+    const clkAtPly = i < clkSeq.length ? clkSeq[i] : null;
+    if (clkAtPly !== null) {
+      if (turnJustMoved === 'w') curWhiteSec = clkAtPly;
+      else curBlackSec = clkAtPly;
+    }
 
     positions.push({
       ply: i + 1,
@@ -726,6 +796,10 @@ export function analyzePgn(pgnText, meta = {}) {
       inCheck: replay.inCheck(),
       isCheckmate: replay.isCheckmate(),
       isDraw: replay.isDraw(),
+      whiteClock: formatClockDisplay(curWhiteSec),
+      blackClock: formatClockDisplay(curBlackSec),
+      whiteClockSec: curWhiteSec,
+      blackClockSec: curBlackSec,
       material: computeMaterialFromChess(replay),
       attacks: computeAttackMapFromChess(replay)
     });
