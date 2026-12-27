@@ -980,14 +980,17 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             ) : null}
           </View>
 
-          {/* Compact 1-Line Engine & Move Quality Bar */}
+          {/* Compact 1-Line Engine & Key Moment Bar (fixed height — never shifts board!) */}
           <Pressable
             onPress={() =>
               activeKeyMoment
                 ? setActiveSheet('coach')
                 : setActiveSheet('engine')
             }
-            style={styles.engineStrip}
+            style={[
+              styles.engineStrip,
+              activeKeyMoment && styles.engineStripMoment,
+            ]}
           >
             <View style={styles.engineBadge}>
               <Text style={styles.engineBadgeText}>
@@ -1015,7 +1018,13 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                 </Text>
               </View>
             ) : null}
-            <Text style={styles.engineBestText} numberOfLines={1}>
+            <Text
+              style={[
+                styles.engineBestText,
+                activeKeyMoment && styles.engineBestMomentText,
+              ]}
+              numberOfLines={1}
+            >
               {activeKeyMoment
                 ? `✦ ${activeKeyMoment.title}`
                 : !showEvalBar
@@ -1024,64 +1033,14 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                 ? `Best: ${topEngineLine}`
                 : 'Evaluating…'}
             </Text>
-            {matchingEval && matchingEval.depth > 0 ? (
+            {activeKeyMoment ? (
+              <View style={styles.engineMomentPill}>
+                <Text style={styles.engineMomentPillText}>Coach ›</Text>
+              </View>
+            ) : matchingEval && matchingEval.depth > 0 ? (
               <Text style={styles.engineDepth}>d{matchingEval.depth}</Text>
             ) : null}
           </Pressable>
-
-          {/* Inline AI Key Moment Card when stepping onto a turning point */}
-          {activeKeyMoment ? (
-            <View style={styles.momentInlineCard}>
-              <View style={styles.momentInlineHeader}>
-                <View
-                  style={[
-                    styles.momentTagBadge,
-                    {
-                      backgroundColor:
-                        MOMENT_TAG_META[activeKeyMoment.tag]?.bg ||
-                        'rgba(16,185,129,0.16)',
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.momentTagText,
-                      {
-                        color:
-                          MOMENT_TAG_META[activeKeyMoment.tag]?.color ||
-                          '#34D399',
-                      },
-                    ]}
-                  >
-                    {MOMENT_TAG_META[activeKeyMoment.tag]?.label || 'KEY MOMENT'}
-                  </Text>
-                </View>
-                <Text style={styles.momentInlineTitle} numberOfLines={1}>
-                  {activeKeyMoment.title}
-                </Text>
-                <Pressable
-                  onPress={() => setActiveSheet('coach')}
-                  hitSlop={8}
-                >
-                  <Text style={styles.momentInlineLink}>Full Review</Text>
-                </Pressable>
-              </View>
-              <Text style={styles.momentInlineBody} numberOfLines={2}>
-                {activeKeyMoment.explanation}
-              </Text>
-              {activeKeyMoment.betterLineSan ? (
-                <Pressable
-                  onPress={() => playCoachBestLine(activeKeyMoment)}
-                  style={styles.momentLineBtn}
-                >
-                  <Ionicons name="play" size={12} color="#34D399" />
-                  <Text style={styles.momentLineBtnText} numberOfLines={1}>
-                    Best line: {activeKeyMoment.betterLineSan}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
         </View>
 
         {/* 5. Fixed Bottom 5-Icon Navigation Bar */}
@@ -1331,6 +1290,67 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
 
                   {analysis?.coaching ? (
                     <View style={styles.coachBody}>
+                      {activeKeyMoment ? (
+                        <View style={[styles.momentCard, styles.momentCardCurrent]}>
+                          <View style={styles.momentCardTop}>
+                            <View
+                              style={[
+                                styles.momentTagBadge,
+                                {
+                                  backgroundColor:
+                                    MOMENT_TAG_META[activeKeyMoment.tag]?.bg ||
+                                    'rgba(16,185,129,0.16)',
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.momentTagText,
+                                  {
+                                    color:
+                                      MOMENT_TAG_META[activeKeyMoment.tag]
+                                        ?.color || '#34D399',
+                                  },
+                                ]}
+                              >
+                                THIS MOVE ·{' '}
+                                {MOMENT_TAG_META[activeKeyMoment.tag]?.label ||
+                                  'KEY MOMENT'}
+                              </Text>
+                            </View>
+                            <Text style={styles.momentMoveLabel}>
+                              {activeKeyMoment.moveLabel}
+                            </Text>
+                          </View>
+                          <Text style={styles.momentTitle}>
+                            {activeKeyMoment.title}
+                          </Text>
+                          <Text style={styles.coachText}>
+                            {activeKeyMoment.explanation}
+                          </Text>
+                          <Text style={styles.momentBetter}>
+                            Better idea: {activeKeyMoment.betterIdea}
+                          </Text>
+                          {activeKeyMoment.betterLineSan ? (
+                            <View style={styles.momentActions}>
+                              <Pressable
+                                onPress={() =>
+                                  playCoachBestLine(activeKeyMoment)
+                                }
+                                style={[
+                                  styles.momentActionBtn,
+                                  styles.momentActionPrimary,
+                                ]}
+                              >
+                                <Text style={styles.momentActionPrimaryText}>
+                                  Play Best Line ({activeKeyMoment.betterLineSan})
+                                </Text>
+                              </Pressable>
+                            </View>
+                          ) : null}
+                        </View>
+                      ) : null}
+
                       <View style={styles.coachCard}>
                         <Text style={styles.coachSectionLabel}>VERDICT</Text>
                         <Text style={styles.coachText}>
@@ -1678,7 +1698,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    height: 46,
     gap: 10,
   },
   playerLeft: {
@@ -2211,5 +2231,28 @@ const styles = StyleSheet.create({
     color: '#34D399',
     fontSize: 12,
     fontWeight: '800',
+  },
+  engineStripMoment: {
+    borderColor: 'rgba(16, 185, 129, 0.5)',
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+  },
+  engineBestMomentText: {
+    color: '#ECFDF5',
+    fontWeight: '700',
+  },
+  engineMomentPill: {
+    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  engineMomentPillText: {
+    color: '#34D399',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  momentCardCurrent: {
+    borderColor: '#10B981',
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
   },
 });
