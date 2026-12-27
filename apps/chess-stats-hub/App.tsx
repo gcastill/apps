@@ -34,15 +34,14 @@ import {
 } from 'react-native-webview';
 import { NativeAnalyzerScreen } from './src/components/NativeAnalyzerScreen';
 import {
-  clearCachedReview,
-  getCachedReview,
-  saveCachedReview,
+  clearCachedAnalysis,
+  getCachedAnalysis,
+  saveCachedAnalysis,
 } from './src/services/reviewCache';
 import type {
-  MoveQualityInfo,
   NativeAnalyzerGame,
   NativeEvalData,
-  NativeReviewProgress,
+  StoredGameAnalysis,
 } from './src/types/analyzer';
 
 const APP_ORIGIN = 'https://chess-stats-hub.twistedmixes.workers.dev';
@@ -122,11 +121,12 @@ function ChessStatsHubShell() {
   const [nativeEvalData, setNativeEvalData] = useState<NativeEvalData | null>(
     null
   );
-  const [nativeReviewGrades, setNativeReviewGrades] = useState<
-    Record<number, MoveQualityInfo>
-  >({});
-  const [nativeReviewProgress, setNativeReviewProgress] =
-    useState<NativeReviewProgress | null>(null);
+  const [nativeAnalysis, setNativeAnalysis] =
+    useState<StoredGameAnalysis | null>(null);
+  const [nativeAnalyzing, setNativeAnalyzing] = useState(false);
+  const [nativeAnalysisError, setNativeAnalysisError] = useState<string | null>(
+    null
+  );
   const activeReviewGameIdRef = useRef<string | null>(null);
 
   const [uiState, setUiState] = useState<NativeUiState>({
@@ -269,46 +269,52 @@ function ChessStatsHubShell() {
         const nextGame = msg.game as NativeAnalyzerGame;
         activeReviewGameIdRef.current = nextGame.id;
         setNativeEvalData(null);
-        setNativeReviewProgress(null);
-        setNativeReviewGrades({});
+        setNativeAnalysis(null);
+        setNativeAnalyzing(false);
+        setNativeAnalysisError(null);
         setNativeAnalyzerGame(nextGame);
-        getCachedReview(nextGame.id).then((cached) => {
+        // Zero backend calls on open — hydrate only from on-device cache if previously analyzed
+        getCachedAnalysis(nextGame.id).then((cached) => {
           if (cached && activeReviewGameIdRef.current === nextGame.id) {
-            setNativeReviewGrades(cached);
-            setNativeReviewProgress(null);
+            setNativeAnalysis(cached);
           }
         });
       } else if (msg?.type === 'NATIVE_EVAL' && msg?.evalData) {
         setNativeEvalData(msg.evalData as NativeEvalData);
-      } else if (msg?.type === 'NATIVE_REVIEW_PROGRESS') {
-        const msgGameId =
-          typeof msg.gameId === 'string' ? msg.gameId : null;
-        if (
-          !msgGameId ||
-          !activeReviewGameIdRef.current ||
-          msgGameId === activeReviewGameIdRef.current
-        ) {
-          setNativeReviewProgress({
-            done: Number(msg.done) || 0,
-            total: Number(msg.total) || 0,
-          });
-        }
-      } else if (msg?.type === 'NATIVE_REVIEW_DONE' && msg?.grades) {
-        const grades = msg.grades as Record<number, MoveQualityInfo>;
+      } else if (msg?.type === 'NATIVE_BACKEND_ANALYSIS_DONE') {
+        const analysis = (msg.analysis as StoredGameAnalysis | null) || null;
         const doneGameId =
           typeof msg.gameId === 'string' && msg.gameId
             ? msg.gameId
             : activeReviewGameIdRef.current;
-        if (doneGameId) {
-          saveCachedReview(doneGameId, grades);
+        if (doneGameId && analysis) {
+          saveCachedAnalysis(doneGameId, analysis);
         }
         if (
           !doneGameId ||
           !activeReviewGameIdRef.current ||
           doneGameId === activeReviewGameIdRef.current
         ) {
-          setNativeReviewGrades(grades);
-          setNativeReviewProgress(null);
+          setNativeAnalysis(analysis);
+          setNativeAnalyzing(false);
+          setNativeAnalysisError(null);
+        }
+      } else if (msg?.type === 'NATIVE_BACKEND_ANALYSIS_ERROR') {
+        const errGameId =
+          typeof msg.gameId === 'string' && msg.gameId
+            ? msg.gameId
+            : activeReviewGameIdRef.current;
+        if (
+          !errGameId ||
+          !activeReviewGameIdRef.current ||
+          errGameId === activeReviewGameIdRef.current
+        ) {
+          setNativeAnalyzing(false);
+          setNativeAnalysisError(
+            typeof msg.error === 'string'
+              ? msg.error
+              : 'Could not analyze game.'
+          );
         }
       } else if (msg?.type === 'GOOGLE_SIGN_OUT') {
         await signOutCloud();
@@ -332,31 +338,42 @@ function ChessStatsHubShell() {
     callBridge('window.__chessHubBridge.stopNativeEval();');
   }, [callBridge]);
 
-  const handleRequestNativeReview = useCallback(
-    async (
-      gameId: string,
-      fens: string[],
-      movesUci: Array<string | null>,
-      force = false
-    ) => {
+  const handleRequestBackendAnalysis = useCallback(
+    async (game: NativeAnalyzerGame, force = false) => {
       if (!force) {
-        const cached = await getCachedReview(gameId);
+        const cached = await getCachedAnalysis(game.id);
         if (cached) {
-          if (activeReviewGameIdRef.current === gameId) {
-            setNativeReviewGrades(cached);
-            setNativeReviewProgress(null);
+          if (activeReviewGameIdRef.current === game.id) {
+            setNativeAnalysis(cached);
+            setNativeAnalyzing(false);
+            setNativeAnalysisError(null);
           }
           return;
         }
       } else {
-        await clearCachedReview(gameId);
-        if (activeReviewGameIdRef.current === gameId) {
-          setNativeReviewGrades({});
+        await clearCachedAnalysis(game.id);
+        if (activeReviewGameIdRef.current === game.id) {
+          setNativeAnalysis(null);
         }
       }
-      if (activeReviewGameIdRef.current !== gameId) return;
+      if (activeReviewGameIdRef.current !== game.id) return;
+      setNativeAnalyzing(true);
+      setNativeAnalysisError(null);
+      const payload = {
+        gameId: game.id,
+        pgn: game.pgn,
+        white: game.white,
+        black: game.black,
+        whiteElo: game.whiteElo ? Number(game.whiteElo) : undefined,
+        blackElo: game.blackElo ? Number(game.blackElo) : undefined,
+        userColor: game.flipped ? 'black' : 'white',
+        result: game.result,
+        timeClass: game.timeClass,
+        openingName: game.openingName,
+        force,
+      };
       callBridge(
-        `window.__chessHubBridge.reviewNativeGame(${JSON.stringify(gameId)}, ${JSON.stringify(fens)}, ${JSON.stringify(movesUci)});`
+        `window.__chessHubBridge.analyzeGameOnBackend(${JSON.stringify(payload)});`
       );
     },
     [callBridge]
@@ -367,8 +384,9 @@ function ChessStatsHubShell() {
     callBridge('window.__chessHubBridge.stopNativeEval();');
     setNativeAnalyzerGame(null);
     setNativeEvalData(null);
-    setNativeReviewGrades({});
-    setNativeReviewProgress(null);
+    setNativeAnalysis(null);
+    setNativeAnalyzing(false);
+    setNativeAnalysisError(null);
   }, [callBridge]);
 
   const handleShouldStartLoad = useCallback((req: WebViewNavigation) => {
@@ -741,11 +759,12 @@ function ChessStatsHubShell() {
       <NativeAnalyzerScreen
         game={nativeAnalyzerGame}
         evalData={nativeEvalData}
-        reviewGrades={nativeReviewGrades}
-        reviewProgress={nativeReviewProgress}
+        analysis={nativeAnalysis}
+        analyzing={nativeAnalyzing}
+        analysisError={nativeAnalysisError}
         onRequestEval={handleRequestNativeEval}
         onStopEval={handleStopNativeEval}
-        onRequestReview={handleRequestNativeReview}
+        onRequestAnalysis={handleRequestBackendAnalysis}
         onClose={handleCloseNativeAnalyzer}
       />
     </SafeAreaView>

@@ -29,6 +29,74 @@ export class AppsApiStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
+    const chessAnalyzeLogGroup = new logs.LogGroup(
+      this,
+      'ChessAnalyzeLambdaLogGroup',
+      {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      }
+    );
+
+    const chessAnalyzeHandler = new nodejs.NodejsFunction(
+      this,
+      'ChessAnalyzeHandler',
+      {
+        runtime: lambda.Runtime.NODEJS_22_X,
+        architecture: lambda.Architecture.ARM_64,
+        entry: path.join(__dirname, '..', 'lambda', 'chess-analyze.ts'),
+        handler: 'handler',
+        memorySize: 3008,
+        timeout: cdk.Duration.seconds(29),
+        logGroup: chessAnalyzeLogGroup,
+        environment: {
+          DSQL_ENDPOINT: props.clusterEndpoint,
+          ALLOWED_EMAILS_PARAM: '/gcastill-apps/allowed-emails',
+          GEMINI_API_KEY_PARAM: '/gcastill-apps/gemini-api-key',
+          AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+        },
+        bundling: {
+          minify: true,
+          sourceMap: true,
+          target: 'node22',
+          externalModules: ['pg-native'],
+          commandHooks: {
+            beforeBundling: () => [],
+            beforeInstall: () => [],
+            afterBundling: (inputDir: string, outputDir: string) => [
+              `mkdir -p "${outputDir}/stockfish"`,
+              `cp "${inputDir}/node_modules/stockfish/bin/stockfish-19-lite-single.js" "${outputDir}/stockfish/"`,
+              `cp "${inputDir}/node_modules/stockfish/bin/stockfish-19-lite-single.wasm" "${outputDir}/stockfish/"`,
+            ],
+          },
+        },
+      }
+    );
+
+    chessAnalyzeHandler.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['dsql:DbConnectAdmin'],
+        resources: [props.clusterArn],
+      })
+    );
+    chessAnalyzeHandler.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          cdk.Stack.of(this).formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: 'gcastill-apps/allowed-emails',
+          }),
+          cdk.Stack.of(this).formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: 'gcastill-apps/gemini-api-key',
+          }),
+        ],
+      })
+    );
+
     const apiHandler = new nodejs.NodejsFunction(this, 'AppsApiHandler', {
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
@@ -107,6 +175,11 @@ export class AppsApiStack extends cdk.Stack {
       apiHandler
     );
 
+    const chessAnalyzeIntegration = new integrations.HttpLambdaIntegration(
+      'ChessAnalyzeIntegration',
+      chessAnalyzeHandler
+    );
+
     // Public health check
     httpApi.addRoutes({
       path: '/health',
@@ -179,6 +252,13 @@ export class AppsApiStack extends cdk.Stack {
         authorizer: jwtAuthorizer,
       });
     }
+
+    httpApi.addRoutes({
+      path: '/chess/analyze',
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      integration: chessAnalyzeIntegration,
+      authorizer: jwtAuthorizer,
+    });
 
     this.apiUrl = httpApi.apiEndpoint;
 

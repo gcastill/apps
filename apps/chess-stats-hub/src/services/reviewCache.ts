@@ -1,20 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { MoveQualityInfo } from '../types/analyzer';
+import type { StoredGameAnalysis } from '../types/analyzer';
 
-const STORAGE_KEY = '@chess-stats-hub/native-review-cache/v1';
+const STORAGE_KEY = '@chess-stats-hub/native-analysis-cache/v2';
 const MAX_CACHED_GAMES = 150;
 
-interface CachedReviewEntry {
-  grades: Record<number, MoveQualityInfo>;
+interface CachedAnalysisEntry {
+  analysis: StoredGameAnalysis;
   updatedAt: number;
 }
 
-type ReviewCacheStore = Record<string, CachedReviewEntry>;
+type AnalysisCacheStore = Record<string, CachedAnalysisEntry>;
 
-let memoryCache: ReviewCacheStore | null = null;
-let loadPromise: Promise<ReviewCacheStore> | null = null;
+let memoryCache: AnalysisCacheStore | null = null;
+let loadPromise: Promise<AnalysisCacheStore> | null = null;
 
-async function loadStore(): Promise<ReviewCacheStore> {
+async function loadStore(): Promise<AnalysisCacheStore> {
   if (memoryCache) return memoryCache;
   if (!loadPromise) {
     loadPromise = AsyncStorage.getItem(STORAGE_KEY)
@@ -25,7 +25,7 @@ async function loadStore(): Promise<ReviewCacheStore> {
         }
         const parsed = JSON.parse(raw) as unknown;
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          memoryCache = parsed as ReviewCacheStore;
+          memoryCache = parsed as AnalysisCacheStore;
         } else {
           memoryCache = {};
         }
@@ -39,11 +39,11 @@ async function loadStore(): Promise<ReviewCacheStore> {
   return loadPromise;
 }
 
-function pruneStore(store: ReviewCacheStore): ReviewCacheStore {
+function pruneStore(store: AnalysisCacheStore): AnalysisCacheStore {
   const entries = Object.entries(store);
   if (entries.length <= MAX_CACHED_GAMES) return store;
   entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
-  const next: ReviewCacheStore = {};
+  const next: AnalysisCacheStore = {};
   for (let i = 0; i < MAX_CACHED_GAMES; i++) {
     const [id, entry] = entries[i];
     next[id] = entry;
@@ -51,7 +51,7 @@ function pruneStore(store: ReviewCacheStore): ReviewCacheStore {
   return next;
 }
 
-async function persistStore(store: ReviewCacheStore): Promise<void> {
+async function persistStore(store: AnalysisCacheStore): Promise<void> {
   const pruned = pruneStore(store);
   memoryCache = pruned;
   try {
@@ -61,33 +61,31 @@ async function persistStore(store: ReviewCacheStore): Promise<void> {
   }
 }
 
-export async function getCachedReview(
+export async function getCachedAnalysis(
   gameId: string
-): Promise<Record<number, MoveQualityInfo> | null> {
+): Promise<StoredGameAnalysis | null> {
   if (!gameId) return null;
   const store = await loadStore();
   const entry = store[gameId];
-  if (!entry || !entry.grades || Object.keys(entry.grades).length === 0) {
-    return null;
-  }
+  if (!entry || !entry.analysis) return null;
   entry.updatedAt = Date.now();
-  return entry.grades;
+  return entry.analysis;
 }
 
-export async function saveCachedReview(
+export async function saveCachedAnalysis(
   gameId: string,
-  grades: Record<number, MoveQualityInfo>
+  analysis: StoredGameAnalysis
 ): Promise<void> {
-  if (!gameId || !grades || Object.keys(grades).length === 0) return;
+  if (!gameId || !analysis) return;
   const store = await loadStore();
   store[gameId] = {
-    grades,
+    analysis,
     updatedAt: Date.now(),
   };
   await persistStore(store);
 }
 
-export async function clearCachedReview(gameId: string): Promise<void> {
+export async function clearCachedAnalysis(gameId: string): Promise<void> {
   if (!gameId) return;
   const store = await loadStore();
   if (store[gameId]) {

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Chess, Square } from 'chess.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -12,27 +13,24 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   BoardThemeKey,
+  CoachKeyMoment,
   ExploreStep,
   MoveQualityInfo,
   NativeAnalyzerGame,
   NativeEvalData,
-  NativeReviewProgress,
+  StoredGameAnalysis,
 } from '../types/analyzer';
 import { formatEvalShort, NativeChessBoard } from './NativeChessBoard';
 
 interface NativeAnalyzerScreenProps {
   game: NativeAnalyzerGame | null;
   evalData: NativeEvalData | null;
-  reviewGrades: Record<number, MoveQualityInfo>;
-  reviewProgress: NativeReviewProgress | null;
+  analysis: StoredGameAnalysis | null;
+  analyzing: boolean;
+  analysisError: string | null;
   onRequestEval: (fen: string, depth?: number) => void;
   onStopEval: () => void;
-  onRequestReview: (
-    gameId: string,
-    fens: string[],
-    movesUci: Array<string | null>,
-    force?: boolean
-  ) => void;
+  onRequestAnalysis: (game: NativeAnalyzerGame, force?: boolean) => void;
   onClose: () => void;
 }
 
@@ -268,14 +266,26 @@ function formatGameSubtitle(game: NativeAnalyzerGame): string {
   return parts.join(' · ') || 'Game Analysis';
 }
 
+const MOMENT_TAG_META: Record<
+  CoachKeyMoment['tag'],
+  { label: string; color: string; bg: string }
+> = {
+  blunder: { label: 'BLUNDER', color: '#FB7185', bg: 'rgba(251, 113, 133, 0.16)' },
+  mistake: { label: 'MISTAKE', color: '#FBBF24', bg: 'rgba(251, 191, 36, 0.16)' },
+  inaccuracy: { label: 'INACCURACY', color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.16)' },
+  turning_point: { label: 'TURNING POINT', color: '#A78BFA', bg: 'rgba(167, 139, 250, 0.16)' },
+  brilliant: { label: 'BRILLIANT', color: '#22D3EE', bg: 'rgba(34, 211, 238, 0.16)' },
+};
+
 export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
   game,
   evalData,
-  reviewGrades,
-  reviewProgress,
+  analysis,
+  analyzing,
+  analysisError,
   onRequestEval,
   onStopEval,
-  onRequestReview,
+  onRequestAnalysis,
   onClose,
 }) => {
   const plies = useMemo(
@@ -283,16 +293,34 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
     [game]
   );
 
+  const reviewGrades: Record<number, MoveQualityInfo> = useMemo(
+    () => analysis?.grades ?? {},
+    [analysis]
+  );
+
+  const keyMoments: CoachKeyMoment[] = useMemo(
+    () => analysis?.coaching?.keyMoments ?? [],
+    [analysis]
+  );
+
+  const keyMomentByPly = useMemo(() => {
+    const map: Record<number, CoachKeyMoment> = {};
+    for (const m of keyMoments) {
+      map[m.ply] = m;
+    }
+    return map;
+  }, [keyMoments]);
+
   const [ply, setPly] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [theme, setTheme] = useState<BoardThemeKey>('green');
-  const [engineEnabled, setEngineEnabled] = useState(true);
+  const [engineEnabled, setEngineEnabled] = useState(false);
   const [selectedSq, setSelectedSq] = useState<string | null>(null);
   const [exploreSteps, setExploreSteps] = useState<ExploreStep[]>([]);
   const [exploreCursor, setExploreCursor] = useState(0);
   const [baselineEval, setBaselineEval] = useState<NativeEvalData | null>(null);
   const [activeSheet, setActiveSheet] = useState<
-    null | 'moves' | 'engine' | 'tools'
+    null | 'moves' | 'engine' | 'tools' | 'coach'
   >(null);
 
   const moveTapeRef = useRef<React.ComponentRef<typeof ScrollView> | null>(
@@ -301,7 +329,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
   const evalRef = useRef<NativeEvalData | null>(null);
   evalRef.current = evalData;
 
-  // Reset state & auto-trigger background move-quality review when a new game opens
+  // Reset state when opening a game — pure Viewing Mode (zero backend or Stockfish calls!)
   useEffect(() => {
     if (!game) return;
     const initialPly =
@@ -310,18 +338,13 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
         : 0;
     setPly(Math.max(0, initialPly));
     setFlipped(Boolean(game.flipped));
+    setEngineEnabled(false);
     setSelectedSq(null);
     setExploreSteps([]);
     setExploreCursor(0);
     setBaselineEval(null);
     setActiveSheet(null);
-
-    if (plies.length >= 2) {
-      const fens = plies.map((p) => p.fen);
-      const movesUci = plies.map((p) => p.uci);
-      onRequestReview(game.id, fens, movesUci);
-    }
-  }, [game, onRequestReview, plies]);
+  }, [game, plies]);
 
   const inExplore = exploreCursor > 0 && exploreSteps.length >= exploreCursor;
   const activeExploreStep = inExplore ? exploreSteps[exploreCursor - 1] : null;
@@ -470,9 +493,82 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
       setExploreSteps(nextSteps);
       setExploreCursor(nextSteps.length);
       setSelectedSq(null);
+      setEngineEnabled(true);
       return true;
     },
     [currentFen, exploreCursor, exploreSteps, inExplore, plies, ply]
+  );
+
+  const playCoachBestLine = useCallback(
+    (moment: CoachKeyMoment) => {
+      const basePly = Math.max(0, Math.min(plies.length - 1, moment.ply - 1));
+      const baseFen = plies[basePly]?.fen;
+      if (!baseFen) return;
+      setPly(basePly);
+      setSelectedSq(null);
+      setActiveSheet(null);
+
+      if (!moment.betterLineSan) {
+        setExploreSteps([]);
+        setExploreCursor(0);
+        setBaselineEval(null);
+        return;
+      }
+
+      const chess = new Chess();
+      try {
+        chess.load(baseFen);
+      } catch {
+        return;
+      }
+      const tokens = moment.betterLineSan
+        .replace(/\d+\.(\.\.)?/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const steps: ExploreStep[] = [];
+      for (const tok of tokens) {
+        try {
+          const m = chess.move(tok);
+          if (!m) break;
+          steps.push({
+            san: m.san,
+            from: m.from,
+            to: m.to,
+            fen: chess.fen(),
+          });
+        } catch {
+          break;
+        }
+      }
+      if (steps.length > 0) {
+        const storedPt = analysis?.evals?.[basePly];
+        if (storedPt) {
+          setBaselineEval({
+            fen: baseFen,
+            depth: analysis?.summary?.depth || 12,
+            scoreCp: storedPt.scoreCp,
+            mate: storedPt.mate,
+            bestMoveUci: storedPt.bestMoveUci,
+            lines: [
+              {
+                multipv: 1,
+                scoreCp: storedPt.scoreCp,
+                mate: storedPt.mate,
+                pv: storedPt.pv || [],
+                bestMoveUci: storedPt.bestMoveUci,
+              },
+            ],
+          });
+        } else {
+          setBaselineEval(null);
+        }
+        setExploreSteps(steps);
+        setExploreCursor(1);
+        setEngineEnabled(true);
+      }
+    },
+    [analysis, plies]
   );
 
   const handleSquarePress = useCallback(
@@ -505,9 +601,32 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
 
   if (!game) return null;
 
-  const matchingEval =
+  const liveMatchingEval =
     evalData && evalData.fen === currentFen ? evalData : null;
+  const cachedPlyEval: NativeEvalData | null =
+    !inExplore && analysis?.evals?.[ply]
+      ? {
+          fen: currentFen,
+          depth: analysis.summary?.depth || 12,
+          scoreCp: analysis.evals[ply].scoreCp,
+          mate: analysis.evals[ply].mate,
+          bestMoveUci: analysis.evals[ply].bestMoveUci,
+          lines: [
+            {
+              multipv: 1,
+              scoreCp: analysis.evals[ply].scoreCp,
+              mate: analysis.evals[ply].mate,
+              pv: analysis.evals[ply].pv || [],
+              bestMoveUci: analysis.evals[ply].bestMoveUci,
+            },
+          ],
+        }
+      : null;
+  const matchingEval = liveMatchingEval || cachedPlyEval;
+  evalRef.current = matchingEval;
+  const showEvalBar = engineEnabled || Boolean(cachedPlyEval);
   const activeMoveGrade = !inExplore ? reviewGrades[ply] || null : null;
+  const activeKeyMoment = !inExplore ? keyMomentByPly[ply] || null : null;
 
   // Compute exact eval delta when exploring a What-If move
   let impactText = '';
@@ -623,13 +742,33 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             ) : null}
           </View>
 
-          {reviewProgress ? (
-            <View style={styles.reviewChip}>
-              <Text style={styles.reviewChipText}>
-                {reviewProgress.done}/{reviewProgress.total}
-              </Text>
+          {analyzing ? (
+            <View style={styles.analyzeBtnBusy}>
+              <ActivityIndicator size="small" color="#34D399" />
+              <Text style={styles.analyzeBtnText}>Analyzing…</Text>
             </View>
-          ) : null}
+          ) : analysis ? (
+            <Pressable
+              onPress={() => setActiveSheet('coach')}
+              style={styles.coachBtn}
+              accessibilityLabel="Open AI Coach review"
+            >
+              <Ionicons name="sparkles" size={14} color="#10B981" />
+              <Text style={styles.coachBtnText}>
+                Coach
+                {keyMoments.length > 0 ? ` (${keyMoments.length})` : ''}
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => onRequestAnalysis(game, false)}
+              style={styles.analyzeBtn}
+              accessibilityLabel="Analyze game with Stockfish and AI Coach"
+            >
+              <Ionicons name="sparkles" size={14} color="#052E16" />
+              <Text style={styles.analyzeBtnPrimaryText}>Analyze</Text>
+            </Pressable>
+          )}
 
           <Pressable
             onPress={() => setActiveSheet('tools')}
@@ -640,6 +779,14 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             <Ionicons name="ellipsis-horizontal" size={21} color="#CBD5E1" />
           </Pressable>
         </View>
+
+        {analysisError ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText} numberOfLines={2}>
+              {analysisError}
+            </Text>
+          </View>
+        ) : null}
 
         {/* 2. Single-Line Horizontal Scrolling Move Tape (with quality badges!) */}
         <View style={styles.tapeWrap}>
@@ -778,7 +925,7 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             legalDestinations={legalDestinations}
             evalData={matchingEval}
             baselineEval={inExplore ? baselineEval : null}
-            engineEnabled={engineEnabled}
+            engineEnabled={showEvalBar}
             onSquarePress={handleSquarePress}
           />
 
@@ -833,14 +980,18 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             ) : null}
           </View>
 
-          {/* Compact 1-Line Live Engine & Move Quality Bar */}
+          {/* Compact 1-Line Engine & Move Quality Bar */}
           <Pressable
-            onPress={() => setActiveSheet('engine')}
+            onPress={() =>
+              activeKeyMoment
+                ? setActiveSheet('coach')
+                : setActiveSheet('engine')
+            }
             style={styles.engineStrip}
           >
             <View style={styles.engineBadge}>
               <Text style={styles.engineBadgeText}>
-                {!engineEnabled
+                {!showEvalBar
                   ? 'OFF'
                   : matchingEval
                   ? formatEvalShort(matchingEval.scoreCp, matchingEval.mate)
@@ -865,8 +1016,10 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
               </View>
             ) : null}
             <Text style={styles.engineBestText} numberOfLines={1}>
-              {!engineEnabled
-                ? 'Engine paused'
+              {activeKeyMoment
+                ? `✦ ${activeKeyMoment.title}`
+                : !showEvalBar
+                ? 'Viewing mode · tap ⚡ for live engine'
                 : topEngineLine
                 ? `Best: ${topEngineLine}`
                 : 'Evaluating…'}
@@ -875,6 +1028,60 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
               <Text style={styles.engineDepth}>d{matchingEval.depth}</Text>
             ) : null}
           </Pressable>
+
+          {/* Inline AI Key Moment Card when stepping onto a turning point */}
+          {activeKeyMoment ? (
+            <View style={styles.momentInlineCard}>
+              <View style={styles.momentInlineHeader}>
+                <View
+                  style={[
+                    styles.momentTagBadge,
+                    {
+                      backgroundColor:
+                        MOMENT_TAG_META[activeKeyMoment.tag]?.bg ||
+                        'rgba(16,185,129,0.16)',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.momentTagText,
+                      {
+                        color:
+                          MOMENT_TAG_META[activeKeyMoment.tag]?.color ||
+                          '#34D399',
+                      },
+                    ]}
+                  >
+                    {MOMENT_TAG_META[activeKeyMoment.tag]?.label || 'KEY MOMENT'}
+                  </Text>
+                </View>
+                <Text style={styles.momentInlineTitle} numberOfLines={1}>
+                  {activeKeyMoment.title}
+                </Text>
+                <Pressable
+                  onPress={() => setActiveSheet('coach')}
+                  hitSlop={8}
+                >
+                  <Text style={styles.momentInlineLink}>Full Review</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.momentInlineBody} numberOfLines={2}>
+                {activeKeyMoment.explanation}
+              </Text>
+              {activeKeyMoment.betterLineSan ? (
+                <Pressable
+                  onPress={() => playCoachBestLine(activeKeyMoment)}
+                  style={styles.momentLineBtn}
+                >
+                  <Ionicons name="play" size={12} color="#34D399" />
+                  <Text style={styles.momentLineBtnText} numberOfLines={1}>
+                    Best line: {activeKeyMoment.betterLineSan}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         {/* 5. Fixed Bottom 5-Icon Navigation Bar */}
@@ -887,9 +1094,15 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
             <Ionicons name="menu" size={22} color="#CBD5E1" />
           </Pressable>
           <Pressable
-            onPress={() => setActiveSheet('engine')}
+            onPress={() => {
+              if (!engineEnabled) {
+                setEngineEnabled(true);
+              } else {
+                setActiveSheet('engine');
+              }
+            }}
             style={styles.bottomBtn}
-            accessibilityLabel="Engine lines"
+            accessibilityLabel="Live engine"
           >
             <Ionicons
               name="flash-outline"
@@ -942,6 +1155,8 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                     ? 'Move List & Quality'
                     : activeSheet === 'engine'
                     ? 'Stockfish Lines (Tap to test)'
+                    : activeSheet === 'coach'
+                    ? 'AI Game Review & Key Moments'
                     : 'Analyzer Options'}
                 </Text>
                 <Pressable onPress={() => setActiveSheet(null)} hitSlop={10}>
@@ -951,10 +1166,9 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
 
               {activeSheet === 'moves' && (
                 <>
-                  {reviewProgress ? (
+                  {analyzing ? (
                     <Text style={styles.reviewStatusLine}>
-                      Analyzing move quality ({reviewProgress.done}/
-                      {reviewProgress.total})…
+                      Analyzing game on Stockfish + AI Coach…
                     </Text>
                   ) : hasReviewGrades ? (
                     <View style={styles.summaryRow}>
@@ -1092,6 +1306,139 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                 </View>
               )}
 
+              {activeSheet === 'coach' && (
+                <ScrollView style={styles.sheetScroll}>
+                  {analysis?.summary ? (
+                    <View style={styles.accRow}>
+                      <View style={styles.accBox}>
+                        <Text style={styles.accLabel}>
+                          White ({game.white || 'White'})
+                        </Text>
+                        <Text style={styles.accValue}>
+                          {analysis.summary.whiteAccuracy.toFixed(1)}%
+                        </Text>
+                      </View>
+                      <View style={styles.accBox}>
+                        <Text style={styles.accLabel}>
+                          Black ({game.black || 'Black'})
+                        </Text>
+                        <Text style={styles.accValue}>
+                          {analysis.summary.blackAccuracy.toFixed(1)}%
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {analysis?.coaching ? (
+                    <View style={styles.coachBody}>
+                      <View style={styles.coachCard}>
+                        <Text style={styles.coachSectionLabel}>VERDICT</Text>
+                        <Text style={styles.coachText}>
+                          {analysis.coaching.verdict}
+                        </Text>
+                      </View>
+
+                      {analysis.coaching.openingReview ? (
+                        <View style={styles.coachCard}>
+                          <Text style={styles.coachSectionLabel}>OPENING</Text>
+                          <Text style={styles.coachText}>
+                            {analysis.coaching.openingReview}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {keyMoments.length > 0 ? (
+                        <>
+                          <Text style={styles.coachSectionHeader}>
+                            Key Moments ({keyMoments.length})
+                          </Text>
+                          {keyMoments.map((m, idx) => {
+                            const meta = MOMENT_TAG_META[m.tag] || {
+                              label: 'KEY MOMENT',
+                              color: '#34D399',
+                              bg: 'rgba(16,185,129,0.16)',
+                            };
+                            return (
+                              <View key={`${m.ply}-${idx}`} style={styles.momentCard}>
+                                <View style={styles.momentCardTop}>
+                                  <View
+                                    style={[
+                                      styles.momentTagBadge,
+                                      { backgroundColor: meta.bg },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.momentTagText,
+                                        { color: meta.color },
+                                      ]}
+                                    >
+                                      {meta.label}
+                                    </Text>
+                                  </View>
+                                  <Text style={styles.momentMoveLabel}>
+                                    {m.moveLabel}
+                                  </Text>
+                                </View>
+                                <Text style={styles.momentTitle}>{m.title}</Text>
+                                <Text style={styles.coachText}>
+                                  {m.explanation}
+                                </Text>
+                                <Text style={styles.momentBetter}>
+                                  Better idea: {m.betterIdea}
+                                </Text>
+                                <View style={styles.momentActions}>
+                                  <Pressable
+                                    onPress={() => {
+                                      jumpToPly(m.ply);
+                                      setActiveSheet(null);
+                                    }}
+                                    style={styles.momentActionBtn}
+                                  >
+                                    <Text style={styles.momentActionText}>
+                                      Jump to {m.moveLabel}
+                                    </Text>
+                                  </Pressable>
+                                  {m.betterLineSan ? (
+                                    <Pressable
+                                      onPress={() => playCoachBestLine(m)}
+                                      style={[
+                                        styles.momentActionBtn,
+                                        styles.momentActionPrimary,
+                                      ]}
+                                    >
+                                      <Text
+                                        style={styles.momentActionPrimaryText}
+                                      >
+                                        Play Best Line
+                                      </Text>
+                                    </Pressable>
+                                  ) : null}
+                                </View>
+                              </View>
+                            );
+                          })}
+                        </>
+                      ) : null}
+
+                      {analysis.coaching.takeaway ? (
+                        <View style={styles.coachCard}>
+                          <Text style={styles.coachSectionLabel}>TAKEAWAY</Text>
+                          <Text style={styles.coachText}>
+                            {analysis.coaching.takeaway}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text style={styles.sheetMuted}>
+                      Stockfish accuracy & move grades are ready. AI key-moment
+                      commentary was not available for this game.
+                    </Text>
+                  )}
+                </ScrollView>
+              )}
+
               {activeSheet === 'tools' && (
                 <View style={styles.sheetBody}>
                   <Text style={styles.toolLabel}>Board Theme</Text>
@@ -1151,14 +1498,16 @@ export const NativeAnalyzerScreen: React.FC<NativeAnalyzerScreenProps> = ({
                   {plies.length >= 2 && (
                     <Pressable
                       onPress={() => {
-                        const fens = plies.map((p) => p.fen);
-                        const movesUci = plies.map((p) => p.uci);
-                        onRequestReview(game.id, fens, movesUci, true);
+                        onRequestAnalysis(game, true);
                         setActiveSheet(null);
                       }}
                       style={styles.toolBtn}
                     >
-                      <Text style={styles.toolBtnText}>Re-analyze Game</Text>
+                      <Text style={styles.toolBtnText}>
+                        {analysis
+                          ? 'Re-analyze Game (Stockfish + AI)'
+                          : 'Analyze Game (Stockfish + AI)'}
+                      </Text>
                     </Pressable>
                   )}
                 </View>
@@ -1633,5 +1982,234 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontSize: 14,
     fontWeight: '700',
+  },
+  analyzeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#10B981',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    marginRight: 4,
+  },
+  analyzeBtnPrimaryText: {
+    color: '#052E16',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  analyzeBtnBusy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginRight: 4,
+  },
+  analyzeBtnText: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  coachBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginRight: 4,
+  },
+  coachBtnText: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  errorBanner: {
+    backgroundColor: 'rgba(251, 113, 133, 0.14)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(251, 113, 133, 0.35)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  errorBannerText: {
+    color: '#FDA4AF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  momentInlineCard: {
+    marginHorizontal: 10,
+    marginTop: 6,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#111822',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.28)',
+    gap: 6,
+  },
+  momentInlineHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  momentInlineTitle: {
+    flex: 1,
+    color: '#F8FAFC',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  momentInlineLink: {
+    color: '#34D399',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  momentInlineBody: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    lineHeight: 16.5,
+  },
+  momentLineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
+  },
+  momentLineBtnText: {
+    color: '#34D399',
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontFamily: 'monospace',
+  },
+  accRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 12,
+  },
+  accBox: {
+    flex: 1,
+    backgroundColor: '#161F2C',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  accLabel: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  accValue: {
+    color: '#34D399',
+    fontSize: 18,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  coachBody: {
+    gap: 10,
+    paddingBottom: 20,
+  },
+  coachCard: {
+    backgroundColor: '#161F2C',
+    borderRadius: 12,
+    padding: 12,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.14)',
+  },
+  coachSectionLabel: {
+    color: '#34D399',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  coachSectionHeader: {
+    color: '#F8FAFC',
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  coachText: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    lineHeight: 18.5,
+  },
+  momentCard: {
+    backgroundColor: '#161F2C',
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.18)',
+  },
+  momentCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  momentTagBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  momentTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  momentMoveLabel: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '700',
+    fontFamily: 'monospace',
+  },
+  momentTitle: {
+    color: '#F8FAFC',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  momentBetter: {
+    color: '#93C5FD',
+    fontSize: 12.5,
+    lineHeight: 17.5,
+  },
+  momentActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  momentActionBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#0B0F14',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.24)',
+    alignItems: 'center',
+  },
+  momentActionText: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  momentActionPrimary: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderColor: '#10B981',
+  },
+  momentActionPrimaryText: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

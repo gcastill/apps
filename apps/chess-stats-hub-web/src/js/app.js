@@ -22,6 +22,7 @@ import {
   scheduleCloudSave,
   signOutCloud,
   startGoogleSignIn,
+  requestBackendGameAnalysis,
   uploadCloudBackup
 } from './cloud.js';
 import {
@@ -802,6 +803,32 @@ if (typeof window !== 'undefined') {
             })
           );
         } catch (e) {}
+      }
+    },
+    async analyzeGameOnBackend(payload) {
+      const gameId = payload?.gameId || '';
+      try {
+        const res = await requestBackendGameAnalysis(payload);
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(
+            JSON.stringify({
+              type: 'NATIVE_BACKEND_ANALYSIS_DONE',
+              gameId,
+              analysis: res?.analysis || null,
+              cached: Boolean(res?.cached)
+            })
+          );
+        }
+      } catch (err) {
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(
+            JSON.stringify({
+              type: 'NATIVE_BACKEND_ANALYSIS_ERROR',
+              gameId,
+              error: err?.message || 'Backend analysis failed.'
+            })
+          );
+        }
       }
     },
     switchTab(tab) {

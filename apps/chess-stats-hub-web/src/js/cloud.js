@@ -349,6 +349,20 @@ export async function requestGameAiCoach(payload) {
   });
 }
 
+export async function fetchSavedGameAnalysis(gameId) {
+  if (!gameId) return null;
+  return authedApiFetch(`/chess/analyze?gameId=${encodeURIComponent(gameId)}`, {
+    method: 'GET'
+  });
+}
+
+export async function requestBackendGameAnalysis(payload) {
+  return authedApiFetch('/chess/analyze', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function fetchSavedDailyAiCoach(dateIso) {
   if (!dateIso) return null;
   return authedApiFetch(`/ai/chess-daily?date=${encodeURIComponent(dateIso)}`, {

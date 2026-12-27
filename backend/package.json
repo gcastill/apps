@@ -13,8 +13,10 @@
     "@aws-sdk/client-ssm": "^3.1194.0",
     "@aws-sdk/dsql-signer": "^3.900.0",
     "aws-cdk-lib": "^2.230.0",
+    "chess.js": "^1.4.0",
     "constructs": "^10.4.2",
-    "pg": "^8.16.0"
+    "pg": "^8.16.0",
+    "stockfish": "^19.0.2"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.149",
