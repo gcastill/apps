@@ -31,8 +31,17 @@ export interface SpotifyNowPlaying {
   packageName: 'com.spotify.music';
 }
 
+export interface SpotifyControlError {
+  status: number;
+  reason?: string;
+  message?: string;
+}
+
 let cachedTokens: SpotifyTokens | null | undefined = undefined;
 let latestNowPlaying: SpotifyNowPlaying | null = null;
+let lastDeviceId: string | null = null;
+let lastVolumePercent: number | null = null;
+let lastControlError: SpotifyControlError | null = null;
 const spotifyListeners = new Set<() => void>();
 
 function notifySpotifyListeners() {
@@ -54,6 +63,10 @@ export function subscribeSpotifyState(listener: () => void): () => void {
 
 export function getCachedSpotifyNowPlaying(): SpotifyNowPlaying | null {
   return latestNowPlaying;
+}
+
+export function getLastSpotifyControlError(): SpotifyControlError | null {
+  return lastControlError;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -137,6 +150,9 @@ export async function isSpotifyConnected(): Promise<boolean> {
 
 export async function disconnectSpotify(): Promise<void> {
   latestNowPlaying = null;
+  lastDeviceId = null;
+  lastVolumePercent = null;
+  lastControlError = null;
   await saveTokens(null);
 }
 
@@ -179,14 +195,149 @@ async function refreshAccessToken(
   }
 }
 
-async function getValidAccessToken(): Promise<string | null> {
+async function getValidAccessToken(forceRefresh = false): Promise<string | null> {
   const tokens = await loadTokens();
   if (!tokens) return null;
-  if (Date.now() < tokens.expiresAt) {
+  if (!forceRefresh && Date.now() < tokens.expiresAt) {
     return tokens.accessToken;
   }
   const refreshed = await refreshAccessToken(tokens);
   return refreshed?.accessToken ?? null;
+}
+
+async function resolveTargetDeviceId(token: string): Promise<string | null> {
+  try {
+    const devRes = await fetch(`${SPOTIFY_API_BASE}/me/player/devices`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!devRes.ok) return lastDeviceId;
+    const devJson = (await devRes.json()) as {
+      devices?: Array<{
+        id?: string | null;
+        is_active?: boolean;
+        is_restricted?: boolean;
+        type?: string;
+        volume_percent?: number | null;
+      }>;
+    };
+    const usable = (devJson.devices ?? []).filter(
+      (d) => d.id && !d.is_restricted
+    );
+    const target =
+      usable.find((d) => d.is_active) ??
+      usable.find((d) => d.type === 'Smartphone') ??
+      usable[0];
+    if (target?.id) {
+      lastDeviceId = target.id;
+      if (typeof target.volume_percent === 'number') {
+        lastVolumePercent = target.volume_percent;
+      }
+      return target.id;
+    }
+  } catch {
+    // Ignore device lookup failure
+  }
+  return lastDeviceId;
+}
+
+async function parseSpotifyError(res: Response): Promise<SpotifyControlError> {
+  try {
+    const raw = await res.text();
+    try {
+      const json = JSON.parse(raw) as {
+        error?: { status?: number; message?: string; reason?: string };
+      };
+      return {
+        status: res.status,
+        reason: json?.error?.reason,
+        message: json?.error?.message || (raw ? raw.slice(0, 160) : undefined),
+      };
+    } catch {
+      return {
+        status: res.status,
+        message: raw ? raw.slice(0, 160) : undefined,
+      };
+    }
+  } catch {
+    return { status: res.status };
+  }
+}
+
+function appendDeviceId(url: string, deviceId: string): string {
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}device_id=${encodeURIComponent(deviceId)}`;
+}
+
+async function spotifyPlayerCommand(
+  path: string,
+  method: 'PUT' | 'POST'
+): Promise<boolean> {
+  lastControlError = null;
+  let token = await getValidAccessToken();
+  if (!token) {
+    lastControlError = { status: 401, reason: 'NOT_CONNECTED' };
+    return false;
+  }
+
+  const baseUrl = `${SPOTIFY_API_BASE}${path}`;
+  const send = (authToken: string, deviceId?: string | null) =>
+    fetch(deviceId ? appendDeviceId(baseUrl, deviceId) : baseUrl, {
+      method,
+      headers: { authorization: `Bearer ${authToken}` },
+    });
+
+  try {
+    let res = await send(token);
+
+    // Refresh token once on 401 and retry
+    if (res.status === 401) {
+      const refreshed = await getValidAccessToken(true);
+      if (!refreshed) {
+        lastControlError = { status: 401, reason: 'TOKEN_EXPIRED' };
+        return false;
+      }
+      token = refreshed;
+      res = await send(token);
+    }
+
+    if (res.ok) return true;
+
+    // On 404 (no active device on iOS / backgrounded Spotify), look up a usable device and retry with device_id
+    if (res.status === 404) {
+      const deviceId = await resolveTargetDeviceId(token);
+      if (deviceId) {
+        const retryRes = await send(token, deviceId);
+        if (retryRes.ok) return true;
+        lastControlError = await parseSpotifyError(retryRes);
+        return false;
+      }
+    }
+
+    const parsedErr = await parseSpotifyError(res);
+    if (
+      res.status === 403 &&
+      (parsedErr.message ?? '').toLowerCase().includes('not registered')
+    ) {
+      await disconnectSpotify();
+      lastControlError = {
+        status: 403,
+        reason: 'DEV_MODE_BLOCKED',
+        message: parsedErr.message,
+      };
+      return false;
+    }
+
+    lastControlError = parsedErr;
+    return false;
+  } catch (err) {
+    lastControlError = {
+      status: 0,
+      reason: 'NETWORK_ERROR',
+      message: err instanceof Error ? err.message : undefined,
+    };
+    return false;
+  }
 }
 
 export async function connectSpotify(
@@ -258,6 +409,24 @@ export async function connectSpotify(
     return { ok: false, error: 'Incomplete Spotify token response.' };
   }
 
+  // Verify the Spotify account is allowed to use the Web API before marking as connected
+  try {
+    const meRes = await fetch(`${SPOTIFY_API_BASE}/me`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${data.access_token}` },
+    });
+    if (meRes.status === 403) {
+      await disconnectSpotify();
+      return {
+        ok: false,
+        error:
+          'Spotify Connect is currently limited to approved test accounts. You can still control music directly from your phone or headphones.',
+      };
+    }
+  } catch {
+    // Ignore transient network errors during verification
+  }
+
   await saveTokens({
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
@@ -269,35 +438,60 @@ export async function connectSpotify(
 }
 
 export async function fetchSpotifyNowPlaying(): Promise<SpotifyNowPlaying | null> {
-  const token = await getValidAccessToken();
+  let token = await getValidAccessToken();
   if (!token) {
     latestNowPlaying = null;
     return null;
   }
   try {
-    const res = await fetch(`${SPOTIFY_API_BASE}/me/player/currently-playing`, {
+    // Use /me/player so we also receive active device.id and volume_percent for reliable iOS controls
+    let res = await fetch(`${SPOTIFY_API_BASE}/me/player`, {
       method: 'GET',
       headers: { authorization: `Bearer ${token}` },
     });
+    if (res.status === 401) {
+      const refreshed = await getValidAccessToken(true);
+      if (!refreshed) return latestNowPlaying;
+      token = refreshed;
+      res = await fetch(`${SPOTIFY_API_BASE}/me/player`, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${token}` },
+      });
+    }
     if (res.status === 204) {
       latestNowPlaying = null;
       return null;
     }
-    if (res.status === 401) {
-      const tokens = await loadTokens();
-      if (tokens) await refreshAccessToken(tokens);
+    if (res.status === 403) {
+      const errBody = await res.text().catch(() => '');
+      if (errBody.toLowerCase().includes('not registered')) {
+        await disconnectSpotify();
+        return null;
+      }
       return latestNowPlaying;
     }
     if (!res.ok) return latestNowPlaying;
 
     const json = (await res.json()) as {
       is_playing?: boolean;
+      device?: {
+        id?: string | null;
+        is_restricted?: boolean;
+        volume_percent?: number | null;
+      } | null;
       item?: {
         name?: string;
         artists?: Array<{ name?: string }>;
         album?: { images?: Array<{ url?: string }> };
       } | null;
     };
+
+    if (json.device?.id && !json.device.is_restricted) {
+      lastDeviceId = json.device.id;
+    }
+    if (typeof json.device?.volume_percent === 'number') {
+      lastVolumePercent = json.device.volume_percent;
+    }
 
     const title = json.item?.name?.trim();
     if (!title) {
@@ -328,90 +522,39 @@ export async function fetchSpotifyNowPlaying(): Promise<SpotifyNowPlaying | null
 }
 
 export async function spotifyNextTrack(): Promise<boolean> {
-  const token = await getValidAccessToken();
-  if (!token) return false;
-  try {
-    const res = await fetch(`${SPOTIFY_API_BASE}/me/player/next`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}` },
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return spotifyPlayerCommand('/me/player/next', 'POST');
 }
 
 export async function spotifyPreviousTrack(): Promise<boolean> {
-  const token = await getValidAccessToken();
-  if (!token) return false;
-  try {
-    const res = await fetch(`${SPOTIFY_API_BASE}/me/player/previous`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}` },
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return spotifyPlayerCommand('/me/player/previous', 'POST');
 }
 
 export async function spotifyPlayPause(
   currentlyPlaying: boolean
 ): Promise<boolean> {
-  const token = await getValidAccessToken();
-  if (!token) return false;
-  try {
-    const endpoint = currentlyPlaying
-      ? `${SPOTIFY_API_BASE}/me/player/pause`
-      : `${SPOTIFY_API_BASE}/me/player/play`;
-    const res = await fetch(endpoint, {
-      method: 'PUT',
-      headers: { authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      if (latestNowPlaying) {
-        latestNowPlaying = { ...latestNowPlaying, isPlaying: !currentlyPlaying };
-        notifySpotifyListeners();
-      }
-      return true;
-    }
-
-    // When no active device is selected (404), pick an available device and start playback on it.
-    if (!currentlyPlaying && res.status === 404) {
-      const devRes = await fetch(`${SPOTIFY_API_BASE}/me/player/devices`, {
-        method: 'GET',
-        headers: { authorization: `Bearer ${token}` },
-      });
-      if (!devRes.ok) return false;
-      const devJson = (await devRes.json()) as {
-        devices?: Array<{
-          id?: string | null;
-          is_active?: boolean;
-          is_restricted?: boolean;
-          type?: string;
-        }>;
-      };
-      const usable = (devJson.devices ?? []).filter(
-        (d) => d.id && !d.is_restricted
-      );
-      const target =
-        usable.find((d) => d.is_active) ??
-        usable.find((d) => d.type === 'Smartphone') ??
-        usable[0];
-      if (!target?.id) return false;
-
-      const retryRes = await fetch(
-        `${SPOTIFY_API_BASE}/me/player/play?device_id=${encodeURIComponent(target.id)}`,
-        {
-          method: 'PUT',
-          headers: { authorization: `Bearer ${token}` },
-        }
-      );
-      return retryRes.ok;
-    }
-
-    return false;
-  } catch {
-    return false;
+  const path = currentlyPlaying ? '/me/player/pause' : '/me/player/play';
+  const ok = await spotifyPlayerCommand(path, 'PUT');
+  if (ok && latestNowPlaying) {
+    latestNowPlaying = { ...latestNowPlaying, isPlaying: !currentlyPlaying };
+    notifySpotifyListeners();
   }
+  return ok;
+}
+
+export async function spotifyAdjustVolume(
+  deltaPercent: number
+): Promise<boolean> {
+  if (lastVolumePercent === null) {
+    await fetchSpotifyNowPlaying();
+  }
+  const current = lastVolumePercent ?? 70;
+  const next = Math.max(0, Math.min(100, Math.round(current + deltaPercent)));
+  const ok = await spotifyPlayerCommand(
+    `/me/player/volume?volume_percent=${next}`,
+    'PUT'
+  );
+  if (ok) {
+    lastVolumePercent = next;
+  }
+  return ok;
 }

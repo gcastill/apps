@@ -39,7 +39,7 @@ const BENEFITS = [
   },
   {
     icon: 'tv-outline' as const,
-    text: 'Live Chromecast TV board + built-in Spotify playback controls',
+    text: 'Live Chromecast TV board + built-in music playback controls',
   },
   {
     icon: 'sparkles-outline' as const,

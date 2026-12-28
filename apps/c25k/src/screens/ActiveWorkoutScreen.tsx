@@ -403,8 +403,12 @@ const ActiveWorkoutContent: React.FC<{
         </Pressable>
       </View>
 
-      {/* Music Controls (Spotify OAuth + Native Android Controls) */}
-      <MediaControlsBar accentColor={phase.color} scheme="c25k" />
+      {/* Music Controls (Native Android Controls; Spotify OAuth disabled during closed testing) */}
+      <MediaControlsBar
+        accentColor={phase.color}
+        scheme="c25k"
+        allowSpotifyConnect={false}
+      />
 
       {/* Subtle status / restart action */}
       <View style={styles.bottomHintRow}>

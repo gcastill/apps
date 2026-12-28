@@ -246,8 +246,12 @@ const OpenActivityContent: React.FC<{
         </Text>
       </View>
 
-      {/* Music Controls (Spotify OAuth + Native Android Controls) */}
-      <MediaControlsBar accentColor={accent} scheme="c25k" />
+      {/* Music Controls (Native Android Controls; Spotify OAuth disabled during closed testing) */}
+      <MediaControlsBar
+        accentColor={accent}
+        scheme="c25k"
+        allowSpotifyConnect={false}
+      />
 
       {/* Bottom Controls */}
       <View style={styles.controlsRow}>

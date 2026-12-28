@@ -26,6 +26,7 @@ import {
   connectSpotify,
   disconnectSpotify,
   fetchSpotifyNowPlaying,
+  getLastSpotifyControlError,
   isSpotifyConnected,
   spotifyNextTrack,
   spotifyPlayPause,
@@ -38,6 +39,8 @@ import { COLORS } from './theme';
 export interface MediaControlsBarProps {
   accentColor?: string;
   scheme?: SpotifyAppScheme;
+  /** Set to false to hide the Spotify OAuth prompt (e.g. during public/closed testing while Spotify is in Development Mode). */
+  allowSpotifyConnect?: boolean;
 }
 
 const SPOTIFY_GREEN = '#1DB954';
@@ -45,6 +48,7 @@ const SPOTIFY_GREEN = '#1DB954';
 export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
   accentColor = COLORS.accent,
   scheme = 'c25k',
+  allowSpotifyConnect = true,
 }) => {
   const nativeSupported = isMediaControlsSupported();
   const [spotifyConnected, setSpotifyConnected] = useState(false);
@@ -57,16 +61,20 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
   );
 
   const refreshState = useCallback(async () => {
-    const connected = await isSpotifyConnected();
-    setSpotifyConnected(connected);
+    if (allowSpotifyConnect) {
+      const connected = await isSpotifyConnected();
+      setSpotifyConnected(connected);
 
-    if (connected) {
-      const spotifyInfo = await fetchSpotifyNowPlaying();
-      if (spotifyInfo) {
-        setNowPlaying(spotifyInfo);
-        setPlaying(spotifyInfo.isPlaying);
-        return;
+      if (connected) {
+        const spotifyInfo = await fetchSpotifyNowPlaying();
+        if (spotifyInfo) {
+          setNowPlaying(spotifyInfo);
+          setPlaying(spotifyInfo.isPlaying);
+          return;
+        }
       }
+    } else {
+      setSpotifyConnected(false);
     }
 
     const fallback = getNowPlaying();
@@ -76,7 +84,7 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
     } else if (nativeSupported) {
       setPlaying(isMediaMusicActive());
     }
-  }, [nativeSupported]);
+  }, [allowSpotifyConnect, nativeSupported]);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -142,16 +150,83 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
     );
   };
 
+  const showSpotifyControlFailure = () => {
+    const err = getLastSpotifyControlError();
+    if (!err) return;
+    if (err.status === 404 || err.reason === 'NO_ACTIVE_DEVICE') {
+      Alert.alert(
+        'Spotify Not Active',
+        'Start playing a song in Spotify first so iOS registers an active playback device.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Open Spotify',
+            onPress: () => openMediaApp('com.spotify.music'),
+          },
+        ]
+      );
+      return;
+    }
+    if (err.status === 403 || err.reason === 'PREMIUM_REQUIRED') {
+      if (err.reason === 'DEV_MODE_BLOCKED') {
+        Alert.alert(
+          'Spotify Unavailable',
+          'Spotify Connect is currently limited to approved test accounts. Use your phone’s built-in music controls instead.'
+        );
+        return;
+      }
+      const isPremium =
+        err.reason === 'PREMIUM_REQUIRED' ||
+        (err.message ?? '').toLowerCase().includes('premium');
+      Alert.alert(
+        'Spotify Playback Control',
+        isPremium
+          ? 'Spotify requires a Premium account for remote play, pause, and skip controls.'
+          : 'Spotify declined the playback command. Open Spotify directly to control playback.',
+        isPremium
+          ? [{ text: 'OK' }]
+          : [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Open Spotify',
+                onPress: () => openMediaApp('com.spotify.music'),
+              },
+            ]
+      );
+      return;
+    }
+    if (err.status === 401) {
+      Alert.alert(
+        'Spotify Session Expired',
+        'Please reconnect Spotify to control playback.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Reconnect',
+            onPress: () => void handleConnectSpotify(),
+          },
+        ]
+      );
+    }
+  };
+
   const handlePrev = () => {
     tapHaptic();
     if (spotifyConnected) {
       void spotifyPreviousTrack().then((ok) => {
-        if (!ok && nativeSupported) mediaPreviousTrack();
+        if (!ok) {
+          if (nativeSupported) {
+            mediaPreviousTrack();
+          } else {
+            showSpotifyControlFailure();
+          }
+        }
+        scheduleRefresh();
       });
     } else if (nativeSupported) {
       mediaPreviousTrack();
+      scheduleRefresh();
     }
-    scheduleRefresh();
   };
 
   const handlePlayPause = () => {
@@ -176,9 +251,14 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
             }, 650);
             return;
           }
-        } else if (!wasPlaying && !nowPlaying?.title) {
-          // On iOS when Spotify has no active device, open Spotify directly.
-          openMediaApp('com.spotify.music');
+        } else {
+          setPlaying(wasPlaying);
+          if (!wasPlaying && !nowPlaying?.title) {
+            // On iOS when Spotify has no active device, open Spotify directly.
+            openMediaApp('com.spotify.music');
+          } else {
+            showSpotifyControlFailure();
+          }
         }
         scheduleRefresh();
       });
@@ -194,12 +274,19 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
     tapHaptic();
     if (spotifyConnected) {
       void spotifyNextTrack().then((ok) => {
-        if (!ok && nativeSupported) mediaNextTrack();
+        if (!ok) {
+          if (nativeSupported) {
+            mediaNextTrack();
+          } else {
+            showSpotifyControlFailure();
+          }
+        }
+        scheduleRefresh();
       });
     } else if (nativeSupported) {
       mediaNextTrack();
+      scheduleRefresh();
     }
-    scheduleRefresh();
   };
 
   const handleOpenApp = () => {
@@ -211,9 +298,13 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
     spotifyConnected || nowPlaying?.packageName === 'com.spotify.music';
   const showTransport = nativeSupported || spotifyConnected;
 
+  if (!allowSpotifyConnect && !showTransport) {
+    return null;
+  }
+
   return (
     <View style={styles.bar}>
-      {!spotifyConnected && !nowPlaying?.title ? (
+      {!spotifyConnected && !nowPlaying?.title && allowSpotifyConnect ? (
         <Pressable
           onPress={() => void handleConnectSpotify()}
           disabled={connecting}
@@ -301,16 +392,20 @@ export const MediaControlsBar: React.FC<MediaControlsBarProps> = ({
             <View style={styles.trackTextWrap}>
               <View style={styles.trackTitleRow}>
                 <Text style={styles.trackTitle} numberOfLines={1}>
-                  Open Spotify
+                  {allowSpotifyConnect ? 'Open Spotify' : 'Music Controls'}
                 </Text>
                 <Ionicons
                   name="open-outline"
                   size={11}
-                  color={SPOTIFY_GREEN}
+                  color={allowSpotifyConnect ? SPOTIFY_GREEN : COLORS.textMuted}
                 />
               </View>
               <Text style={styles.trackArtist} numberOfLines={1}>
-                {playing ? 'Playing' : 'Tap to pick a playlist'}
+                {playing
+                  ? 'Playing'
+                  : allowSpotifyConnect
+                    ? 'Tap to pick a playlist'
+                    : 'Tap to open music app'}
               </Text>
             </View>
           )}

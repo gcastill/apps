@@ -132,11 +132,14 @@ export {
   disconnectSpotify,
   fetchSpotifyNowPlaying,
   getCachedSpotifyNowPlaying,
+  getLastSpotifyControlError,
   isSpotifyConnected,
+  spotifyAdjustVolume,
   spotifyNextTrack,
   spotifyPlayPause,
   spotifyPreviousTrack,
   type SpotifyAppScheme,
+  type SpotifyControlError,
   type SpotifyNowPlaying,
 } from './media/spotifyAuth';
 export {

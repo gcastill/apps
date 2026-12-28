@@ -4,6 +4,7 @@ import {
   fetchSpotifyNowPlaying,
   getCachedSpotifyNowPlaying,
   isSpotifyConnected,
+  spotifyAdjustVolume,
   spotifyNextTrack,
   spotifyPlayPause,
   spotifyPreviousTrack,
@@ -18,12 +19,12 @@ export interface NowPlayingInfo {
 }
 
 interface WorkoutMediaControlsNativeModule {
-  playPause: () => boolean;
-  nextTrack: () => boolean;
-  previousTrack: () => boolean;
+  playPause?: () => boolean;
+  nextTrack?: () => boolean;
+  previousTrack?: () => boolean;
   volumeUp?: () => boolean;
   volumeDown?: () => boolean;
-  isMusicActive: () => boolean;
+  isMusicActive?: () => boolean;
   hasNotificationAccess?: () => boolean;
   openNotificationAccessSettings?: () => boolean;
   getNowPlaying?: () => NowPlayingInfo | null;
@@ -31,7 +32,7 @@ interface WorkoutMediaControlsNativeModule {
 }
 
 const nativeModule =
-  Platform.OS === 'android'
+  Platform.OS === 'android' || Platform.OS === 'ios'
     ? requireOptionalNativeModule<WorkoutMediaControlsNativeModule>(
         'WorkoutMediaControls'
       )
@@ -43,7 +44,7 @@ export function isMediaControlsSupported(): boolean {
 
 export function mediaPlayPause(): boolean {
   try {
-    return nativeModule?.playPause() ?? false;
+    return nativeModule?.playPause?.() ?? false;
   } catch {
     return false;
   }
@@ -51,7 +52,7 @@ export function mediaPlayPause(): boolean {
 
 export function mediaNextTrack(): boolean {
   try {
-    return nativeModule?.nextTrack() ?? false;
+    return nativeModule?.nextTrack?.() ?? false;
   } catch {
     return false;
   }
@@ -59,7 +60,7 @@ export function mediaNextTrack(): boolean {
 
 export function mediaPreviousTrack(): boolean {
   try {
-    return nativeModule?.previousTrack() ?? false;
+    return nativeModule?.previousTrack?.() ?? false;
   } catch {
     return false;
   }
@@ -83,7 +84,7 @@ export function mediaVolumeDown(): boolean {
 
 export function isMediaMusicActive(): boolean {
   try {
-    return nativeModule?.isMusicActive() ?? false;
+    return nativeModule?.isMusicActive?.() ?? false;
   } catch {
     return false;
   }
@@ -128,16 +129,23 @@ export function openMediaApp(preferredPackage?: string | null): boolean {
 }
 
 export async function dispatchRemoteMediaAction(action: string): Promise<void> {
+  const spotify = await isSpotifyConnected();
+
   if (action === 'volumeUp') {
-    mediaVolumeUp();
+    const ok = mediaVolumeUp();
+    if (!ok && spotify) {
+      await spotifyAdjustVolume(10);
+    }
     return;
   }
   if (action === 'volumeDown') {
-    mediaVolumeDown();
+    const ok = mediaVolumeDown();
+    if (!ok && spotify) {
+      await spotifyAdjustVolume(-10);
+    }
     return;
   }
 
-  const spotify = await isSpotifyConnected();
   if (action === 'next') {
     const ok = spotify ? await spotifyNextTrack() : false;
     if (!ok) mediaNextTrack();
