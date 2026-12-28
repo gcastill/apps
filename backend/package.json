@@ -7,7 +7,8 @@
     "synth": "cdk synth --strict",
     "diff": "cdk diff",
     "deploy": "cdk deploy --all --require-approval broadening",
-    "init-db": "tsx scripts/init-db.ts"
+    "init-db": "tsx scripts/init-db.ts",
+    "seed-trainer": "tsx scripts/seed-trainer-puzzles.ts"
   },
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.1194.0",

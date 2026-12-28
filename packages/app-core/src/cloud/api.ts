@@ -358,3 +358,120 @@ export function deleteCloudAccount(): Promise<{
 }> {
   return authedFetch('/me', { method: 'DELETE' });
 }
+
+// ============================================================================
+// Chess Trainer Cloud API
+// ============================================================================
+
+export interface CloudTrainerPuzzle {
+  id: string;
+  exercise: string;
+  tier: number;
+  plyDepth: number;
+  rating: number;
+  complexity: number;
+  startFen: string;
+  movesSan: string[];
+  solutionUci: string;
+  solutionSan: string;
+  sideToMove: 'w' | 'b';
+  themes: string[];
+  pieceCount: number;
+  explanation?: string | null;
+  source?: string;
+}
+
+export interface FetchTrainerPuzzlesParams {
+  exercise?: string;
+  tier?: number;
+  ply?: number;
+  targetRating?: number;
+  themes?: string[];
+  limit?: number;
+  excludeIds?: string[];
+}
+
+export function fetchTrainerPuzzles(
+  params: FetchTrainerPuzzlesParams = {}
+): Promise<{
+  exercise: string;
+  totalMatching: number;
+  puzzles: CloudTrainerPuzzle[];
+}> {
+  const qs = new URLSearchParams();
+  qs.set('exercise', params.exercise ?? 'board-vision');
+  if (params.tier !== undefined) qs.set('tier', String(params.tier));
+  if (params.ply !== undefined) qs.set('ply', String(params.ply));
+  if (params.targetRating !== undefined) {
+    qs.set('targetRating', String(Math.round(params.targetRating)));
+  }
+  if (params.themes && params.themes.length > 0) {
+    qs.set('themes', params.themes.join(','));
+  }
+  if (params.limit !== undefined) qs.set('limit', String(params.limit));
+  if (params.excludeIds && params.excludeIds.length > 0) {
+    qs.set('exclude', params.excludeIds.slice(0, 60).join(','));
+  }
+  return authedFetch(`/trainer/puzzles?${qs.toString()}`, { method: 'GET' });
+}
+
+export function fetchTrainerProgress<T = unknown>(
+  exercise = 'board-vision'
+): Promise<{
+  exercise: string;
+  progress: T | null;
+  rating: number | null;
+  updatedAt: string | null;
+  tierCounts: Record<string, number>;
+}> {
+  return authedFetch(
+    `/trainer/progress?exercise=${encodeURIComponent(exercise)}`,
+    { method: 'GET' }
+  );
+}
+
+export function saveTrainerProgress<T = unknown>(input: {
+  exercise?: string;
+  rating: number;
+  progress: T;
+}): Promise<{ saved: boolean; exercise: string; updatedAt: string }> {
+  return authedFetch('/trainer/progress', {
+    method: 'PUT',
+    body: JSON.stringify({
+      exercise: input.exercise ?? 'board-vision',
+      rating: input.rating,
+      progress: input.progress,
+    }),
+  });
+}
+
+export function resetTrainerProgress(
+  exercise = 'board-vision'
+): Promise<{ reset: boolean; exercise: string }> {
+  return authedFetch(
+    `/trainer/progress?exercise=${encodeURIComponent(exercise)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export function recordTrainerAttempt<T = unknown>(input: {
+  exercise?: string;
+  puzzleId: string;
+  tier: number;
+  plyDepth: number;
+  solved: boolean;
+  usedHint: boolean;
+  elapsedMs: number;
+  ratingBefore: number;
+  ratingAfter: number;
+  playedUci?: string;
+  progress: T;
+}): Promise<{ saved: boolean; attemptId: string; updatedAt: string }> {
+  return authedFetch('/trainer/attempts', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...input,
+      exercise: input.exercise ?? 'board-vision',
+    }),
+  });
+}

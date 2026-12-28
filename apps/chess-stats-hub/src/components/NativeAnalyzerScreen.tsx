@@ -20,7 +20,7 @@ import {
   NativeEvalData,
   StoredGameAnalysis,
 } from '../types/analyzer';
-import { formatEvalShort, NativeChessBoard } from './NativeChessBoard';
+import { formatEvalShort, NativeChessBoard } from '@gcastill/chess-core';
 
 interface NativeAnalyzerScreenProps {
   game: NativeAnalyzerGame | null;

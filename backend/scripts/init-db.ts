@@ -63,6 +63,16 @@ async function main() {
       await client.query(`ALTER TABLE users ADD COLUMN rest_days JSONB`);
     }
 
+    // Additive column migration for trainer_attempts.played_uci
+    const playedColCheck = await client.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'trainer_attempts' AND column_name = 'played_uci'`
+    );
+    if (playedColCheck.rows.length === 0) {
+      console.log('Migrating trainer_attempts: adding played_uci TEXT column...');
+      await client.query(`ALTER TABLE trainer_attempts ADD COLUMN played_uci TEXT`);
+    }
+
     const tables = await client.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`
     );

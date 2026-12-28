@@ -2,31 +2,39 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
   Image,
-  ImageSourcePropType,
+  type ImageSourcePropType,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Chess, Square } from 'chess.js';
-import { BoardThemeKey, NativeEvalData } from '../types/analyzer';
+import { Chess, type Square } from 'chess.js';
+import type {
+  BoardEvalData,
+  BoardThemeKey,
+  SquareHighlightKind,
+} from './types';
 
-interface NativeChessBoardProps {
+export interface ChessBoardProps {
   fen: string;
   flipped: boolean;
-  theme: BoardThemeKey;
-  lastMove: { from: string; to: string } | null;
-  selectedSquare: string | null;
-  legalDestinations: string[];
-  evalData: NativeEvalData | null;
-  baselineEval: NativeEvalData | null;
-  engineEnabled: boolean;
+  theme?: BoardThemeKey;
+  lastMove?: { from: string; to: string } | null;
+  selectedSquare?: string | null;
+  legalDestinations?: string[];
+  squareHighlights?: Partial<Record<string, SquareHighlightKind>>;
+  evalData?: BoardEvalData | null;
+  baselineEval?: BoardEvalData | null;
+  engineEnabled?: boolean;
+  showEvalBar?: boolean;
   bestMoveUci?: string | null;
+  maxBoardSize?: number;
+  horizontalPadding?: number;
   onSquarePress: (square: string) => void;
 }
 
-const THEMES: Record<
+export const BOARD_THEMES: Record<
   BoardThemeKey,
   { light: string; dark: string; lightCoord: string; darkCoord: string }
 > = {
@@ -52,18 +60,18 @@ const THEMES: Record<
 
 // Official Cburnett chess pieces matching Chessground on web
 const PIECE_IMAGES: Record<string, ImageSourcePropType> = {
-  wp: require('../../assets/pieces/wp.png'),
-  wn: require('../../assets/pieces/wn.png'),
-  wb: require('../../assets/pieces/wb.png'),
-  wr: require('../../assets/pieces/wr.png'),
-  wq: require('../../assets/pieces/wq.png'),
-  wk: require('../../assets/pieces/wk.png'),
-  bp: require('../../assets/pieces/bp.png'),
-  bn: require('../../assets/pieces/bn.png'),
-  bb: require('../../assets/pieces/bb.png'),
-  br: require('../../assets/pieces/br.png'),
-  bq: require('../../assets/pieces/bq.png'),
-  bk: require('../../assets/pieces/bk.png'),
+  wp: require('../assets/pieces/wp.png'),
+  wn: require('../assets/pieces/wn.png'),
+  wb: require('../assets/pieces/wb.png'),
+  wr: require('../assets/pieces/wr.png'),
+  wq: require('../assets/pieces/wq.png'),
+  wk: require('../assets/pieces/wk.png'),
+  bp: require('../assets/pieces/bp.png'),
+  bn: require('../assets/pieces/bn.png'),
+  bb: require('../assets/pieces/bb.png'),
+  br: require('../assets/pieces/br.png'),
+  bq: require('../assets/pieces/bq.png'),
+  bk: require('../assets/pieces/bk.png'),
 };
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -96,25 +104,31 @@ export function formatEvalShort(
   return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`;
 }
 
-export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
+export const ChessBoard: React.FC<ChessBoardProps> = ({
   fen,
   flipped,
-  theme,
-  lastMove,
-  selectedSquare,
-  legalDestinations,
-  evalData,
-  baselineEval,
-  engineEnabled,
+  theme = 'green',
+  lastMove = null,
+  selectedSquare = null,
+  legalDestinations = [],
+  squareHighlights,
+  evalData = null,
+  baselineEval = null,
+  engineEnabled = false,
+  showEvalBar = true,
+  maxBoardSize = 640,
+  horizontalPadding = 0,
   onSquarePress,
 }) => {
   const { width: screenWidth } = useWindowDimensions();
-  const evalBarWidth = 18;
-  // Full-bleed edge-to-edge board width (capped gently on very wide tablets)
-  const boardSize = Math.min(screenWidth - evalBarWidth, 640);
+  const evalBarWidth = showEvalBar ? 18 : 0;
+  const boardSize = Math.max(
+    240,
+    Math.min(screenWidth - horizontalPadding - evalBarWidth, maxBoardSize)
+  );
   const sqSize = boardSize / 8;
 
-  const palette = THEMES[theme] || THEMES.green;
+  const palette = BOARD_THEMES[theme] || BOARD_THEMES.green;
   const legalSet = useMemo(
     () => new Set(legalDestinations),
     [legalDestinations]
@@ -145,18 +159,19 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
 
   // Smooth animated eval bar height
   const targetWhitePct =
-    engineEnabled && evalData
+    showEvalBar && engineEnabled && evalData
       ? evalToWhitePercent(evalData.scoreCp, evalData.mate)
       : 50;
   const evalAnim = useRef(new Animated.Value(targetWhitePct)).current;
 
   useEffect(() => {
+    if (!showEvalBar) return;
     Animated.timing(evalAnim, {
       toValue: targetWhitePct,
       duration: 240,
       useNativeDriver: false,
     }).start();
-  }, [evalAnim, targetWhitePct]);
+  }, [evalAnim, targetWhitePct, showEvalBar]);
 
   const evalHeightInterpolated = evalAnim.interpolate({
     inputRange: [0, 100],
@@ -164,12 +179,12 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
   });
 
   const baselinePct =
-    engineEnabled && baselineEval
+    showEvalBar && engineEnabled && baselineEval
       ? evalToWhitePercent(baselineEval.scoreCp, baselineEval.mate)
       : null;
 
   const evalLabel =
-    !engineEnabled
+    !showEvalBar || !engineEnabled
       ? ''
       : evalData
       ? formatEvalShort(evalData.scoreCp, evalData.mate)
@@ -191,52 +206,52 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
 
   return (
     <View style={[styles.row, { width: boardSize + evalBarWidth }]}>
-      {/* Slim Vertical Stockfish Eval Bar */}
-      <View
-        style={[
-          styles.evalBar,
-          {
-            width: evalBarWidth,
-            height: boardSize,
-            justifyContent: flipped ? 'flex-start' : 'flex-end',
-          },
-        ]}
-      >
-        <Animated.View
-          style={[styles.evalWhite, { height: evalHeightInterpolated }]}
-        />
-        {baselinePct !== null && (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.baselineTick,
-              flipped
-                ? { top: `${baselinePct.toFixed(1)}%` }
-                : { bottom: `${baselinePct.toFixed(1)}%` },
-            ]}
+      {showEvalBar ? (
+        <View
+          style={[
+            styles.evalBar,
+            {
+              width: evalBarWidth,
+              height: boardSize,
+              justifyContent: flipped ? 'flex-start' : 'flex-end',
+            },
+          ]}
+        >
+          <Animated.View
+            style={[styles.evalWhite, { height: evalHeightInterpolated }]}
           />
-        )}
-        {!showEvalOnBottom && evalLabel ? (
-          <Text
-            style={[styles.evalText, styles.evalTextTop]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-          >
-            {evalLabel}
-          </Text>
-        ) : null}
-        {showEvalOnBottom && evalLabel ? (
-          <Text
-            style={[styles.evalText, styles.evalTextBottom]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-          >
-            {evalLabel}
-          </Text>
-        ) : null}
-      </View>
+          {baselinePct !== null && (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.baselineTick,
+                flipped
+                  ? { top: `${baselinePct.toFixed(1)}%` }
+                  : { bottom: `${baselinePct.toFixed(1)}%` },
+              ]}
+            />
+          )}
+          {!showEvalOnBottom && evalLabel ? (
+            <Text
+              style={[styles.evalText, styles.evalTextTop]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {evalLabel}
+            </Text>
+          ) : null}
+          {showEvalOnBottom && evalLabel ? (
+            <Text
+              style={[styles.evalText, styles.evalTextBottom]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {evalLabel}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
 
-      {/* Edge-to-Edge 8x8 Native Chessboard */}
       <View style={{ width: boardSize, height: boardSize }}>
         {rowIndices.map((r, visualRow) => (
           <View key={r} style={styles.boardRow}>
@@ -245,6 +260,7 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
               const isLight = (r + c) % 2 === 0;
               const piece = boardGrid[r][c];
               const isSelected = selectedSquare === sq;
+              const highlight = squareHighlights?.[sq];
               const isLast =
                 lastMove !== null &&
                 (lastMove.from === sq || lastMove.to === sq);
@@ -252,15 +268,26 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
               const isChecked = checkedKingSq === sq;
 
               let bg = isLight ? palette.light : palette.dark;
-              if (isSelected) {
+              if (isSelected || highlight === 'selected') {
                 bg = '#10B981';
+              } else if (highlight === 'correct') {
+                bg = '#16A34A';
+              } else if (highlight === 'wrong') {
+                bg = '#DC2626';
+              } else if (highlight === 'solution') {
+                bg = '#D97706';
+              } else if (highlight === 'hint') {
+                bg = '#2563EB';
               }
 
               const showRank = visualCol === 7;
               const showFile = visualRow === 7;
-              const coordColor = isLight
-                ? palette.lightCoord
-                : palette.darkCoord;
+              const coordColor =
+                isSelected || highlight
+                  ? '#F8FAFC'
+                  : isLight
+                  ? palette.lightCoord
+                  : palette.darkCoord;
 
               return (
                 <Pressable
@@ -271,7 +298,9 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
                     { width: sqSize, height: sqSize, backgroundColor: bg },
                   ]}
                 >
-                  {isLast && !isSelected && <View style={styles.lastMoveOverlay} />}
+                  {isLast && !isSelected && !highlight && (
+                    <View style={styles.lastMoveOverlay} />
+                  )}
                   {isChecked && <View style={styles.checkGlow} />}
 
                   {piece ? (
@@ -285,7 +314,6 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
                     />
                   ) : null}
 
-                  {/* Legal move dot (empty square) or capture ring (occupied square) */}
                   {isLegal && !piece && (
                     <View
                       style={[
@@ -313,22 +341,12 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
                   )}
 
                   {showRank && (
-                    <Text
-                      style={[
-                        styles.coordRank,
-                        { color: coordColor },
-                      ]}
-                    >
+                    <Text style={[styles.coordRank, { color: coordColor }]}>
                       {RANKS[r]}
                     </Text>
                   )}
                   {showFile && (
-                    <Text
-                      style={[
-                        styles.coordFile,
-                        { color: coordColor },
-                      ]}
-                    >
+                    <Text style={[styles.coordFile, { color: coordColor }]}>
                       {FILES[c]}
                     </Text>
                   )}
@@ -341,6 +359,9 @@ export const NativeChessBoard: React.FC<NativeChessBoardProps> = ({
     </View>
   );
 };
+
+// Backwards-compatible alias for chess-stats-hub
+export const NativeChessBoard = ChessBoard;
 
 const styles = StyleSheet.create({
   row: {
@@ -409,23 +430,6 @@ const styles = StyleSheet.create({
     bottom: 2,
     borderRadius: 999,
     backgroundColor: 'rgba(239, 68, 68, 0.58)',
-  },
-  pieceText: {
-    lineHeight: undefined,
-    includeFontPadding: false,
-    textAlign: 'center',
-  },
-  whitePiece: {
-    color: '#FFFFFF',
-    textShadowColor: '#0B0F14',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2.5,
-  },
-  blackPiece: {
-    color: '#111827',
-    textShadowColor: 'rgba(255, 255, 255, 0.35)',
-    textShadowOffset: { width: 0, height: 0.5 },
-    textShadowRadius: 1,
   },
   legalDot: {
     position: 'absolute',

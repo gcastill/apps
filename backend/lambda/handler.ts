@@ -2,6 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyResultV2,
 } from 'aws-lambda';
+import { Chess } from 'chess.js';
 import { isAdminEmail, isEmailAllowed } from './allowlist';
 import { query } from './db';
 import {
@@ -35,6 +36,7 @@ const ALLOWED_APPS = new Set([
   'pushup-100',
   'tread-studio',
   'chess-stats-hub',
+  'chess-trainer',
   'garmin',
 ]);
 
@@ -1647,6 +1649,616 @@ export async function handler(
         [id, status]
       );
       return jsonResponse(200, { updated: true, id, status });
+    }
+
+    // =========================================================================
+    // Chess Trainer: Puzzles, Cloud-Synced Progress & Attempts
+    // =========================================================================
+
+    // GET /trainer/puzzles?exercise=board-vision&tier=1&targetRating=1000&limit=15&exclude=id1,id2
+    if (method === 'GET' && rawPath === '/trainer/puzzles') {
+      const qs = event.queryStringParameters ?? {};
+      const exercise = (qs.exercise ?? 'board-vision').trim();
+      const tierParam = qs.tier ? Number(qs.tier) : 1;
+      const clampedTier =
+        Number.isInteger(tierParam) && tierParam >= 1 && tierParam <= 5
+          ? tierParam
+          : 1;
+      const targetRating =
+        qs.targetRating && Number.isFinite(Number(qs.targetRating))
+          ? Math.max(500, Math.min(2600, Math.round(Number(qs.targetRating))))
+          : 1000;
+      const limit = Math.max(1, Math.min(50, Number(qs.limit ?? '15') || 15));
+      const excludeSet = new Set(
+        (qs.exclude ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      const requestedThemes = new Set(
+        (qs.themes ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+
+      // Every puzzle in trainer_puzzles has a full 5-ply pre-blunder window,
+      // so ANY puzzle can appear in Tier 1..5 (1-Ply..5-Ply), matched adaptively
+      // to that tier's independent Vision Rating and optional theme filter!
+      const res = await query<{
+        id: string;
+        exercise: string;
+        max_ply: number;
+        rating: number;
+        start_fen: string;
+        moves_san: unknown;
+        solution_uci: string;
+        solution_san: string;
+        side_to_move: string;
+        themes: unknown;
+        piece_count: number;
+        explanation: string | null;
+        source: string;
+      }>(
+        `SELECT id, exercise, max_ply, rating, start_fen,
+                moves_san, solution_uci, solution_san, side_to_move, themes,
+                piece_count, explanation, source
+         FROM trainer_puzzles
+         WHERE exercise = $1
+           AND max_ply >= $2
+         ORDER BY rating ASC, id ASC
+         LIMIT 1000`,
+        [exercise, clampedTier]
+      );
+
+      const allMapped = res.rows.map((r) => ({
+        id: r.id,
+        exercise: r.exercise,
+        tier: clampedTier,
+        plyDepth: r.max_ply,
+        rating: r.rating,
+        complexity: clampedTier,
+        startFen: r.start_fen,
+        movesSan: Array.isArray(r.moves_san) ? r.moves_san : [],
+        solutionUci: r.solution_uci,
+        solutionSan: r.solution_san,
+        sideToMove: r.side_to_move === 'b' ? 'b' : 'w',
+        themes: Array.isArray(r.themes) ? (r.themes as string[]) : [],
+        pieceCount: r.piece_count,
+        explanation: r.explanation,
+        source: r.source,
+      }));
+
+      const mapped =
+        requestedThemes.size > 0
+          ? allMapped.filter((p) =>
+              p.themes.some((t) => requestedThemes.has(t))
+            )
+          : allMapped;
+
+      // Exclude puzzles recently seen at THIS tier
+      const isExcluded = (id: string) =>
+        excludeSet.has(id) || excludeSet.has(`${id}@t${clampedTier}`);
+
+      // Easiest-first progression: start from the lowest Elo in the player's band
+      // [targetRating - 350, targetRating + 250] and ramp up smoothly by ascending rating.
+      const unseen = mapped.filter((p) => !isExcluded(p.id));
+      const seen = mapped.filter((p) => isExcluded(p.id));
+
+      const minBand = Math.max(500, targetRating - 350);
+      const maxBand = targetRating + 250;
+
+      const byEasiest = (a: { rating: number; id: string }, b: { rating: number; id: string }) =>
+        a.rating - b.rating || a.id.localeCompare(b.id);
+
+      const bandUnseen = unseen
+        .filter((p) => p.rating >= minBand && p.rating <= maxBand)
+        .sort(byEasiest);
+      const otherUnseen = unseen
+        .filter((p) => p.rating < minBand || p.rating > maxBand)
+        .sort(
+          (a, b) =>
+            Math.abs(a.rating - targetRating) -
+            Math.abs(b.rating - targetRating)
+        );
+      const bandSeen = seen
+        .filter((p) => p.rating >= minBand && p.rating <= maxBand)
+        .sort(byEasiest);
+      const otherSeen = seen
+        .filter((p) => p.rating < minBand || p.rating > maxBand)
+        .sort(byEasiest);
+
+      const selected = [
+        ...bandUnseen,
+        ...otherUnseen,
+        ...bandSeen,
+        ...otherSeen,
+      ]
+        .filter((p, idx, arr) => arr.findIndex((x) => x.id === p.id) === idx)
+        .slice(0, limit);
+
+      return jsonResponse(200, {
+        exercise,
+        totalMatching: mapped.length,
+        puzzles: selected,
+      });
+    }
+
+    // GET /trainer/progress?exercise=board-vision
+    if (method === 'GET' && rawPath === '/trainer/progress') {
+      const exercise = (event.queryStringParameters?.exercise ?? 'board-vision').trim();
+      const [progRes, tiersRes, recentRes, puzzleAggRes, countsRes] =
+        await Promise.all([
+          query<{
+            active_tier: number;
+            unlocked_tier: number;
+            current_streak: number;
+            best_streak: number;
+            reset_at: string | null;
+            updated_at: string;
+          }>(
+            `SELECT active_tier, unlocked_tier, current_streak, best_streak, reset_at, updated_at
+             FROM trainer_progress
+             WHERE user_id = $1 AND exercise = $2`,
+            [user.userId, exercise]
+          ),
+          query<{
+            tier: number;
+            rating: number;
+            peak_rating: number;
+            attempts: number;
+            solved: number;
+            clean_solved: number;
+            total_elapsed_ms: string;
+          }>(
+            `SELECT tier, rating, peak_rating, attempts, solved, clean_solved, total_elapsed_ms::text AS total_elapsed_ms
+             FROM trainer_tier_progress
+             WHERE user_id = $1 AND exercise = $2
+             ORDER BY tier ASC`,
+            [user.userId, exercise]
+          ),
+          query<{
+            puzzle_id: string;
+            tier: number;
+            ply_depth: number;
+            solved: boolean;
+            used_hint: boolean;
+            elapsed_ms: number;
+            rating_before: number | null;
+            rating_after: number | null;
+            played_uci: string | null;
+            created_at: string;
+            start_fen: string | null;
+            moves_san: unknown;
+            solution_uci: string | null;
+            solution_san: string | null;
+            side_to_move: string | null;
+            explanation: string | null;
+            puzzle_rating: number | null;
+          }>(
+            `SELECT a.puzzle_id, a.tier, a.ply_depth, a.solved, a.used_hint, a.elapsed_ms,
+                    a.rating_before, a.rating_after, a.played_uci, a.created_at,
+                    p.start_fen, p.moves_san, p.solution_uci, p.solution_san,
+                    p.side_to_move, p.explanation, p.rating AS puzzle_rating
+             FROM trainer_attempts a
+             LEFT JOIN trainer_puzzles p ON p.id = a.puzzle_id
+             WHERE a.user_id = $1 AND a.exercise = $2
+             ORDER BY a.created_at DESC
+             LIMIT 60`,
+            [user.userId, exercise]
+          ),
+          query<{
+            puzzle_id: string;
+            ply_depth: number;
+            attempts: string;
+            solved: string;
+          }>(
+            `SELECT puzzle_id, ply_depth,
+                    COUNT(*)::text AS attempts,
+                    SUM(CASE WHEN solved THEN 1 ELSE 0 END)::text AS solved
+             FROM trainer_attempts
+             WHERE user_id = $1 AND exercise = $2
+             GROUP BY puzzle_id, ply_depth`,
+            [user.userId, exercise]
+          ),
+          query<{ max_ply: number; cnt: string }>(
+            `SELECT max_ply, COUNT(*)::text AS cnt
+             FROM trainer_puzzles
+             WHERE exercise = $1
+             GROUP BY max_ply`,
+            [exercise]
+          ),
+        ]);
+
+      const tierCounts: Record<string, number> = {
+        '1': 0,
+        '2': 0,
+        '3': 0,
+        '4': 0,
+        '5': 0,
+      };
+      for (const row of countsRes.rows) {
+        const cnt = Number(row.cnt) || 0;
+        for (let t = 1; t <= 5; t++) {
+          if (row.max_ply >= t) {
+            tierCounts[String(t)] += cnt;
+          }
+        }
+      }
+
+      const progRow = progRes.rows[0];
+      if (!progRow && tiersRes.rows.length === 0 && recentRes.rows.length === 0) {
+        return jsonResponse(200, {
+          exercise,
+          progress: null,
+          rating: null,
+          updatedAt: null,
+          tierCounts,
+        });
+      }
+
+      const tierRatings: Record<string, { rating: number; peakRating: number }> = {
+        '1': { rating: 1000, peakRating: 1000 },
+        '2': { rating: 1000, peakRating: 1000 },
+        '3': { rating: 1000, peakRating: 1000 },
+        '4': { rating: 1000, peakRating: 1000 },
+        '5': { rating: 1000, peakRating: 1000 },
+      };
+      const tierStats: Record<
+        string,
+        { attempts: number; solved: number; cleanSolved: number }
+      > = {};
+      const plyStats: Record<
+        string,
+        { attempts: number; solved: number; totalElapsedMs: number }
+      > = {};
+
+      let totalAttempts = 0;
+      let totalSolved = 0;
+      let peakRating = 1000;
+
+      for (const tr of tiersRes.rows) {
+        const k = String(tr.tier);
+        tierRatings[k] = { rating: tr.rating, peakRating: tr.peak_rating };
+        tierStats[k] = {
+          attempts: tr.attempts,
+          solved: tr.solved,
+          cleanSolved: tr.clean_solved,
+        };
+        plyStats[k] = {
+          attempts: tr.attempts,
+          solved: tr.solved,
+          totalElapsedMs: Number(tr.total_elapsed_ms) || 0,
+        };
+        totalAttempts += tr.attempts;
+        totalSolved += tr.solved;
+        if (tr.peak_rating > peakRating) peakRating = tr.peak_rating;
+      }
+
+      const puzzleProgress: Record<
+        string,
+        Record<string, { attempts: number; solved: number }>
+      > = {};
+      for (const agg of puzzleAggRes.rows) {
+        if (!puzzleProgress[agg.puzzle_id]) puzzleProgress[agg.puzzle_id] = {};
+        puzzleProgress[agg.puzzle_id][String(agg.ply_depth)] = {
+          attempts: Number(agg.attempts) || 0,
+          solved: Number(agg.solved) || 0,
+        };
+      }
+
+      const recentAttempts = recentRes.rows.map((a) => {
+        const rawMoves = Array.isArray(a.moves_san)
+          ? (a.moves_san as string[])
+          : [];
+        let startFen = a.start_fen ?? undefined;
+        let movesSan = rawMoves;
+
+        // Slice the 5-ply puzzle window to the exact ply_depth this attempt was played at
+        if (startFen && rawMoves.length > a.ply_depth && a.ply_depth >= 1) {
+          try {
+            const chess = new Chess();
+            chess.load(startFen);
+            const skip = rawMoves.length - a.ply_depth;
+            for (let i = 0; i < skip; i++) chess.move(rawMoves[i]);
+            startFen = chess.fen();
+            movesSan = rawMoves.slice(skip);
+          } catch {
+            // keep full window if FEN parse fails
+          }
+        }
+
+        const ratingDelta =
+          a.rating_before !== null && a.rating_after !== null
+            ? a.rating_after - a.rating_before
+            : 0;
+
+        return {
+          puzzleId: a.puzzle_id,
+          tier: a.tier,
+          plyDepth: a.ply_depth,
+          solved: a.solved,
+          usedHint: a.used_hint,
+          elapsedMs: a.elapsed_ms,
+          ratingDelta,
+          at: a.created_at,
+          startFen,
+          movesSan: movesSan.length > 0 ? movesSan : undefined,
+          solutionUci: a.solution_uci ?? undefined,
+          solutionSan: a.solution_san ?? undefined,
+          playedUci: a.played_uci ?? undefined,
+          sideToMove:
+            a.side_to_move === 'b'
+              ? 'b'
+              : a.side_to_move === 'w'
+              ? 'w'
+              : undefined,
+          explanation:
+            movesSan.length > 0 && a.solution_san
+              ? `After ${movesSan.join(' ')}, ${a.solution_san} punishes the blunder.`
+              : a.explanation,
+          puzzleRating: a.puzzle_rating ?? undefined,
+        };
+      });
+
+      const recentPuzzleIds = Array.from(
+        new Set(recentRes.rows.map((a) => `${a.puzzle_id}@t${a.tier}`))
+      ).slice(0, 80);
+
+      const activeTier = progRow?.active_tier ?? 1;
+      const activeRating = tierRatings[String(activeTier)]?.rating ?? 1000;
+      const updatedAt = progRow?.updated_at ?? new Date().toISOString();
+
+      const assembledProgress = {
+        rating: activeRating,
+        peakRating,
+        tierRatings,
+        totalAttempts,
+        totalSolved,
+        currentStreak: progRow?.current_streak ?? 0,
+        bestStreak: progRow?.best_streak ?? 0,
+        unlockedTier: progRow?.unlocked_tier ?? 1,
+        activeTier,
+        tierStats,
+        plyStats,
+        puzzleProgress,
+        recentPuzzleIds,
+        recentAttempts,
+        updatedAt,
+        ...(progRow?.reset_at ? { resetAt: progRow.reset_at } : {}),
+      };
+
+      return jsonResponse(200, {
+        exercise,
+        progress: assembledProgress,
+        rating: activeRating,
+        updatedAt,
+        tierCounts,
+      });
+    }
+
+    // PUT /trainer/progress (updates active_tier / unlocked_tier / streaks)
+    if (method === 'PUT' && rawPath === '/trainer/progress') {
+      const body = parseJsonBody<{
+        exercise?: string;
+        progress?: {
+          activeTier?: number;
+          unlockedTier?: number;
+          currentStreak?: number;
+          bestStreak?: number;
+          resetAt?: string;
+        };
+      }>(event.body);
+      const exercise = (body?.exercise ?? 'board-vision').trim();
+      const p = body?.progress;
+      if (!p || typeof p !== 'object') {
+        return jsonResponse(400, { error: 'Missing progress payload' });
+      }
+
+      const activeTier = Math.max(1, Math.min(5, Math.round(Number(p.activeTier ?? 1) || 1)));
+      const unlockedTier = Math.max(1, Math.min(5, Math.round(Number(p.unlockedTier ?? 1) || 1)));
+      const currentStreak = Math.max(0, Math.round(Number(p.currentStreak ?? 0) || 0));
+      const bestStreak = Math.max(0, Math.round(Number(p.bestStreak ?? 0) || 0));
+      const resetAt = typeof p.resetAt === 'string' ? p.resetAt : null;
+
+      await upsertUser(user);
+      const saved = await query<{ updated_at: string }>(
+        `INSERT INTO trainer_progress (
+           user_id, exercise, active_tier, unlocked_tier,
+           current_streak, best_streak, reset_at, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+         ON CONFLICT (user_id, exercise) DO UPDATE SET
+           active_tier = EXCLUDED.active_tier,
+           unlocked_tier = GREATEST(trainer_progress.unlocked_tier, EXCLUDED.unlocked_tier),
+           current_streak = EXCLUDED.current_streak,
+           best_streak = GREATEST(trainer_progress.best_streak, EXCLUDED.best_streak),
+           reset_at = COALESCE(EXCLUDED.reset_at, trainer_progress.reset_at),
+           updated_at = NOW()
+         RETURNING updated_at`,
+        [
+          user.userId,
+          exercise,
+          activeTier,
+          unlockedTier,
+          currentStreak,
+          bestStreak,
+          resetAt,
+        ]
+      );
+
+      return jsonResponse(200, {
+        saved: true,
+        exercise,
+        updatedAt: saved.rows[0]?.updated_at ?? new Date().toISOString(),
+      });
+    }
+
+    // DELETE /trainer/progress?exercise=board-vision
+    if (method === 'DELETE' && rawPath === '/trainer/progress') {
+      const exercise = (event.queryStringParameters?.exercise ?? 'board-vision').trim();
+      await Promise.all([
+        query(
+          `DELETE FROM trainer_attempts WHERE user_id = $1 AND exercise = $2`,
+          [user.userId, exercise]
+        ),
+        query(
+          `DELETE FROM trainer_tier_progress WHERE user_id = $1 AND exercise = $2`,
+          [user.userId, exercise]
+        ),
+        query(
+          `INSERT INTO trainer_progress (
+             user_id, exercise, active_tier, unlocked_tier,
+             current_streak, best_streak, reset_at, updated_at
+           )
+           VALUES ($1, $2, 1, 1, 0, 0, NOW(), NOW())
+           ON CONFLICT (user_id, exercise) DO UPDATE SET
+             active_tier = 1,
+             unlocked_tier = 1,
+             current_streak = 0,
+             best_streak = 0,
+             reset_at = NOW(),
+             updated_at = NOW()`,
+          [user.userId, exercise]
+        ),
+      ]);
+      return jsonResponse(200, { reset: true, exercise });
+    }
+
+    // POST /trainer/attempts
+    if (method === 'POST' && rawPath === '/trainer/attempts') {
+      const body = parseJsonBody<{
+        exercise?: string;
+        puzzleId?: string;
+        tier?: number;
+        plyDepth?: number;
+        solved?: boolean;
+        usedHint?: boolean;
+        elapsedMs?: number;
+        ratingBefore?: number;
+        ratingAfter?: number;
+        playedUci?: string;
+        progress?: {
+          activeTier?: number;
+          unlockedTier?: number;
+          currentStreak?: number;
+          bestStreak?: number;
+        };
+      }>(event.body);
+
+      const exercise = (body?.exercise ?? 'board-vision').trim();
+      const puzzleId = typeof body?.puzzleId === 'string' ? body.puzzleId.trim() : '';
+      const tier = Math.max(1, Math.min(5, Math.round(Number(body?.tier ?? 1) || 1)));
+      const plyDepth = Math.max(1, Math.min(6, Math.round(Number(body?.plyDepth ?? tier) || tier)));
+      const solved = Boolean(body?.solved);
+      const usedHint = Boolean(body?.usedHint);
+      const elapsedMs = Math.max(0, Math.round(Number(body?.elapsedMs ?? 0) || 0));
+      const ratingBefore =
+        typeof body?.ratingBefore === 'number' ? Math.round(body.ratingBefore) : null;
+      const ratingAfter =
+        typeof body?.ratingAfter === 'number' ? Math.round(body.ratingAfter) : 1000;
+      const playedUci =
+        typeof body?.playedUci === 'string' && body.playedUci.trim()
+          ? body.playedUci.trim().slice(0, 10)
+          : null;
+
+      if (!puzzleId) {
+        return jsonResponse(400, { error: 'Missing puzzleId' });
+      }
+
+      const attemptId = `ta_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await upsertUser(user);
+
+      const cleanSolvedInc = solved && !usedHint ? 1 : 0;
+      const solvedInc = solved ? 1 : 0;
+
+      const p = body?.progress;
+      const activeTier = Math.max(
+        1,
+        Math.min(5, Math.round(Number(p?.activeTier ?? tier) || tier))
+      );
+      const unlockedTier = Math.max(
+        1,
+        Math.min(5, Math.round(Number(p?.unlockedTier ?? tier) || tier))
+      );
+      const currentStreak = Math.max(0, Math.round(Number(p?.currentStreak ?? 0) || 0));
+      const bestStreak = Math.max(0, Math.round(Number(p?.bestStreak ?? currentStreak) || 0));
+
+      const [, , saved] = await Promise.all([
+        query(
+          `INSERT INTO trainer_attempts (
+             user_id, id, exercise, puzzle_id, tier, ply_depth,
+             solved, used_hint, elapsed_ms, rating_before, rating_after, played_uci, created_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())`,
+          [
+            user.userId,
+            attemptId,
+            exercise,
+            puzzleId,
+            tier,
+            plyDepth,
+            solved,
+            usedHint,
+            elapsedMs,
+            ratingBefore,
+            ratingAfter,
+            playedUci,
+          ]
+        ),
+        query(
+          `INSERT INTO trainer_tier_progress (
+             user_id, exercise, tier, rating, peak_rating,
+             attempts, solved, clean_solved, total_elapsed_ms, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $4, 1, $5, $6, $7, NOW())
+           ON CONFLICT (user_id, exercise, tier) DO UPDATE SET
+             rating = EXCLUDED.rating,
+             peak_rating = GREATEST(trainer_tier_progress.peak_rating, EXCLUDED.rating),
+             attempts = trainer_tier_progress.attempts + 1,
+             solved = trainer_tier_progress.solved + EXCLUDED.solved,
+             clean_solved = trainer_tier_progress.clean_solved + EXCLUDED.clean_solved,
+             total_elapsed_ms = trainer_tier_progress.total_elapsed_ms + EXCLUDED.total_elapsed_ms,
+             updated_at = NOW()`,
+          [
+            user.userId,
+            exercise,
+            tier,
+            ratingAfter,
+            solvedInc,
+            cleanSolvedInc,
+            elapsedMs,
+          ]
+        ),
+        query<{ updated_at: string }>(
+          `INSERT INTO trainer_progress (
+             user_id, exercise, active_tier, unlocked_tier,
+             current_streak, best_streak, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, NOW())
+           ON CONFLICT (user_id, exercise) DO UPDATE SET
+             active_tier = EXCLUDED.active_tier,
+             unlocked_tier = GREATEST(trainer_progress.unlocked_tier, EXCLUDED.unlocked_tier),
+             current_streak = EXCLUDED.current_streak,
+             best_streak = GREATEST(trainer_progress.best_streak, EXCLUDED.best_streak),
+             updated_at = NOW()
+           RETURNING updated_at`,
+          [
+            user.userId,
+            exercise,
+            activeTier,
+            unlockedTier,
+            currentStreak,
+            bestStreak,
+          ]
+        ),
+      ]);
+
+      return jsonResponse(201, {
+        saved: true,
+        attemptId,
+        updatedAt: saved.rows[0]?.updated_at ?? new Date().toISOString(),
+      });
     }
 
     return jsonResponse(404, { error: `Not found: ${method} ${rawPath}` });

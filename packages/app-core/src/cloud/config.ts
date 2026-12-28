@@ -1,5 +1,5 @@
 export type FitnessAppId = 'c25k' | 'pushup-100' | 'tread-studio';
-export type CloudAppId = FitnessAppId | 'chess-stats-hub';
+export type CloudAppId = FitnessAppId | 'chess-stats-hub' | 'chess-trainer';
 
 export const CLOUD_CONFIG = {
   apiBaseUrl: 'https://z57i5c35f4.execute-api.us-east-1.amazonaws.com',
@@ -11,5 +11,6 @@ export const CLOUD_CONFIG = {
     'pushup-100': 'pushup100',
     'tread-studio': 'treadstudio',
     'chess-stats-hub': 'chessstatshub',
+    'chess-trainer': 'chesstrainer',
   } as Record<CloudAppId, string>,
 } as const;

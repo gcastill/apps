@@ -73,3 +73,69 @@ CREATE TABLE IF NOT EXISTS feedback_items (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS trainer_puzzles (
+  id TEXT PRIMARY KEY,
+  exercise TEXT NOT NULL,
+  max_ply INTEGER NOT NULL,
+  rating INTEGER NOT NULL,
+  start_fen TEXT NOT NULL,
+  moves_san JSONB NOT NULL,
+  solution_uci TEXT NOT NULL,
+  solution_san TEXT NOT NULL,
+  side_to_move TEXT NOT NULL,
+  themes JSONB NOT NULL,
+  piece_count INTEGER NOT NULL DEFAULT 32,
+  explanation TEXT,
+  source TEXT NOT NULL DEFAULT 'lichess-rewound',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ASYNC IF NOT EXISTS idx_trainer_puzzles_exercise_rating
+  ON trainer_puzzles (exercise, max_ply, rating);
+
+CREATE TABLE IF NOT EXISTS trainer_progress (
+  user_id TEXT NOT NULL,
+  exercise TEXT NOT NULL,
+  active_tier INTEGER NOT NULL DEFAULT 1,
+  unlocked_tier INTEGER NOT NULL DEFAULT 1,
+  current_streak INTEGER NOT NULL DEFAULT 0,
+  best_streak INTEGER NOT NULL DEFAULT 0,
+  reset_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, exercise)
+);
+
+CREATE TABLE IF NOT EXISTS trainer_tier_progress (
+  user_id TEXT NOT NULL,
+  exercise TEXT NOT NULL,
+  tier INTEGER NOT NULL,
+  rating INTEGER NOT NULL DEFAULT 1000,
+  peak_rating INTEGER NOT NULL DEFAULT 1000,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  solved INTEGER NOT NULL DEFAULT 0,
+  clean_solved INTEGER NOT NULL DEFAULT 0,
+  total_elapsed_ms BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, exercise, tier)
+);
+
+CREATE TABLE IF NOT EXISTS trainer_attempts (
+  user_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  exercise TEXT NOT NULL,
+  puzzle_id TEXT NOT NULL,
+  tier INTEGER NOT NULL,
+  ply_depth INTEGER NOT NULL,
+  solved BOOLEAN NOT NULL,
+  used_hint BOOLEAN NOT NULL DEFAULT FALSE,
+  elapsed_ms INTEGER NOT NULL DEFAULT 0,
+  rating_before INTEGER,
+  rating_after INTEGER,
+  played_uci TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, id)
+);
+
+CREATE INDEX ASYNC IF NOT EXISTS idx_trainer_attempts_user
+  ON trainer_attempts (user_id, exercise, created_at);

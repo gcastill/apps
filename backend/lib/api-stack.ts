@@ -246,6 +246,22 @@ export class AppsApiStack extends cdk.Stack {
         path: '/feedback/{id}',
         methods: [apigwv2.HttpMethod.PATCH, apigwv2.HttpMethod.DELETE],
       },
+      {
+        path: '/trainer/puzzles',
+        methods: [apigwv2.HttpMethod.GET],
+      },
+      {
+        path: '/trainer/progress',
+        methods: [
+          apigwv2.HttpMethod.GET,
+          apigwv2.HttpMethod.PUT,
+          apigwv2.HttpMethod.DELETE,
+        ],
+      },
+      {
+        path: '/trainer/attempts',
+        methods: [apigwv2.HttpMethod.POST],
+      },
     ];
 
     for (const route of protectedRoutes) {

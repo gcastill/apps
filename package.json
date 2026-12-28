@@ -8,6 +8,7 @@
     "apps/tread-studio",
     "apps/pushup-100",
     "apps/chess-stats-hub",
+    "apps/chess-trainer",
     "apps/chroma-loop"
   ],
   "scripts": {
@@ -23,6 +24,11 @@
     "chess": "npm --workspace=apps/chess-stats-hub run start",
     "chess:android": "npm --workspace=apps/chess-stats-hub run android",
     "chess:ios": "npm --workspace=apps/chess-stats-hub run ios",
+    "chess-trainer": "npm --workspace=apps/chess-trainer run start",
+    "chess-trainer:ios": "npm --workspace=apps/chess-trainer run ios",
+    "chess-trainer:android": "npm --workspace=apps/chess-trainer run android",
+    "chess-trainer:web": "npm --workspace=apps/chess-trainer run web",
+    "chess-trainer:deploy": "npm --workspace=apps/chess-trainer run deploy:web",
     "chroma-loop": "npm --workspace=apps/chroma-loop run start",
     "chroma-loop:ios": "npm --workspace=apps/chroma-loop run ios",
     "chroma-loop:android": "npm --workspace=apps/chroma-loop run android",
@@ -31,7 +37,8 @@
     "update:pushups": "cd apps/pushup-100 && eas update --channel preview --auto",
     "update:tread": "cd apps/tread-studio && eas update --channel preview --auto",
     "update:chess": "cd apps/chess-stats-hub && eas update --channel preview --auto",
+    "update:chess-trainer": "cd apps/chess-trainer && eas update --channel preview --auto",
     "update:chroma-loop": "cd apps/chroma-loop && eas update --channel preview --auto",
-    "typecheck": "npm --workspace=packages/app-core run typecheck && npm --workspace=packages/workout-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck && npm --workspace=apps/chess-stats-hub run typecheck && npm --workspace=apps/chroma-loop run typecheck"
+    "typecheck": "npm --workspace=packages/app-core run typecheck && npm --workspace=packages/workout-core run typecheck && npm --workspace=packages/chess-core run typecheck && npm --workspace=apps/c25k run typecheck && npm --workspace=apps/tread-studio run typecheck && npm --workspace=apps/pushup-100 run typecheck && npm --workspace=apps/chess-stats-hub run typecheck && npm --workspace=apps/chess-trainer run typecheck && npm --workspace=apps/chroma-loop run typecheck"
   }
 }
