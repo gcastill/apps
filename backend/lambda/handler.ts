@@ -159,6 +159,9 @@ async function backfillWorkoutsFromBackup(
     )) {
       const completedAt = entry?.completedAt;
       if (typeof completedAt !== 'string' || completedAt.length < 10) continue;
+      // Skip freshly completed workouts (< 5 min old) so PUT /backup doesn't race POST /workouts
+      const completedMs = Date.parse(completedAt);
+      if (!Number.isNaN(completedMs) && Date.now() - completedMs < 5 * 60 * 1000) continue;
       const localDate = completedAt.slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) continue;
       const existing = await query<{ id: string }>(
@@ -1470,8 +1473,22 @@ export async function handler(
           ]
         );
 
+        // Remove any legacy/race backfill placeholder now that the real session is stored
+        const sessionId = body.id.trim();
+        if (body.appId === 'c25k' && !sessionId.startsWith('c25k-backfill-')) {
+          await query(
+            `DELETE FROM workout_sessions WHERE user_id = $1 AND id = $2`,
+            [user.userId, `c25k-backfill-${body.workoutKey}`]
+          ).catch(() => {});
+        } else if (body.appId === 'pushup-100' && !sessionId.startsWith('pushup-backfill-')) {
+          await query(
+            `DELETE FROM workout_sessions WHERE user_id = $1 AND id = $2`,
+            [user.userId, `pushup-backfill-${localDate}`]
+          ).catch(() => {});
+        }
+
         const streak = await getStreakForUser(user.userId, todayIso);
-        return jsonResponse(200, { saved: true, id: body.id.trim(), streak });
+        return jsonResponse(200, { saved: true, id: sessionId, streak });
       }
     }
 
