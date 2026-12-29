@@ -431,11 +431,18 @@ export function analyzeStopInsights(games, deltaMap = null) {
       const postItems = triggerIdx === -1 ? [] : sess.items.slice(triggerIdx);
       const preStats = summarizeAnnotatedGames(preItems);
       const postStats = summarizeAnnotatedGames(postItems);
+      const outcomeKind =
+        postItems.length === 0
+          ? 'stopped'
+          : postStats.netElo > 0 || (postStats.netElo === 0 && postStats.w > postStats.l)
+            ? 'rallied'
+            : 'overplayed';
 
       return {
         ...sess,
         timeClassList: Array.from(sess.timeClasses),
         overplayedCount: postItems.length,
+        outcomeKind,
         triggerReason,
         preStats,
         postStats,
@@ -445,9 +452,11 @@ export function analyzeStopInsights(games, deltaMap = null) {
     })
     .sort((a, b) => b.endMs - a.endMs);
 
-  const overplayedSessions = auditedSessions.filter((s) => s.overplayedCount > 0);
-  const allOverplayedGames = overplayedSessions.flatMap((s) => s.postGames);
-  const overplayedElo = overplayedSessions.reduce((sum, s) => sum + s.postStats.netElo, 0);
+  const triggeredSessions = auditedSessions.filter((s) => s.overplayedCount > 0);
+  const costlySessions = triggeredSessions.filter((s) => s.outcomeKind === 'overplayed');
+  const ralliedSessions = triggeredSessions.filter((s) => s.outcomeKind === 'rallied');
+  const allOverplayedGames = triggeredSessions.flatMap((s) => s.postGames);
+  const overplayedElo = triggeredSessions.reduce((sum, s) => sum + s.postStats.netElo, 0);
 
   return {
     totalLiveGames: allItems.length,
@@ -480,7 +489,9 @@ export function analyzeStopInsights(games, deltaMap = null) {
     counterfactuals,
     auditedSessions,
     auditSummary: {
-      overplayedSessionCount: overplayedSessions.length,
+      overplayedSessionCount: triggeredSessions.length,
+      costlySessionCount: costlySessions.length,
+      ralliedSessionCount: ralliedSessions.length,
       overplayedGameCount: allOverplayedGames.length,
       overplayedElo,
       allOverplayedGames
@@ -591,7 +602,11 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
   let overplayedGames = [];
   let overplayedElo = 0;
   let overplayedSessionsCount = 0;
+  let postWins = 0;
+  let postDraws = 0;
+  let postLosses = 0;
   const sessionNotes = [];
+  const hasPersonalStopLoss = Boolean(rules.stopLossThreshold);
 
   sessions.forEach((sess, idx) => {
     let trigIdx = -1;
@@ -602,7 +617,9 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
       const hitCap = rules.fatigueGameCap && it.gameIndex > rules.fatigueGameCap;
       if (hitLoss || hitCap) {
         trigIdx = i;
-        trigWhy = hitLoss ? `${stopLossLimit}-loss stop` : `>${rules.fatigueGameCap} games`;
+        trigWhy = hitLoss
+          ? `${stopLossLimit}-loss streak`
+          : `game ${rules.fatigueGameCap} cap`;
         break;
       }
     }
@@ -613,8 +630,12 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
       overplayedSessionsCount++;
       overplayedGames = overplayedGames.concat(postSum.games);
       overplayedElo += postSum.netElo;
+      postWins += postSum.w;
+      postDraws += postSum.d;
+      postLosses += postSum.l;
+      const verb = postSum.netElo > 0 ? 'bounced back for' : 'played';
       sessionNotes.push(
-        `Session ${idx + 1}: played ${post.length} game${post.length === 1 ? '' : 's'} past ${trigWhy} (${postSum.w}W–${postSum.d}D–${postSum.l}L${!state.settings.zenMode ? `, ${postSum.netElo >= 0 ? '+' : ''}${postSum.netElo} Elo` : ''})`
+        `Session ${idx + 1}: ${verb} ${post.length} game${post.length === 1 ? '' : 's'} after ${trigWhy} (${postSum.w}W–${postSum.d}D–${postSum.l}L${!state.settings.zenMode ? `, ${postSum.netElo >= 0 ? '+' : ''}${postSum.netElo} Elo` : ''})`
       );
     }
   });
@@ -624,23 +645,44 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
       mode: 'postmortem',
       status: 'green',
       headline: isToday ? 'Disciplined Day So Far' : 'Respected Your Stop Rules',
-      subline: `${sessions.length} session${sessions.length === 1 ? '' : 's'} · 0 games played past your ${stopLossLimit}-loss / fatigue stop point`,
+      subline: `${sessions.length} session${sessions.length === 1 ? '' : 's'} · 0 games played past a ${stopLossLimit}-loss streak${rules.fatigueGameCap ? ` or ${rules.fatigueGameCap}-game cap` : ''}`,
       reasons: [],
       overplayedGames: [],
       overplayedElo: 0
     };
   }
 
-  const isCostly = overplayedElo < 0;
+  const isCostly = overplayedElo < 0 || (overplayedElo === 0 && postLosses > postWins);
+  const isBounceBack = overplayedElo > 0 || (overplayedElo === 0 && postWins > postLosses);
+
+  if (isBounceBack) {
+    const ruleContext = hasPersonalStopLoss
+      ? `You played on after hitting your ${stopLossLimit}-loss check and turned it around`
+      : `You shook off a ${stopLossLimit}-loss streak and finished strong`;
+    return {
+      mode: 'postmortem',
+      status: 'green',
+      outcomeKind: 'rallied',
+      headline: `Strong Bounce-Back After Rough Patch`,
+      subline: !state.settings.zenMode
+        ? `${ruleContext}: ${postWins}W–${postDraws}D–${postLosses}L (+${overplayedElo} Elo) across ${overplayedGames.length} game${overplayedGames.length === 1 ? '' : 's'}`
+        : `${ruleContext}: ${postWins}W–${postDraws}D–${postLosses}L across ${overplayedGames.length} game${overplayedGames.length === 1 ? '' : 's'}`,
+      reasons: sessionNotes,
+      overplayedGames,
+      overplayedElo
+    };
+  }
+
   return {
     mode: 'postmortem',
     status: isCostly ? 'red' : 'amber',
+    outcomeKind: 'overplayed',
     headline: isCostly
-      ? `Played ${overplayedGames.length} Game${overplayedGames.length === 1 ? '' : 's'} Past Your Stop Point`
-      : `Pushed Past Stop Point (${overplayedGames.length} Game${overplayedGames.length === 1 ? '' : 's'})`,
+      ? `Tilt/Fatigue Cost You After Stop Trigger`
+      : `Broke Even After Stop Trigger (${overplayedGames.length} Game${overplayedGames.length === 1 ? '' : 's'})`,
     subline: !state.settings.zenMode
-      ? `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} went past stop-loss/cap · ${overplayedElo >= 0 ? '+' : ''}${overplayedElo} Elo after stop point`
-      : `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} went past your stop-loss/fatigue cap`,
+      ? `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} continued past stop trigger · ${overplayedElo >= 0 ? '+' : ''}${overplayedElo} Elo (${postWins}W–${postDraws}D–${postLosses}L)`
+      : `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} continued past stop trigger (${postWins}W–${postDraws}D–${postLosses}L)`,
     reasons: sessionNotes,
     overplayedGames,
     overplayedElo
@@ -844,7 +886,9 @@ export function renderStopInsightsSection(games) {
       const statusPill =
         s.overplayedCount === 0
           ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">Stopped on time</span>'
-          : `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/25">+${s.overplayedCount} past ${escapeHtml(s.triggerReason)}</span>`;
+          : s.outcomeKind === 'rallied'
+            ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">Rallied +${s.overplayedCount}g after ${escapeHtml(s.triggerReason)}</span>`
+            : `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/25">Overplayed +${s.overplayedCount}g past ${escapeHtml(s.triggerReason)}</span>`;
       const postEloTxt =
         s.overplayedCount === 0
           ? '<span class="text-slate-600">—</span>'
@@ -946,7 +990,7 @@ export function renderStopInsightsSection(games) {
           <div>
             <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Historical Session Audit (Recent ${shownSessions.length} of ${auditedSessions.length})</h4>
             <p class="text-[11px] text-slate-400">
-              ${auditSummary.overplayedSessionCount} of ${auditedSessions.length} sessions went past your stop point (${auditSummary.overplayedGameCount} overplayed games${!zen && auditSummary.overplayedGameCount > 0 ? `, ${formatSignedElo(auditSummary.overplayedElo)} Elo` : ''})
+              ${auditSummary.costlySessionCount} costly overplay${auditSummary.costlySessionCount === 1 ? '' : 's'} · ${auditSummary.ralliedSessionCount} bounce-back${auditSummary.ralliedSessionCount === 1 ? '' : 's'} out of ${auditedSessions.length} sessions (${auditSummary.overplayedGameCount} post-trigger games${!zen && auditSummary.overplayedGameCount > 0 ? `, ${formatSignedElo(auditSummary.overplayedElo)} Elo net` : ''})
             </p>
           </div>
           ${
@@ -1040,7 +1084,12 @@ export function renderDailyStopSignalBanner(containerEl, dayGames, allBaseGames,
       badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35',
       icon: 'check-circle-2',
       iconCls: 'text-emerald-400',
-      tag: sig.mode === 'live' ? 'LIVE SESSION · GREEN' : 'STOP-RULE CHECK'
+      tag:
+        sig.mode === 'live'
+          ? 'LIVE SESSION · GREEN'
+          : sig.outcomeKind === 'rallied'
+            ? 'BOUNCE-BACK'
+            : 'STOP-RULE CHECK'
     },
     amber: {
       wrap: 'border-amber-500/35 bg-amber-950/20',
@@ -1067,10 +1116,16 @@ export function renderDailyStopSignalBanner(containerEl, dayGames, allBaseGames,
       : '';
 
   const inspectGames = sig.mode === 'live' ? sig.sessionGames : sig.overplayedGames;
+  const inspectBtnLabel =
+    sig.mode === 'live'
+      ? `Session Games (${inspectGames?.length || 0})`
+      : sig.outcomeKind === 'rallied'
+        ? `View ${inspectGames?.length || 0} Comeback Games`
+        : `Inspect ${inspectGames?.length || 0} Overplayed`;
   const inspectBtnHtml =
     inspectGames && inspectGames.length > 0
       ? `<button type="button" id="daily-stop-inspect-btn" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-board-950/80 hover:bg-slate-800 text-slate-200 border border-slate-700 transition cursor-pointer">
-          ${sig.mode === 'live' ? `Session Games (${inspectGames.length})` : `Inspect ${inspectGames.length} Overplayed`} ↗
+          ${inspectBtnLabel} ↗
         </button>`
       : '';
 
