@@ -672,6 +672,19 @@ export default function App() {
                   </Text>
                 </Pressable>
               </View>
+
+              <Pressable
+                onPress={() => {
+                  setShowWinModal(false);
+                  setShowLevelsModal(true);
+                }}
+                style={({ pressed }) => [
+                  styles.selectLevelBtn,
+                  pressed && styles.controlBtnPressed,
+                ]}
+              >
+                <Text style={styles.selectLevelBtnText}>Select Level</Text>
+              </Pressable>
             </View>
           </View>
         </Modal>
@@ -1245,6 +1258,21 @@ const styles = StyleSheet.create({
     color: '#6EE7B7',
     fontSize: 14,
     fontWeight: '800',
+  },
+  selectLevelBtn: {
+    width: '100%',
+    marginTop: 10,
+    backgroundColor: 'rgba(30, 41, 59, 0.72)',
+    borderColor: 'rgba(148, 163, 184, 0.28)',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  selectLevelBtnText: {
+    color: '#CBD5E1',
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   bannerSlot: {
     minHeight: 32,
