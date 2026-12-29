@@ -12,8 +12,6 @@ import {
   refreshIcons
 } from './utils.js';
 import {
-  formatDuration,
-  formatMoveSeconds,
   getBreakBetweenGamesMs,
   getGameStartTimeMs,
   getGameTimeStats
@@ -93,7 +91,7 @@ function summarizeAnnotatedGames(items) {
     l,
     winPct: pct(w, n),
     scorePct: pct(w + d * 0.5, n),
-    avgPoe: poeCount > 0 ? Math.round((poeSum / poeCount) * 1000) / 10 : null, // percentage points (-100..+100)
+    avgPoe: poeCount > 0 ? Math.round((poeSum / poeCount) * 1000) / 10 : null,
     netElo: Math.round(netElo),
     avgElo: Math.round((netElo / n) * 10) / 10,
     avgSecPerMove: myMoves > 0 ? Math.round((thinkSec / myMoves) * 10) / 10 : null,
@@ -114,6 +112,8 @@ export function buildAnnotatedSessions(games, deltaMap, gapMs = SESSION_GAP_MS) 
   let curSession = null;
   let prevGame = null;
   let lossStreak = 0;
+  let runningSessionElo = 0;
+  let runningSessionNetWins = 0;
 
   for (const g of liveChrono) {
     const startMs = getGameStartTimeMs(g) || g.endTime;
@@ -136,6 +136,8 @@ export function buildAnnotatedSessions(games, deltaMap, gapMs = SESSION_GAP_MS) 
       };
       sessions.push(curSession);
       lossStreak = 0;
+      runningSessionElo = 0;
+      runningSessionNetWins = 0;
     }
 
     const gameIndex = curSession.items.length + 1;
@@ -154,6 +156,8 @@ export function buildAnnotatedSessions(games, deltaMap, gapMs = SESSION_GAP_MS) 
       breakBeforeMs: isNewSession ? null : breakMs,
       elapsedMinBefore,
       prevLossStreak: lossStreak,
+      sessionEloBefore: runningSessionElo,
+      sessionNetWinsBefore: runningSessionNetWins,
       prevResult: isNewSession ? null : prevGame?.result || null,
       actualScore,
       expectedScore,
@@ -170,10 +174,17 @@ export function buildAnnotatedSessions(games, deltaMap, gapMs = SESSION_GAP_MS) 
 
     curSession.items.push(item);
     curSession.endMs = Math.max(curSession.endMs, g.endTime);
-    if (g.result === 'win') curSession.w++;
-    else if (g.result === 'draw') curSession.d++;
-    else curSession.l++;
+    if (g.result === 'win') {
+      curSession.w++;
+      runningSessionNetWins++;
+    } else if (g.result === 'draw') {
+      curSession.d++;
+    } else {
+      curSession.l++;
+      runningSessionNetWins--;
+    }
     curSession.netElo += eloDelta;
+    runningSessionElo += eloDelta;
     curSession.totalPlaySec += item.totalSec;
     curSession.timeClasses.add(g.timeClass);
 
@@ -190,32 +201,58 @@ export function buildAnnotatedSessions(games, deltaMap, gapMs = SESSION_GAP_MS) 
 function simulateStopRule(sessions, predicate) {
   const avoided = [];
   let sessionsTriggered = 0;
+  let costlySessions = 0;
+  let ralliedSessions = 0;
 
   for (const sess of sessions) {
-    let triggered = false;
-    for (const item of sess.items) {
-      if (!triggered && predicate(item, sess)) {
-        triggered = true;
-        sessionsTriggered++;
+    let trigIdx = -1;
+    for (let i = 0; i < sess.items.length; i++) {
+      if (predicate(sess.items[i], sess)) {
+        trigIdx = i;
+        break;
       }
-      if (triggered) {
-        avoided.push(item);
-      }
+    }
+    if (trigIdx !== -1) {
+      sessionsTriggered++;
+      const post = sess.items.slice(trigIdx);
+      const postElo = post.reduce((s, x) => s + x.eloDelta, 0);
+      const postW = post.filter((x) => x.game.result === 'win').length;
+      const postL = post.filter((x) => x.game.result === 'loss').length;
+      if (postElo < 0 || (postElo === 0 && postL > postW)) costlySessions++;
+      else if (postElo > 0 || (postElo === 0 && postW > postL)) ralliedSessions++;
+      for (const item of post) avoided.push(item);
     }
   }
 
   const summary = summarizeAnnotatedGames(avoided);
+  const eloSaved = -summary.netElo;
   return {
     sessionsTriggered,
+    costlySessions,
+    ralliedSessions,
+    hitRatePct: sessionsTriggered > 0 ? pct(costlySessions, sessionsTriggered) : 0,
     gamesAvoided: summary.n,
     w: summary.w,
     d: summary.d,
     l: summary.l,
     winPct: summary.winPct,
     avgPoe: summary.avgPoe,
-    eloSaved: -summary.netElo,
+    eloSaved,
+    eloSavedPerGame: summary.n > 0 ? Math.round((eloSaved / summary.n) * 10) / 10 : 0,
     avoidedGames: summary.games
   };
+}
+
+function pickBestCandidate(candidates, minSessions = 2) {
+  const qualified = candidates.filter((c) => c.sessionsTriggered >= minSessions && c.gamesAvoided >= 3);
+  const pool = qualified.length > 0 ? qualified : candidates.filter((c) => c.sessionsTriggered >= 1);
+  if (pool.length === 0) return candidates[0] || null;
+  return [...pool].sort(
+    (a, b) =>
+      b.eloSaved - a.eloSaved ||
+      b.hitRatePct - a.hitRatePct ||
+      b.eloSavedPerGame - a.eloSavedPerGame
+  )[0];
 }
 
 export function analyzeStopInsights(games, deltaMap = null) {
@@ -234,25 +271,24 @@ export function analyzeStopInsights(games, deltaMap = null) {
     ...summarizeAnnotatedGames(allItems.filter(b.test))
   }));
 
-  // 2. Session Length Fatigue Cliff (by game # in session)
-  const gameIndexBuckets = [
-    { idx: 1, label: 'Game 1', test: (x) => x.gameIndex === 1 },
-    { idx: 2, label: 'Game 2', test: (x) => x.gameIndex === 2 },
-    { idx: 3, label: 'Game 3', test: (x) => x.gameIndex === 3 },
-    { idx: 4, label: 'Game 4', test: (x) => x.gameIndex === 4 },
-    { idx: 5, label: 'Game 5', test: (x) => x.gameIndex === 5 },
-    { idx: 6, label: 'Game 6+', test: (x) => x.gameIndex >= 6 }
+  // 2. Extended Session Volume Fatigue Buckets (covers normal AND marathon sessions)
+  const gameVolumeBuckets = [
+    { key: '1-4', minIdx: 1, label: 'Games 1–4', test: (x) => x.gameIndex >= 1 && x.gameIndex <= 4 },
+    { key: '5-8', minIdx: 5, label: 'Games 5–8', test: (x) => x.gameIndex >= 5 && x.gameIndex <= 8 },
+    { key: '9-12', minIdx: 9, label: 'Games 9–12', test: (x) => x.gameIndex >= 9 && x.gameIndex <= 12 },
+    { key: '13+', minIdx: 13, label: 'Games 13+ (Marathon)', test: (x) => x.gameIndex >= 13 }
   ].map((b) => ({
     ...b,
     ...summarizeAnnotatedGames(allItems.filter(b.test))
   }));
 
-  // 3. Session Elapsed Time Fatigue Cliff
+  // 3. Extended Elapsed Session Time Buckets
   const elapsedBuckets = [
-    { minStart: 0, label: '0–20 min', test: (x) => x.elapsedMinBefore < 20 },
-    { minStart: 20, label: '20–45 min', test: (x) => x.elapsedMinBefore >= 20 && x.elapsedMinBefore < 45 },
-    { minStart: 45, label: '45–75 min', test: (x) => x.elapsedMinBefore >= 45 && x.elapsedMinBefore < 75 },
-    { minStart: 75, label: '75+ min', test: (x) => x.elapsedMinBefore >= 75 }
+    { minStart: 0, label: '0–30 min', test: (x) => x.elapsedMinBefore < 30 },
+    { minStart: 30, label: '30–60 min', test: (x) => x.elapsedMinBefore >= 30 && x.elapsedMinBefore < 60 },
+    { minStart: 60, label: '60–90 min', test: (x) => x.elapsedMinBefore >= 60 && x.elapsedMinBefore < 90 },
+    { minStart: 90, label: '90–120 min', test: (x) => x.elapsedMinBefore >= 90 && x.elapsedMinBefore < 120 },
+    { minStart: 120, label: '120+ min', test: (x) => x.elapsedMinBefore >= 120 }
   ].map((b) => ({
     ...b,
     ...summarizeAnnotatedGames(allItems.filter(b.test))
@@ -269,7 +305,7 @@ export function analyzeStopInsights(games, deltaMap = null) {
     ...summarizeAnnotatedGames(afterLossAll.filter(b.test))
   }));
 
-  // 5. Late-Night / Time-of-Day Cliff
+  // 5. Time-of-Day Cliff
   const todBuckets = [
     { key: 'early', label: 'Early (4–8a)', test: (x) => x.hour >= 4 && x.hour < 8 },
     { key: 'morning', label: 'Morning (8a–12p)', test: (x) => x.hour >= 8 && x.hour < 12 },
@@ -281,7 +317,6 @@ export function analyzeStopInsights(games, deltaMap = null) {
     ...summarizeAnnotatedGames(allItems.filter(b.test))
   }));
 
-  // Determine personal thresholds
   const baseWin = baseline.winPct;
   const isUnderperforming = (b, minN = 4) => {
     if (!b || b.n < minN) return false;
@@ -291,32 +326,112 @@ export function analyzeStopInsights(games, deltaMap = null) {
     return poeBad || eloBad || winBad;
   };
 
-  // Stop-loss rule: check after 2+ losses first, or after 1 loss if severe
-  const after2Plus = summarizeAnnotatedGames(allItems.filter((x) => x.prevLossStreak >= 2));
-  const after1 = lossStreakBuckets[1];
-  let stopLossThreshold = null;
-  let stopLossEvidence = null;
-  if (isUnderperforming(after2Plus, 4)) {
-    stopLossThreshold = 2;
-    stopLossEvidence = after2Plus;
-  } else if (isUnderperforming(after1, 6) && after1.avgElo <= -1.8) {
-    stopLossThreshold = 1;
-    stopLossEvidence = after1;
-  }
+  // 6. Auto-Search Candidate Stop Rules across Drawdown, Marathon Caps, and Loss Streaks
+  const drawdownDefs = [15, 20, 25, 30].map((dd) => ({
+    id: `drawdown_${dd}`,
+    kind: 'drawdown',
+    threshold: dd,
+    shortLabel: `down −${dd} Elo`,
+    title: `Stop if down −${dd} Elo in a session`,
+    tag: 'Drawdown Stop',
+    predicate: (x) => x.sessionEloBefore <= -dd
+  }));
 
-  // Fatigue game-count cliff: first game index >= 3 where performance dips
-  let fatigueGameCap = null;
-  let fatigueGameEvidence = null;
-  for (let i = 2; i < gameIndexBuckets.length; i++) {
-    const b = gameIndexBuckets[i];
+  const marathonGameDefs = [6, 8, 10, 12].map((cap) => ({
+    id: `cap_games_${cap}`,
+    kind: 'game_cap',
+    threshold: cap,
+    shortLabel: `>${cap} games`,
+    title: `Cap sessions at ${cap} games`,
+    tag: 'Marathon Cap',
+    predicate: (x) => x.gameIndex > cap
+  }));
+
+  const marathonTimeDefs = [60, 90, 120].map((mins) => ({
+    id: `cap_time_${mins}`,
+    kind: 'time_cap',
+    threshold: mins,
+    shortLabel: `>${mins}m session`,
+    title: `Cap sessions at ${mins} min`,
+    tag: 'Duration Cap',
+    predicate: (x) => x.elapsedMinBefore >= mins
+  }));
+
+  const streakDefs = [2, 3].map((k) => ({
+    id: `streak_${k}`,
+    kind: 'loss_streak',
+    threshold: k,
+    shortLabel: `${k}-loss streak`,
+    title: `Stop after ${k} straight losses`,
+    tag: 'Loss Streak',
+    predicate: (x) => x.prevLossStreak >= k
+  }));
+
+  const evalDef = (def) => ({ ...def, ...simulateStopRule(sessions, def.predicate) });
+
+  const bestDrawdown = pickBestCandidate(drawdownDefs.map(evalDef), 2);
+  const bestMarathon = pickBestCandidate([...marathonGameDefs, ...marathonTimeDefs].map(evalDef), 2);
+  const bestStreak = pickBestCandidate(streakDefs.map(evalDef), 2);
+
+  // Build Best Combined Rule from the strongest tilt rule (drawdown vs streak) + strongest marathon cap
+  const bestTiltRule =
+    bestDrawdown && bestStreak
+      ? bestDrawdown.eloSaved >= bestStreak.eloSaved
+        ? bestDrawdown
+        : bestStreak
+      : bestDrawdown || bestStreak;
+
+  const combinedPredicate = (x, s) =>
+    Boolean(bestTiltRule && bestTiltRule.eloSaved > 0 && bestTiltRule.predicate(x, s)) ||
+    Boolean(bestMarathon && bestMarathon.eloSaved > 0 && bestMarathon.predicate(x, s));
+
+  const bestCombined = {
+    id: 'best_combined',
+    kind: 'combined',
+    shortLabel:
+      bestTiltRule?.eloSaved > 0 && bestMarathon?.eloSaved > 0
+        ? `${bestTiltRule.shortLabel} or ${bestMarathon.shortLabel}`
+        : bestTiltRule?.eloSaved > 0
+          ? bestTiltRule.shortLabel
+          : bestMarathon?.shortLabel || 'stop rule',
+    title:
+      bestTiltRule?.eloSaved > 0 && bestMarathon?.eloSaved > 0
+        ? `${bestTiltRule.shortLabel} OR ${bestMarathon.shortLabel}`
+        : bestTiltRule?.eloSaved > 0
+          ? bestTiltRule.title
+          : bestMarathon?.title || 'Stop after 2 straight losses',
+    tag: 'Best Combined',
+    predicate: combinedPredicate,
+    ...simulateStopRule(sessions, combinedPredicate)
+  };
+
+  const counterfactuals = [bestDrawdown, bestMarathon, bestStreak, bestCombined]
+    .filter(Boolean)
+    .sort((a, b) => b.eloSaved - a.eloSaved || b.hitRatePct - a.hitRatePct);
+
+  // Choose the Primary Audit Rule: highest-impact rule with genuine signal (hitRate >= 55% and eloSaved >= 15)
+  const highSignalPool = [bestDrawdown, bestMarathon, bestStreak, bestCombined].filter(
+    (r) => r && r.sessionsTriggered >= 2 && r.eloSaved >= 15 && r.hitRatePct >= 55
+  );
+  const primaryRule =
+    highSignalPool.length > 0
+      ? [...highSignalPool].sort((a, b) => b.eloSaved - a.eloSaved || b.hitRatePct - a.hitRatePct)[0]
+      : counterfactuals[0] || bestStreak;
+
+  const isPrimaryHighSignal = Boolean(
+    primaryRule && primaryRule.sessionsTriggered >= 2 && primaryRule.eloSaved >= 15 && primaryRule.hitRatePct >= 55
+  );
+
+  // Fatigue cliff summary from extended buckets
+  let fatigueVolumeCliff = null;
+  for (let i = 1; i < gameVolumeBuckets.length; i++) {
+    const b = gameVolumeBuckets[i];
     if (isUnderperforming(b, 5)) {
-      fatigueGameCap = b.idx - 1; // stop AFTER the previous game
-      fatigueGameEvidence = summarizeAnnotatedGames(allItems.filter((x) => x.gameIndex >= b.idx));
+      fatigueVolumeCliff = b;
       break;
     }
   }
 
-  // Fatigue time cliff
   let fatigueTimeCapMin = null;
   let fatigueTimeEvidence = null;
   for (let i = 1; i < elapsedBuckets.length; i++) {
@@ -338,16 +453,15 @@ export function analyzeStopInsights(games, deltaMap = null) {
     }
   }
 
-  // 6. Tilt vs. Fatigue Signature Breakdown
-  const earlySess = summarizeAnnotatedGames(allItems.filter((x) => x.gameIndex <= 2));
-  const lateSess = summarizeAnnotatedGames(allItems.filter((x) => x.gameIndex >= 4 || x.elapsedMinBefore >= 45));
+  // 7. Tilt vs. Fatigue Signature Breakdown
+  const earlySess = summarizeAnnotatedGames(allItems.filter((x) => x.gameIndex <= 4));
+  const lateSess = summarizeAnnotatedGames(allItems.filter((x) => x.gameIndex >= 9 || x.elapsedMinBefore >= 90));
   const afterLossStats = summarizeAnnotatedGames(afterLossAll);
-  const instantRequeue = requeueBuckets[0];
 
   const paceDropAfterLossPct =
     baseline.avgSecPerMove && afterLossStats.avgSecPerMove
       ? Math.round(((baseline.avgSecPerMove - afterLossStats.avgSecPerMove) / baseline.avgSecPerMove) * 100)
-      : null; // positive = playing faster after a loss (tilt)
+      : null;
   const lateTimeoutDelta =
     lateSess.n >= 4 && earlySess.n >= 4
       ? Math.round((lateSess.timeoutLossPct - earlySess.timeoutLossPct) * 10) / 10
@@ -358,71 +472,33 @@ export function analyzeStopInsights(games, deltaMap = null) {
       : null;
 
   let tiltSeverity = 0;
-  if (stopLossThreshold) tiltSeverity += 2;
-  if (instantRequeue.n >= 4 && isUnderperforming(instantRequeue, 4)) tiltSeverity += 2;
+  if (bestDrawdown && bestDrawdown.eloSaved >= 20 && bestDrawdown.hitRatePct >= 55) tiltSeverity += 2;
+  if (bestStreak && bestStreak.eloSaved >= 20 && bestStreak.hitRatePct >= 55) tiltSeverity += 2;
   if (paceDropAfterLossPct !== null && paceDropAfterLossPct >= 10) tiltSeverity += 1;
   if (quickLossAfterLossDelta !== null && quickLossAfterLossDelta >= 6) tiltSeverity += 1;
 
   let fatigueSeverity = 0;
-  if (fatigueGameCap) fatigueSeverity += 2;
-  if (fatigueTimeCapMin) fatigueSeverity += 2;
+  if (bestMarathon && bestMarathon.eloSaved >= 20 && bestMarathon.hitRatePct >= 55) fatigueSeverity += 3;
+  if (fatigueVolumeCliff) fatigueSeverity += 1;
+  if (fatigueTimeCapMin) fatigueSeverity += 1;
   if (lateTimeoutDelta !== null && lateTimeoutDelta >= 5) fatigueSeverity += 1;
-  if (curfewSlot && curfewSlot.key === 'late') fatigueSeverity += 1;
 
   let primaryLeak = 'balanced';
   if (allItems.length < 12) primaryLeak = 'insufficient';
   else if (tiltSeverity >= 3 && fatigueSeverity >= 3) primaryLeak = 'both';
-  else if (tiltSeverity >= 2 && tiltSeverity >= fatigueSeverity) primaryLeak = 'tilt';
-  else if (fatigueSeverity >= 2) primaryLeak = 'fatigue';
+  else if (fatigueSeverity >= 2 && fatigueSeverity > tiltSeverity) primaryLeak = 'fatigue';
+  else if (tiltSeverity >= 2) primaryLeak = 'tilt';
 
-  // 7. "What If You Had Stopped?" Counterfactual Rules
-  const effectiveStopLoss = stopLossThreshold || 2;
-  const effectiveGameCap = fatigueGameCap || 4;
-  const counterfactuals = [
-    {
-      id: 'stop_2_losses',
-      title: `Stop after ${effectiveStopLoss} straight loss${effectiveStopLoss === 1 ? '' : 'es'}`,
-      tag: 'Tilt Guard',
-      ...simulateStopRule(sessions, (x) => x.prevLossStreak >= effectiveStopLoss)
-    },
-    {
-      id: 'stop_game_cap',
-      title: `Cap sessions at ${effectiveGameCap} games`,
-      tag: 'Fatigue Guard',
-      ...simulateStopRule(sessions, (x) => x.gameIndex > effectiveGameCap)
-    },
-    {
-      id: 'no_instant_requeue',
-      title: 'Take a 2+ min break after any loss',
-      tag: 'Rage-Queue Guard',
-      ...simulateStopRule(sessions, (x) => x.prevResult === 'loss' && x.breakBeforeMs !== null && x.breakBeforeMs < 2 * 60000)
-    },
-    {
-      id: 'combined_rule',
-      title: `Combined: ${effectiveStopLoss}-loss stop OR ${effectiveGameCap}-game cap`,
-      tag: 'Best Combined',
-      ...simulateStopRule(sessions, (x) => x.prevLossStreak >= effectiveStopLoss || x.gameIndex > effectiveGameCap)
-    }
-  ];
+  // 8. Historical Session Audit using the discovered Primary Rule
+  const auditPredicate = primaryRule?.predicate || ((x) => x.prevLossStreak >= 2);
+  const auditLabel = primaryRule?.shortLabel || '2-loss streak';
 
-  // 8. Historical Session Audit (mark every session with stop-trigger status)
   const auditedSessions = sessions
     .map((sess) => {
       let triggerIdx = -1;
-      let triggerReason = '';
-
       for (let i = 0; i < sess.items.length; i++) {
-        const it = sess.items[i];
-        const hitLoss = it.prevLossStreak >= effectiveStopLoss;
-        const hitCap = fatigueGameCap !== null && it.gameIndex > fatigueGameCap;
-        const hitTime = fatigueTimeCapMin !== null && it.elapsedMinBefore >= fatigueTimeCapMin;
-        if (hitLoss || hitCap || hitTime) {
+        if (auditPredicate(sess.items[i], sess)) {
           triggerIdx = i;
-          const reasons = [];
-          if (hitLoss) reasons.push(`${effectiveStopLoss}-loss streak`);
-          if (hitCap) reasons.push(`>${fatigueGameCap} games`);
-          if (hitTime) reasons.push(`>${fatigueTimeCapMin}m elapsed`);
-          triggerReason = reasons.join(' + ');
           break;
         }
       }
@@ -443,7 +519,7 @@ export function analyzeStopInsights(games, deltaMap = null) {
         timeClassList: Array.from(sess.timeClasses),
         overplayedCount: postItems.length,
         outcomeKind,
-        triggerReason,
+        triggerReason: triggerIdx === -1 ? '' : auditLabel,
         preStats,
         postStats,
         games: sess.items.map((x) => x.game),
@@ -463,19 +539,22 @@ export function analyzeStopInsights(games, deltaMap = null) {
     totalSessions: sessions.length,
     baseline,
     lossStreakBuckets,
-    gameIndexBuckets,
+    gameVolumeBuckets,
     elapsedBuckets,
     requeueBuckets,
     todBuckets,
     rules: {
-      stopLossThreshold,
-      stopLossEvidence,
-      effectiveStopLoss,
-      fatigueGameCap,
-      fatigueGameEvidence,
-      effectiveGameCap,
-      fatigueTimeCapMin,
+      bestDrawdown,
+      bestMarathon,
+      bestStreak,
+      bestCombined,
+      primaryRule,
+      isPrimaryHighSignal,
+      stopLossThreshold: bestStreak?.eloSaved >= 15 ? bestStreak.threshold : null,
+      fatigueGameCap: bestMarathon?.kind === 'game_cap' && bestMarathon.eloSaved >= 15 ? bestMarathon.threshold : null,
+      fatigueTimeCapMin: bestMarathon?.kind === 'time_cap' && bestMarathon.eloSaved >= 15 ? bestMarathon.threshold : fatigueTimeCapMin,
       fatigueTimeEvidence,
+      fatigueVolumeCliff,
       curfewSlot
     },
     profile: {
@@ -489,9 +568,11 @@ export function analyzeStopInsights(games, deltaMap = null) {
     counterfactuals,
     auditedSessions,
     auditSummary: {
+      ruleLabel: auditLabel,
       overplayedSessionCount: triggeredSessions.length,
       costlySessionCount: costlySessions.length,
       ralliedSessionCount: ralliedSessions.length,
+      hitRatePct: triggeredSessions.length > 0 ? pct(costlySessions.length, triggeredSessions.length) : 0,
       overplayedGameCount: allOverplayedGames.length,
       overplayedElo,
       allOverplayedGames
@@ -506,19 +587,13 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
     return { mode: 'empty', status: 'idle', headline: 'No live games yet', details: [], sessions: [] };
   }
 
-  const rules = historicalInsights?.rules || {
-    effectiveStopLoss: 2,
-    effectiveGameCap: 4,
-    fatigueGameCap: null,
-    fatigueTimeCapMin: null,
-    curfewSlot: null
-  };
+  const rules = historicalInsights?.rules || {};
+  const primaryRule = rules.primaryRule || null;
+  const bestDrawdown = rules.bestDrawdown?.eloSaved >= 15 ? rules.bestDrawdown : null;
+  const bestMarathon = rules.bestMarathon?.eloSaved >= 15 ? rules.bestMarathon : null;
+  const bestStreak = rules.bestStreak?.eloSaved >= 15 ? rules.bestStreak : null;
   const baseline = historicalInsights?.baseline || null;
-  const stopLossLimit = rules.effectiveStopLoss || 2;
-  const gameCap = rules.fatigueGameCap || rules.effectiveGameCap || 4;
-  const timeCap = rules.fatigueTimeCapMin || 60;
 
-  // Check if Today has an active session (last game ended within 45 min)
   const latestSess = sessions[sessions.length - 1];
   const minsSinceLast = Math.max(0, (Date.now() - latestSess.endMs) / 60000);
   const isActiveNow = isToday && minsSinceLast <= 45;
@@ -527,15 +602,14 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
     const items = latestSess.items;
     const gameCount = items.length;
     const elapsedMin = Math.round((latestSess.endMs - latestSess.startMs) / 60000);
+    const sessElo = latestSess.netElo;
 
-    // Current trailing loss streak in active session
     let curLossStreak = 0;
     for (let i = items.length - 1; i >= 0; i--) {
       if (items[i].game.result === 'loss') curLossStreak++;
       else break;
     }
 
-    // Current session pace vs baseline
     const sessSummary = summarizeAnnotatedGames(items);
     const paceFasterPct =
       baseline?.avgSecPerMove && sessSummary.avgSecPerMove
@@ -545,31 +619,37 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
     const redReasons = [];
     const amberReasons = [];
 
-    if (curLossStreak >= stopLossLimit) {
-      const ev = rules.stopLossEvidence;
-      const evTxt = ev && ev.n >= 4 ? ` (historically ${ev.winPct}% win rate, ${ev.avgElo >= 0 ? '+' : ''}${ev.avgElo} Elo/game)` : '';
-      redReasons.push(`On a ${curLossStreak}-game loss streak${evTxt}`);
-    } else if (curLossStreak === 1 && stopLossLimit === 2) {
-      amberReasons.push('Coming off a loss — wait 2–5 min before re-queueing to avoid tilt');
+    if (bestDrawdown && sessElo <= -bestDrawdown.threshold) {
+      redReasons.push(
+        `Session down ${sessElo} Elo — hit your −${bestDrawdown.threshold} Elo drawdown stop (${bestDrawdown.hitRatePct}% historical hit rate)`
+      );
     }
 
-    if (rules.fatigueGameCap && gameCount >= rules.fatigueGameCap) {
-      redReasons.push(`Completed ${gameCount} games in this session (your fatigue cliff starts after game ${rules.fatigueGameCap})`);
-    } else if (gameCount >= gameCap) {
-      amberReasons.push(`Played ${gameCount} games in this session (${elapsedMin}m) — fatigue usually sets in soon`);
+    if (bestMarathon) {
+      if (bestMarathon.kind === 'game_cap' && gameCount >= bestMarathon.threshold) {
+        redReasons.push(
+          `Completed ${gameCount} games in this session — hit your ${bestMarathon.threshold}-game marathon cap (${bestMarathon.hitRatePct}% hit rate)`
+        );
+      } else if (bestMarathon.kind === 'time_cap' && elapsedMin >= bestMarathon.threshold) {
+        redReasons.push(
+          `Session at ${elapsedMin}m — hit your ${bestMarathon.threshold}m duration cap (${bestMarathon.hitRatePct}% hit rate)`
+        );
+      } else if (bestMarathon.kind === 'game_cap' && gameCount >= Math.max(4, bestMarathon.threshold - 2)) {
+        amberReasons.push(`At game ${gameCount} of your ${bestMarathon.threshold}-game session cap (${elapsedMin}m)`);
+      }
     }
 
-    if (rules.fatigueTimeCapMin && elapsedMin >= rules.fatigueTimeCapMin) {
-      redReasons.push(`Session at ${elapsedMin}m (past your ${rules.fatigueTimeCapMin}m sweet spot)`);
+    const streakLimit = bestStreak?.threshold || 2;
+    if (curLossStreak >= streakLimit && bestStreak && bestStreak.hitRatePct >= 55) {
+      redReasons.push(
+        `On a ${curLossStreak}-game loss streak (${bestStreak.hitRatePct}% of past sessions bled Elo after this)`
+      );
+    } else if (curLossStreak >= 2) {
+      amberReasons.push(`On a ${curLossStreak}-game loss streak — take a 5–10m breather before re-queueing`);
     }
 
     if (paceFasterPct !== null && paceFasterPct >= 18 && curLossStreak >= 1) {
       amberReasons.push(`Playing ${paceFasterPct}% faster than your normal pace — classic tilt sign`);
-    }
-
-    const curHour = new Date().getHours();
-    if (rules.curfewSlot && rules.curfewSlot.key === 'late' && (curHour >= 21 || curHour < 4)) {
-      amberReasons.push(`Late-night window (${rules.curfewSlot.winPct}% historical win rate)`);
     }
 
     let status = 'green';
@@ -579,11 +659,11 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
     if (redReasons.length > 0) {
       status = 'red';
       headline = 'Stop Signal — Wrap Up This Session';
-      subline = `Active session (${gameCount} games, ${elapsedMin}m) crossed your personal stop threshold`;
+      subline = `Active session (${gameCount} games, ${elapsedMin}m) hit your personal stop rule`;
     } else if (amberReasons.length > 0) {
       status = 'amber';
       headline = 'Caution — Take a Short Break';
-      subline = `Active session (${gameCount} games, ${elapsedMin}m) showing early warning signs`;
+      subline = `Active session (${gameCount} games, ${elapsedMin}m) approaching a fatigue or tilt threshold`;
     }
 
     return {
@@ -592,13 +672,14 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
       headline,
       subline,
       reasons: [...redReasons, ...amberReasons],
-      sessionGames: items.map((x) => x.game),
-      stopLossLimit,
-      gameCap
+      sessionGames: items.map((x) => x.game)
     };
   }
 
-  // Historical / Completed Day Post-Mortem
+  // Historical / Completed Day Post-Mortem using the discovered Primary Rule
+  const rulePred = primaryRule?.predicate || ((x) => x.prevLossStreak >= 2);
+  const ruleLabel = primaryRule?.shortLabel || '2-loss streak';
+
   let overplayedGames = [];
   let overplayedElo = 0;
   let overplayedSessionsCount = 0;
@@ -606,20 +687,12 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
   let postDraws = 0;
   let postLosses = 0;
   const sessionNotes = [];
-  const hasPersonalStopLoss = Boolean(rules.stopLossThreshold);
 
   sessions.forEach((sess, idx) => {
     let trigIdx = -1;
-    let trigWhy = '';
     for (let i = 0; i < sess.items.length; i++) {
-      const it = sess.items[i];
-      const hitLoss = it.prevLossStreak >= stopLossLimit;
-      const hitCap = rules.fatigueGameCap && it.gameIndex > rules.fatigueGameCap;
-      if (hitLoss || hitCap) {
+      if (rulePred(sess.items[i], sess)) {
         trigIdx = i;
-        trigWhy = hitLoss
-          ? `${stopLossLimit}-loss streak`
-          : `game ${rules.fatigueGameCap} cap`;
         break;
       }
     }
@@ -635,7 +708,7 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
       postLosses += postSum.l;
       const verb = postSum.netElo > 0 ? 'bounced back for' : 'played';
       sessionNotes.push(
-        `Session ${idx + 1}: ${verb} ${post.length} game${post.length === 1 ? '' : 's'} after ${trigWhy} (${postSum.w}W–${postSum.d}D–${postSum.l}L${!state.settings.zenMode ? `, ${postSum.netElo >= 0 ? '+' : ''}${postSum.netElo} Elo` : ''})`
+        `Session ${idx + 1}: ${verb} ${post.length} game${post.length === 1 ? '' : 's'} after ${ruleLabel} (${postSum.w}W–${postSum.d}D–${postSum.l}L${!state.settings.zenMode ? `, ${postSum.netElo >= 0 ? '+' : ''}${postSum.netElo} Elo` : ''})`
       );
     }
   });
@@ -644,8 +717,8 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
     return {
       mode: 'postmortem',
       status: 'green',
-      headline: isToday ? 'Disciplined Day So Far' : 'Respected Your Stop Rules',
-      subline: `${sessions.length} session${sessions.length === 1 ? '' : 's'} · 0 games played past a ${stopLossLimit}-loss streak${rules.fatigueGameCap ? ` or ${rules.fatigueGameCap}-game cap` : ''}`,
+      headline: isToday ? 'Disciplined Day So Far' : 'Respected Your Stop Rule',
+      subline: `${sessions.length} session${sessions.length === 1 ? '' : 's'} · 0 games played past your top rule (${ruleLabel})`,
       reasons: [],
       overplayedGames: [],
       overplayedElo: 0
@@ -656,17 +729,14 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
   const isBounceBack = overplayedElo > 0 || (overplayedElo === 0 && postWins > postLosses);
 
   if (isBounceBack) {
-    const ruleContext = hasPersonalStopLoss
-      ? `You played on after hitting your ${stopLossLimit}-loss check and turned it around`
-      : `You shook off a ${stopLossLimit}-loss streak and finished strong`;
     return {
       mode: 'postmortem',
       status: 'green',
       outcomeKind: 'rallied',
-      headline: `Strong Bounce-Back After Rough Patch`,
+      headline: 'Strong Bounce-Back After Stop Trigger',
       subline: !state.settings.zenMode
-        ? `${ruleContext}: ${postWins}W–${postDraws}D–${postLosses}L (+${overplayedElo} Elo) across ${overplayedGames.length} game${overplayedGames.length === 1 ? '' : 's'}`
-        : `${ruleContext}: ${postWins}W–${postDraws}D–${postLosses}L across ${overplayedGames.length} game${overplayedGames.length === 1 ? '' : 's'}`,
+        ? `You played on after ${ruleLabel} and turned it around: ${postWins}W–${postDraws}D–${postLosses}L (+${overplayedElo} Elo)`
+        : `You played on after ${ruleLabel} and turned it around: ${postWins}W–${postDraws}D–${postLosses}L`,
       reasons: sessionNotes,
       overplayedGames,
       overplayedElo
@@ -678,11 +748,11 @@ export function evaluateDayStopSignal(dayGames, historicalInsights, deltaMap, is
     status: isCostly ? 'red' : 'amber',
     outcomeKind: 'overplayed',
     headline: isCostly
-      ? `Tilt/Fatigue Cost You After Stop Trigger`
+      ? 'Tilt/Fatigue Cost You After Stop Trigger'
       : `Broke Even After Stop Trigger (${overplayedGames.length} Game${overplayedGames.length === 1 ? '' : 's'})`,
     subline: !state.settings.zenMode
-      ? `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} continued past stop trigger · ${overplayedElo >= 0 ? '+' : ''}${overplayedElo} Elo (${postWins}W–${postDraws}D–${postLosses}L)`
-      : `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} continued past stop trigger (${postWins}W–${postDraws}D–${postLosses}L)`,
+      ? `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} went past ${ruleLabel} · ${overplayedElo >= 0 ? '+' : ''}${overplayedElo} Elo (${postWins}W–${postDraws}D–${postLosses}L)`
+      : `${overplayedSessionsCount} of ${sessions.length} session${sessions.length === 1 ? '' : 's'} went past ${ruleLabel} (${postWins}W–${postDraws}D–${postLosses}L)`,
     reasons: sessionNotes,
     overplayedGames,
     overplayedElo
@@ -723,7 +793,7 @@ export function renderStopInsightsSection(games) {
           <h3 class="text-sm sm:text-base font-bold text-white">When to Stop — Tilt &amp; Fatigue Insights</h3>
         </div>
         <p class="text-xs text-slate-400">
-          Need at least 6 live games in the current filter window to detect your personal stop-loss and session fatigue cliffs. Try widening the Date Range filter above (e.g., Last 30 Days or Last 90 Days).
+          Need at least 6 live games in the current filter window to detect your personal stop-loss and marathon fatigue cliffs. Try widening the Date Range filter above.
         </p>
       </div>
     `;
@@ -732,46 +802,86 @@ export function renderStopInsightsSection(games) {
   }
 
   const zen = Boolean(state.settings.zenMode);
-  const { rules, profile, counterfactuals, auditedSessions, auditSummary, lossStreakBuckets, requeueBuckets } = ins;
+  const {
+    rules,
+    profile,
+    counterfactuals,
+    auditedSessions,
+    auditSummary,
+    lossStreakBuckets,
+    gameVolumeBuckets
+  } = ins;
 
   const leakBadges = {
     tilt: { label: 'Primary Leak: Tilt', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
-    fatigue: { label: 'Primary Leak: Fatigue', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' },
-    both: { label: 'Tilt + Fatigue Detected', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
+    fatigue: { label: 'Primary Leak: Marathon Fatigue', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' },
+    both: { label: 'Tilt + Marathon Fatigue', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
     balanced: { label: 'Well-Disciplined', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' },
     insufficient: { label: 'Building Baseline', cls: 'bg-slate-800 text-slate-300 border-slate-700' }
   };
   const badge = leakBadges[profile.primaryLeak] || leakBadges.balanced;
 
-  // Build 3 Personal Stop-Rule Summary Cards
-  const stopLossCardVal = rules.stopLossThreshold
-    ? `Stop after ${rules.stopLossThreshold} loss${rules.stopLossThreshold === 1 ? '' : 'es'}`
-    : 'No sharp cliff';
-  const stopLossCardSub = rules.stopLossEvidence
-    ? `Next game: ${rules.stopLossEvidence.winPct}% win (${rules.stopLossEvidence.n}g)${!zen ? ` · ${formatSignedElo(rules.stopLossEvidence.avgElo)} Elo/g` : ''}`
-    : `After 2 losses: ${lossStreakBuckets[2].n + lossStreakBuckets[3].n} games in window`;
+  // Top 3 Auto-Discovered Rule Cards
+  const pr = rules.primaryRule;
+  const topRuleVal =
+    pr && pr.eloSaved > 0
+      ? pr.title
+      : 'No costly stop trigger';
+  const topRuleSub =
+    pr && pr.sessionsTriggered > 0
+      ? `${!zen ? `${formatSignedElo(pr.eloSaved)} Elo saved · ` : ''}${pr.hitRatePct}% hit rate (${pr.costlySessions}/${pr.sessionsTriggered} sess)`
+      : `Across ${ins.totalSessions} sessions`;
 
-  const fatigueCardVal = rules.fatigueGameCap
-    ? `Cap at ${rules.fatigueGameCap} games`
-    : rules.fatigueTimeCapMin
-      ? `Cap at ${rules.fatigueTimeCapMin}m`
+  const dd = rules.bestDrawdown;
+  const ddVal =
+    dd && dd.eloSaved > 0
+      ? `Stop at −${dd.threshold} Elo`
+      : 'No drawdown cliff';
+  const ddSub =
+    dd && dd.sessionsTriggered > 0
+      ? `${!zen ? `${formatSignedElo(dd.eloSaved)} Elo saved · ` : ''}${dd.hitRatePct}% hit rate (${dd.costlySessions}/${dd.sessionsTriggered} sess)`
+      : 'No deep session drawdowns';
+
+  const mc = rules.bestMarathon;
+  const mcVal =
+    mc && mc.eloSaved > 0
+      ? mc.kind === 'game_cap'
+        ? `Cap at ${mc.threshold} games`
+        : `Cap at ${mc.threshold} min`
       : 'Stamina holds up';
-  const fatigueCardSub = rules.fatigueGameEvidence
-    ? `Game ${rules.fatigueGameCap + 1}+: ${rules.fatigueGameEvidence.winPct}% win (${rules.fatigueGameEvidence.n}g)${!zen ? ` · ${formatSignedElo(rules.fatigueGameEvidence.avgElo)} Elo/g` : ''}`
-    : rules.fatigueTimeEvidence
-      ? `After ${rules.fatigueTimeCapMin}m: ${rules.fatigueTimeEvidence.winPct}% win (${rules.fatigueTimeEvidence.n}g)`
-      : `Across ${ins.totalSessions} sessions (${ins.totalLiveGames} live games)`;
+  const mcSub =
+    mc && mc.sessionsTriggered > 0
+      ? `${!zen ? `${formatSignedElo(mc.eloSaved)} Elo saved · ` : ''}${mc.hitRatePct}% hit rate (${mc.costlySessions}/${mc.sessionsTriggered} sess)`
+      : `Across ${ins.totalSessions} sessions`;
 
-  const instantBucket = requeueBuckets[0];
-  const resetBucket = requeueBuckets[2];
-  const requeueCardVal =
-    instantBucket.n >= 4
-      ? `${instantBucket.winPct}% win (<2m)`
-      : 'Low rage-queueing';
-  const requeueCardSub =
-    instantBucket.n >= 4
-      ? `${instantBucket.n} instant re-queues after loss${resetBucket.n >= 3 ? ` vs ${resetBucket.winPct}% after 10m+ break` : ''}`
-      : `Only ${instantBucket.n} instant re-queue${instantBucket.n === 1 ? '' : 's'} after a loss`;
+  // Session Volume Fatigue Bars (1-4, 5-8, 9-12, 13+)
+  const volumeHtml = gameVolumeBuckets
+    .map((b, i) => {
+      const barColor =
+        b.n === 0
+          ? 'bg-slate-700'
+          : b.winPct >= 52
+            ? 'bg-emerald-500'
+            : b.winPct >= 46
+              ? 'bg-sky-500'
+              : 'bg-rose-500';
+      return `
+        <button type="button" data-stop-vol-idx="${i}" class="w-full text-left rounded-lg bg-board-950/70 hover:bg-slate-800/80 border border-slate-800/90 px-3 py-2 transition cursor-pointer">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="font-medium text-slate-200">${escapeHtml(b.label)} <span class="text-slate-500">(${b.n})</span></span>
+            <div class="flex items-center gap-2">
+              ${formatPoeBadge(b.avgPoe)}
+              ${!zen && b.n > 0 ? `<span class="font-mono text-[11px] ${b.netElo >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatSignedElo(b.netElo)} Elo</span>` : ''}
+              <span class="font-bold ${b.n === 0 ? 'text-slate-500' : b.winPct >= 50 ? 'text-emerald-300' : 'text-rose-300'} w-11 text-right">${b.n ? `${b.winPct}%` : '—'}</span>
+            </div>
+          </div>
+          <div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+            <div class="${barColor} h-full rounded-full" style="width:${b.n ? b.winPct : 0}%"></div>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
 
   // Loss Streak breakdown bars
   const lossStreakHtml = lossStreakBuckets
@@ -802,36 +912,7 @@ export function renderStopInsightsSection(games) {
     })
     .join('');
 
-  // Re-queue speed after a loss breakdown
-  const requeueHtml = requeueBuckets
-    .map((b, i) => {
-      const barColor =
-        b.n === 0
-          ? 'bg-slate-700'
-          : b.winPct >= 52
-            ? 'bg-emerald-500'
-            : b.winPct >= 44
-              ? 'bg-amber-400'
-              : 'bg-rose-500';
-      return `
-        <button type="button" data-stop-requeue-idx="${i}" class="w-full text-left rounded-lg bg-board-950/70 hover:bg-slate-800/80 border border-slate-800/90 px-3 py-2 transition cursor-pointer">
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="font-medium text-slate-200">${escapeHtml(b.label)} <span class="text-slate-500">(${b.n})</span></span>
-            <div class="flex items-center gap-2">
-              ${formatPoeBadge(b.avgPoe)}
-              ${!zen && b.n > 0 ? `<span class="font-mono text-[11px] ${b.netElo >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatSignedElo(b.netElo)} Elo</span>` : ''}
-              <span class="font-bold ${b.n === 0 ? 'text-slate-500' : b.winPct >= 50 ? 'text-emerald-300' : 'text-rose-300'} w-11 text-right">${b.n ? `${b.winPct}%` : '—'}</span>
-            </div>
-          </div>
-          <div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-            <div class="${barColor} h-full rounded-full" style="width:${b.n ? b.winPct : 0}%"></div>
-          </div>
-        </button>
-      `;
-    })
-    .join('');
-
-  // Tilt vs Fatigue diagnostic pills
+  // Tilt vs Fatigue diagnostic notes
   const diagNotes = [];
   if (profile.paceDropAfterLossPct !== null && Math.abs(profile.paceDropAfterLossPct) >= 5) {
     diagNotes.push(
@@ -844,32 +925,42 @@ export function renderStopInsightsSection(games) {
     diagNotes.push(`Quick losses (&le;22 moves) jump <strong class="text-rose-300">+${profile.quickLossAfterLossDelta}%</strong> after a loss.`);
   }
   if (profile.lateTimeoutDelta !== null && profile.lateTimeoutDelta >= 3) {
-    diagNotes.push(`Timeout losses rise <strong class="text-amber-300">+${profile.lateTimeoutDelta}%</strong> in Game 4+ / 45m+ sessions (fatigue).`);
+    diagNotes.push(`Timeout losses rise <strong class="text-amber-300">+${profile.lateTimeoutDelta}%</strong> in 9+ game / 90m+ marathons.`);
   }
   if (rules.curfewSlot) {
     diagNotes.push(`Weakest clock window: <strong class="text-amber-300">${escapeHtml(rules.curfewSlot.label)}</strong> (${rules.curfewSlot.winPct}% win across ${rules.curfewSlot.n} games).`);
   }
 
-  // Counterfactual "What If You Had Stopped?" Cards
+  // Auto-Ranked Counterfactual Cards (with Hit Rate!)
   const cfHtml = counterfactuals
     .map((cf, i) => {
       const savedPositive = cf.eloSaved > 0;
+      const isStrong = cf.eloSaved >= 15 && cf.hitRatePct >= 55;
       const eloCls = savedPositive ? 'text-emerald-400' : cf.eloSaved < 0 ? 'text-rose-400' : 'text-slate-400';
       const eloLabel = zen
-        ? `${cf.gamesAvoided} games skipped`
+        ? `${cf.gamesAvoided} games`
         : cf.gamesAvoided === 0
-          ? '0 games triggered'
+          ? 'Never hit'
           : `${cf.eloSaved > 0 ? '+' : ''}${cf.eloSaved} Elo`;
+      const hitBadgeCls =
+        cf.sessionsTriggered === 0
+          ? 'text-slate-500'
+          : cf.hitRatePct >= 65
+            ? 'text-emerald-300'
+            : cf.hitRatePct >= 50
+              ? 'text-amber-300'
+              : 'text-slate-400';
+
       return `
-        <button type="button" data-stop-cf-idx="${i}" class="rounded-xl bg-board-950/75 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-600 p-3 text-left transition cursor-pointer flex flex-col justify-between gap-2">
+        <button type="button" data-stop-cf-idx="${i}" class="rounded-xl bg-board-950/75 hover:bg-slate-800/80 border ${isStrong ? 'border-emerald-500/35' : 'border-slate-800'} hover:border-slate-600 p-3 text-left transition cursor-pointer flex flex-col justify-between gap-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(cf.tag)}</span>
-            <span class="text-[10px] text-slate-500">${cf.sessionsTriggered} sess</span>
+            <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded ${isStrong ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-300'}">${escapeHtml(cf.tag)}</span>
+            <span class="text-[10px] font-medium ${hitBadgeCls}">${cf.sessionsTriggered ? `${cf.hitRatePct}% hit (${cf.costlySessions}/${cf.sessionsTriggered})` : '0 sess'}</span>
           </div>
           <div class="text-xs font-semibold text-white leading-snug">${escapeHtml(cf.title)}</div>
           <div class="pt-1 border-t border-slate-800/80 flex items-baseline justify-between gap-2">
             <span class="text-base font-bold ${eloCls}">${eloLabel}</span>
-            <span class="text-[11px] text-slate-400">${cf.gamesAvoided ? `${cf.w}W–${cf.d}D–${cf.l}L (${cf.winPct}%)` : 'Never hit'}</span>
+            <span class="text-[11px] text-slate-400">${cf.gamesAvoided ? `${cf.w}W–${cf.d}D–${cf.l}L (${cf.winPct}%)` : '—'}</span>
           </div>
         </button>
       `;
@@ -919,31 +1010,31 @@ export function renderStopInsightsSection(games) {
         <div>
           <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
             <i data-lucide="shield-alert" class="w-4 h-4 text-emerald-400"></i>
-            <span>When to Stop — Personal Tilt &amp; Fatigue Rules</span>
+            <span>When to Stop — Personal Tilt &amp; Marathon Fatigue Rules</span>
           </h3>
           <p class="text-xs text-slate-400 mt-0.5">
-            Automatically scoped to your active Date Range &amp; Time Control filters · ${ins.totalSessions} sessions (${ins.totalLiveGames} live games)
+            Auto-ranked by Elo saved &amp; hit rate across your active filters · ${ins.totalSessions} sessions (${ins.totalLiveGames} live games)
           </p>
         </div>
         <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${badge.cls}">${escapeHtml(badge.label)}</span>
       </div>
 
-      <!-- 3 Personal Rule Cards -->
+      <!-- 3 Auto-Discovered Rule Cards -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div class="rounded-xl bg-board-950/75 border border-slate-800 p-3.5">
-          <div class="text-[11px] uppercase tracking-wider text-rose-400 font-semibold mb-1">Stop-Loss Rule (Tilt)</div>
-          <div class="text-lg font-bold text-white">${escapeHtml(stopLossCardVal)}</div>
-          <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(stopLossCardSub)}</div>
+        <div class="rounded-xl bg-board-950/75 border ${rules.isPrimaryHighSignal ? 'border-emerald-500/40' : 'border-slate-800'} p-3.5">
+          <div class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold mb-1">#1 Recommended Stop Rule</div>
+          <div class="text-base sm:text-lg font-bold text-white leading-snug">${escapeHtml(topRuleVal)}</div>
+          <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(topRuleSub)}</div>
         </div>
         <div class="rounded-xl bg-board-950/75 border border-slate-800 p-3.5">
-          <div class="text-[11px] uppercase tracking-wider text-amber-400 font-semibold mb-1">Session Cap (Fatigue)</div>
-          <div class="text-lg font-bold text-white">${escapeHtml(fatigueCardVal)}</div>
-          <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(fatigueCardSub)}</div>
+          <div class="text-[11px] uppercase tracking-wider text-rose-400 font-semibold mb-1">Best Drawdown Stop</div>
+          <div class="text-base sm:text-lg font-bold text-white leading-snug">${escapeHtml(ddVal)}</div>
+          <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(ddSub)}</div>
         </div>
         <div class="rounded-xl bg-board-950/75 border border-slate-800 p-3.5">
-          <div class="text-[11px] uppercase tracking-wider text-sky-400 font-semibold mb-1">Rage-Queue Check</div>
-          <div class="text-lg font-bold text-white">${escapeHtml(requeueCardVal)}</div>
-          <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(requeueCardSub)}</div>
+          <div class="text-[11px] uppercase tracking-wider text-amber-400 font-semibold mb-1">Best Marathon Cap</div>
+          <div class="text-base sm:text-lg font-bold text-white leading-snug">${escapeHtml(mcVal)}</div>
+          <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(mcSub)}</div>
         </div>
       </div>
 
@@ -955,8 +1046,15 @@ export function renderStopInsightsSection(games) {
           : ''
       }
 
-      <!-- Loss-Streak Cliff + Re-Queue Speed Side-by-Side -->
+      <!-- Session Volume Fatigue (1-4, 5-8, 9-12, 13+) + Loss-Streak Cliff Side-by-Side -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Session Fatigue by Volume (Games 1–13+)</h4>
+            <span class="text-[11px] text-slate-500">Click any tier to inspect</span>
+          </div>
+          <div class="space-y-1.5">${volumeHtml}</div>
+        </div>
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Performance by Session Loss Streak</h4>
@@ -964,21 +1062,14 @@ export function renderStopInsightsSection(games) {
           </div>
           <div class="space-y-1.5">${lossStreakHtml}</div>
         </div>
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Break Length After a Loss (Rage-Queueing)</h4>
-            <span class="text-[11px] text-slate-500">Same session (&lt;45m)</span>
-          </div>
-          <div class="space-y-1.5">${requeueHtml}</div>
-        </div>
       </div>
 
-      <!-- Counterfactual Simulator -->
+      <!-- Auto-Ranked Counterfactual Simulator -->
       <div class="space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 class="text-xs font-semibold uppercase tracking-wider text-emerald-400">What If You Had Stopped? (Historical Simulation)</h4>
-            <p class="text-[11px] text-slate-400">Net Elo you would have saved in this date window by stopping early · Click any rule to inspect skipped games</p>
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-emerald-400">What If You Had Stopped? (Ranked by Elo Saved &amp; Hit Rate)</h4>
+            <p class="text-[11px] text-slate-400">Hit rate = % of triggered sessions where stopping actually saved Elo · Click any rule to inspect skipped games</p>
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">${cfHtml}</div>
@@ -988,15 +1079,15 @@ export function renderStopInsightsSection(games) {
       <div class="space-y-2.5 pt-2 border-t border-slate-800/80">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Historical Session Audit (Recent ${shownSessions.length} of ${auditedSessions.length})</h4>
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Historical Session Audit — Using "${escapeHtml(auditSummary.ruleLabel)}" (Recent ${shownSessions.length} of ${auditedSessions.length})</h4>
             <p class="text-[11px] text-slate-400">
-              ${auditSummary.costlySessionCount} costly overplay${auditSummary.costlySessionCount === 1 ? '' : 's'} · ${auditSummary.ralliedSessionCount} bounce-back${auditSummary.ralliedSessionCount === 1 ? '' : 's'} out of ${auditedSessions.length} sessions (${auditSummary.overplayedGameCount} post-trigger games${!zen && auditSummary.overplayedGameCount > 0 ? `, ${formatSignedElo(auditSummary.overplayedElo)} Elo net` : ''})
+              ${auditSummary.costlySessionCount} costly overplay${auditSummary.costlySessionCount === 1 ? '' : 's'} · ${auditSummary.ralliedSessionCount} bounce-back${auditSummary.ralliedSessionCount === 1 ? '' : 's'} (${auditSummary.hitRatePct}% hit rate · ${auditSummary.overplayedGameCount} post-trigger games${!zen && auditSummary.overplayedGameCount > 0 ? `, ${formatSignedElo(auditSummary.overplayedElo)} Elo net` : ''})
             </p>
           </div>
           ${
             auditSummary.overplayedGameCount > 0
               ? `<button type="button" id="stop-inspect-overplayed-btn" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition cursor-pointer">
-                  Inspect ${auditSummary.overplayedGameCount} Overplayed Games ↗
+                  Inspect ${auditSummary.overplayedGameCount} Post-Trigger Games ↗
                 </button>`
               : ''
           }
@@ -1021,17 +1112,17 @@ export function renderStopInsightsSection(games) {
   `;
 
   // Bind click drilldowns
+  root.querySelectorAll('[data-stop-vol-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const b = gameVolumeBuckets[Number(btn.getAttribute('data-stop-vol-idx'))];
+      if (b && b.games.length > 0) openDrilldown(`Session Volume: ${b.label}`, b.games, 'all');
+    });
+  });
+
   root.querySelectorAll('[data-stop-streak-idx]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const b = lossStreakBuckets[Number(btn.getAttribute('data-stop-streak-idx'))];
       if (b && b.games.length > 0) openDrilldown(`Session State: ${b.label}`, b.games, 'all');
-    });
-  });
-
-  root.querySelectorAll('[data-stop-requeue-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const b = requeueBuckets[Number(btn.getAttribute('data-stop-requeue-idx'))];
-      if (b && b.games.length > 0) openDrilldown(`Re-Queue After Loss: ${b.label}`, b.games, 'all');
     });
   });
 
@@ -1055,7 +1146,7 @@ export function renderStopInsightsSection(games) {
 
   root.querySelector('#stop-inspect-overplayed-btn')?.addEventListener('click', () => {
     if (auditSummary.allOverplayedGames.length > 0) {
-      openDrilldown('All Overplayed Games (Past Stop-Signal)', auditSummary.allOverplayedGames, 'all');
+      openDrilldown(`Post-Trigger Games (${auditSummary.ruleLabel})`, auditSummary.allOverplayedGames, 'all');
     }
   });
 
