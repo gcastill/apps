@@ -145,66 +145,6 @@ async function getStreakForUser(
   return computeUnifiedStreak(dates, dates.length, todayIso, restDays);
 }
 
-async function backfillWorkoutsFromBackup(
-  userId: string,
-  appId: string,
-  payload: unknown
-): Promise<void> {
-  if (!payload || typeof payload !== 'object') return;
-  const data = payload as Record<string, unknown>;
-
-  if (appId === 'c25k' && data.completedMap && typeof data.completedMap === 'object') {
-    for (const [workoutKey, entry] of Object.entries(
-      data.completedMap as Record<string, { completedAt?: string }>
-    )) {
-      const completedAt = entry?.completedAt;
-      if (typeof completedAt !== 'string' || completedAt.length < 10) continue;
-      // Skip freshly completed workouts (< 5 min old) so PUT /backup doesn't race POST /workouts
-      const completedMs = Date.parse(completedAt);
-      if (!Number.isNaN(completedMs) && Date.now() - completedMs < 5 * 60 * 1000) continue;
-      const localDate = completedAt.slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) continue;
-      const existing = await query<{ id: string }>(
-        `SELECT id FROM workout_sessions
-         WHERE user_id = $1 AND app_id = 'c25k' AND (workout_key = $2 OR local_date = $3)
-         LIMIT 1`,
-        [userId, workoutKey, localDate]
-      );
-      if (existing.rows.length > 0) continue;
-      await query(
-        `INSERT INTO workout_sessions (user_id, id, app_id, workout_key, workout_title, completed_at, local_date, duration_sec, metadata)
-         VALUES ($1, $2, 'c25k', $3, $4, $5::timestamptz, $6, 1800, '{}'::jsonb)
-         ON CONFLICT (user_id, id) DO NOTHING`,
-        [userId, `c25k-backfill-${workoutKey}`, workoutKey, `${workoutKey.toUpperCase()} Run`, completedAt, localDate]
-      );
-    }
-  } else if (appId === 'pushup-100' && data.logs && typeof data.logs === 'object') {
-    for (const [dateKey, entry] of Object.entries(
-      data.logs as Record<string, { entries?: Array<{ reps?: number; loggedAt?: string }> }>
-    )) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
-      const totalReps = Array.isArray(entry?.entries)
-        ? entry.entries.reduce((s, e) => s + (Number(e?.reps) || 0), 0)
-        : 0;
-      if (totalReps <= 0) continue;
-      const existing = await query<{ id: string }>(
-        `SELECT id FROM workout_sessions
-         WHERE user_id = $1 AND app_id = 'pushup-100' AND local_date = $2
-         LIMIT 1`,
-        [userId, dateKey]
-      );
-      if (existing.rows.length > 0) continue;
-      const completedAt = entry?.entries?.[0]?.loggedAt || `${dateKey}T12:00:00.000Z`;
-      await query(
-        `INSERT INTO workout_sessions (user_id, id, app_id, workout_key, workout_title, completed_at, local_date, duration_sec, reps, metadata)
-         VALUES ($1, $2, 'pushup-100', $3, $4, $5::timestamptz, $6, 0, $7, '{}'::jsonb)
-         ON CONFLICT (user_id, id) DO NOTHING`,
-        [userId, `pushup-backfill-${dateKey}`, dateKey, `${totalReps} Pushups`, completedAt, dateKey, totalReps]
-      );
-    }
-  }
-}
-
 export async function handler(
   event: APIGatewayProxyEventV2WithJWTAuthorizer
 ): Promise<APIGatewayProxyResultV2> {
@@ -1356,7 +1296,6 @@ export async function handler(
            RETURNING updated_at`,
           [user.userId, appId, schemaVersion, JSON.stringify(body.payload)]
         );
-        await backfillWorkoutsFromBackup(user.userId, appId, body.payload).catch(() => {});
         return jsonResponse(200, {
           appId,
           schemaVersion,
@@ -1473,22 +1412,8 @@ export async function handler(
           ]
         );
 
-        // Remove any legacy/race backfill placeholder now that the real session is stored
-        const sessionId = body.id.trim();
-        if (body.appId === 'c25k' && !sessionId.startsWith('c25k-backfill-')) {
-          await query(
-            `DELETE FROM workout_sessions WHERE user_id = $1 AND id = $2`,
-            [user.userId, `c25k-backfill-${body.workoutKey}`]
-          ).catch(() => {});
-        } else if (body.appId === 'pushup-100' && !sessionId.startsWith('pushup-backfill-')) {
-          await query(
-            `DELETE FROM workout_sessions WHERE user_id = $1 AND id = $2`,
-            [user.userId, `pushup-backfill-${localDate}`]
-          ).catch(() => {});
-        }
-
         const streak = await getStreakForUser(user.userId, todayIso);
-        return jsonResponse(200, { saved: true, id: sessionId, streak });
+        return jsonResponse(200, { saved: true, id: body.id.trim(), streak });
       }
     }
 
