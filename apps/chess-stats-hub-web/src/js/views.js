@@ -19,6 +19,7 @@ import {
 } from './utils.js';
 import { openDrilldown } from './drilldown.js';
 import { getGameTimeStats, getBreakBetweenGamesMs, formatDuration, formatMoveSeconds } from './time-stats.js';
+import { renderStopInsightsSection } from './stop-insights.js';
 
 export function renderAccountsGrid() {
   if (typeof document !== 'undefined') {
@@ -1312,6 +1313,7 @@ export function renderTimeSpentSection(games) {
 }
 
 export function renderTimeTiltTab(games) {
+  renderStopInsightsSection(games);
   renderTimeSpentSection(games);
   const chrono = [...games].sort((a, b) => a.endTime - b.endTime);
 

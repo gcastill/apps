@@ -22,6 +22,7 @@ import {
   getGameTimeStats
 } from './time-stats.js';
 import { openGameInAnalyzer, replayAnalyzerPly } from './analyzer-ui.js';
+import { analyzeStopInsights, evaluateDayStopSignal, renderDailyStopSignalBanner } from './stop-insights.js';
 
 const SESSION_GAP_MS = 45 * 60 * 1000;
 const dailyCoachCache = new Map(); // dateIso -> { coaching, createdAt, loaded: true }
@@ -296,7 +297,7 @@ function buildDailyStats(dayGames, deltaMap) {
   };
 }
 
-function buildDailyCoachPayload(dateIso, stats) {
+function buildDailyCoachPayload(dateIso, stats, stopSignal = null) {
   const withPgn = stats.chrono.filter((g) => g.pgn && g.pgn.trim().length > 10);
   const losses = withPgn.filter((g) => g.result === 'loss').slice(0, 4);
   const wins = withPgn.filter((g) => g.result === 'win').slice(0, 2);
@@ -324,6 +325,15 @@ function buildDailyCoachPayload(dateIso, stats) {
       afterLossPct: stats.afterLossG ? pct(stats.afterLossW, stats.afterLossG) : null,
       afterLossGames: stats.afterLossG
     },
+    stopRuleCheck: stopSignal
+      ? {
+          status: stopSignal.status,
+          headline: stopSignal.headline,
+          overplayedGames: stopSignal.overplayedGames?.length || 0,
+          overplayedElo: stopSignal.overplayedElo || 0,
+          reasons: stopSignal.reasons || []
+        }
+      : null,
     byColor: stats.byColor,
     byTimeClass: stats.byTimeClass,
     topOpenings: stats.openings.slice(0, 6),
@@ -518,7 +528,9 @@ async function generateDailyCoachForSelectedDay() {
   if (dayGames.length === 0) return;
 
   const stats = buildDailyStats(dayGames, deltaMap);
-  const payload = buildDailyCoachPayload(dateIso, stats);
+  const histInsights = analyzeStopInsights(allGames, deltaMap);
+  const stopSignal = evaluateDayStopSignal(dayGames, histInsights, deltaMap, false);
+  const payload = buildDailyCoachPayload(dateIso, stats, stopSignal);
 
   dailyBusy = true;
   renderTodayTab();
@@ -709,6 +721,10 @@ export function renderTodayTab() {
       tiltSubEl.textContent = stats.sessions === 1 ? '1 session · no tilt streak' : `${stats.sessions} sessions`;
     }
   }
+
+  // Live / Historical Day Stop-Signal Banner
+  const stopBannerEl = document.getElementById('today-stop-signal-banner');
+  renderDailyStopSignalBanner(stopBannerEl, dayGames, allGames, deltaMap, selectedDayIso === todayIso);
 
   // Daily Coach Card
   const coachBody = document.getElementById('today-daily-coach-body');

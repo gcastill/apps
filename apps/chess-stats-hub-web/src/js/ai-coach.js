@@ -22,6 +22,7 @@ import {
   showToast
 } from './utils.js';
 import { getGameTimeStats, getBreakBetweenGamesMs } from './time-stats.js';
+import { analyzeStopInsights } from './stop-insights.js';
 import {
   applyBackendGameAnalysis,
   applyGameReviewDiagnostics,
@@ -152,6 +153,7 @@ function buildWeeklyPayload() {
   const ratedChrono = chrono.filter((g) => g.rated && g.myRating);
   const ratingStart = ratedChrono[0]?.myRating ?? null;
   const ratingEnd = ratedChrono[ratedChrono.length - 1]?.myRating ?? null;
+  const stopIns = analyzeStopInsights(pool);
 
   return {
     windowLabel,
@@ -167,6 +169,15 @@ function buildWeeklyPayload() {
       afterWinGames: afterWinG,
       afterLossPct: pct(afterLossW, afterLossG),
       afterLossGames: afterLossG
+    },
+    stopRules: {
+      primaryLeak: stopIns.profile.primaryLeak,
+      stopLossThreshold: stopIns.rules.stopLossThreshold,
+      fatigueGameCap: stopIns.rules.fatigueGameCap,
+      fatigueTimeCapMin: stopIns.rules.fatigueTimeCapMin,
+      overplayedSessions: stopIns.auditSummary.overplayedSessionCount,
+      overplayedGames: stopIns.auditSummary.overplayedGameCount,
+      overplayedElo: stopIns.auditSummary.overplayedElo
     },
     topOpenings: Object.entries(byOpening)
       .sort((a, b) => b[1].g - a[1].g)
