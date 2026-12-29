@@ -17,6 +17,7 @@ import {
   computeSummary
 } from './utils.js';
 import { openDrilldown } from './drilldown.js';
+import { renderCheckmatePatternsSection } from './checkmate-patterns.js';
 
 let wdlZoomBound = false;
 
@@ -214,6 +215,7 @@ export function renderOverview(games) {
   renderWdlPeriodChart(games);
   renderHeatmap();
   renderColorChart(games);
+  renderCheckmatePatternsSection(games);
   renderTerminationChart(games);
   renderPhaseInsights(games);
 }
