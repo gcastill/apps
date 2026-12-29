@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as ScreenOrientation from 'expo-screen-orientation';
 import * as Updates from 'expo-updates';
 import { GameBoard } from './src/components/GameBoard';
 import { generateLevel } from './src/game/levelGenerator';
@@ -189,11 +188,17 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     if (Platform.OS !== 'web') {
-      ScreenOrientation.lockAsync(
-        ScreenOrientation.OrientationLock.PORTRAIT_UP
-      ).catch(() => {
-        // Safe fallback if OS rejects orientation lock
-      });
+      try {
+        // Lazy-require so OTA updates don't crash older binaries lacking ExpoScreenOrientation
+        const ScreenOrientation = require('expo-screen-orientation');
+        ScreenOrientation.lockAsync(
+          ScreenOrientation.OrientationLock.PORTRAIT_UP
+        ).catch(() => {
+          // Safe fallback if OS rejects orientation lock
+        });
+      } catch {
+        // Native module unavailable in this binary — skip orientation lock
+      }
     }
     feedback.init();
     loadProgress().then((saved) => {
