@@ -102,7 +102,13 @@ export const PIPE_CAPACITY = 200;
 export interface TubeSegment {
   color: ColorId;
   count: number;
+  /** Hidden under a mystery tarp until this segment reaches the top of its truck. */
+  hidden?: boolean;
 }
+
+export type TruckGate =
+  | { type: 'dispatches'; required: number }
+  | { type: 'color'; requiredColor: ColorId };
 
 export interface TubeState {
   id: number;
@@ -112,6 +118,10 @@ export interface TubeState {
   intakeOpen: boolean;
   everOpened: boolean;
   locked: boolean;
+  /** Optional prerequisite gate that keeps this bay sealed until satisfied. */
+  gate: TruckGate | null;
+  /** True when the bay has no gate or its prerequisite has been satisfied. */
+  gateUnlocked: boolean;
   exitDelay: number;
   exitProgress: number; // 0 = parked in loading bay, 1 = exited screen
   flash: number;
@@ -161,6 +171,8 @@ export interface LevelConfig {
   emptyTubes: number;
   pipeSpeed: number; // loops per second
   difficultyLabel: string;
+  hasMysteryLayers?: boolean;
+  gatedTruckCount?: number;
 }
 
 export interface GameState {
@@ -185,5 +197,6 @@ export interface GameState {
 export interface SimulationCallbacks {
   onDrop?: (color: ColorId) => void;
   onTubeComplete?: (tubeId: number, color: ColorId) => void;
+  onGateUnlock?: (tubeId: number, gate: TruckGate) => void;
   onLevelWin?: (level: number, moves: number) => void;
 }

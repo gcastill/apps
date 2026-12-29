@@ -5,6 +5,7 @@ import {
   GameState,
   PIPE_CAPACITY,
   SimulationCallbacks,
+  TruckGate,
   TUBE_CAPACITY,
   TubeState,
 } from './types';
@@ -18,7 +19,24 @@ import {
 export type TapResult =
   | { type: 'launched'; count: number; color: ColorId }
   | { type: 'valve'; open: boolean; starLost: boolean }
-  | { type: 'error'; reason: 'locked' | 'pipe_full' | 'won' | 'not_toggleable' };
+  | {
+      type: 'error';
+      reason: 'locked' | 'gated' | 'pipe_full' | 'won' | 'not_toggleable';
+      gate?: TruckGate;
+    };
+
+export function isTubeGated(tube: TubeState): boolean {
+  return tube.gate !== null && !tube.gateUnlocked;
+}
+
+function revealTopSegment(tube: TubeState): void {
+  if (tube.segments.length > 0) {
+    const top = tube.segments[tube.segments.length - 1];
+    if (top.hidden) {
+      top.hidden = false;
+    }
+  }
+}
 
 export function isPerfectScore(state: GameState): boolean {
   return state.openedCount === 0 && state.moves <= state.perfectMoves;
@@ -79,6 +97,10 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
     return { type: 'error', reason: 'locked' };
   }
 
+  if (isTubeGated(tube)) {
+    return { type: 'error', reason: 'gated', gate: tube.gate! };
+  }
+
   // Empty truck: only standby trucks that started empty can be opened/toggled.
   // Trucks that started full cannot be toggled once drained.
   if (tube.totalCount === 0) {
@@ -117,6 +139,7 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
   tube.totalCount -= toLaunch;
   if (topSeg.count <= 0) {
     tube.segments.pop();
+    revealTopSegment(tube);
   }
   tube.intakeOpen = false;
   tube.flash = 0.7;
@@ -202,6 +225,28 @@ function spawnTubeCompleteSparks(state: GameState, tube: TubeState, color: Color
       life: 0,
       maxLife: 0.55 + Math.random() * 0.35,
       size: 3.5 + Math.random() * 3.5,
+    });
+  }
+}
+
+function spawnGateUnlockSparks(state: GameState, tube: TubeState): void {
+  const accent =
+    tube.gate?.type === 'color'
+      ? COLOR_PALETTE[tube.gate.requiredColor].base
+      : '#38BDF8';
+  for (let i = 0; i < 14; i++) {
+    const angle = (-Math.PI * 0.9) + (i / 13) * (Math.PI * 0.8);
+    const speed = 65 + Math.random() * 95;
+    state.sparks.push({
+      id: state.nextParticleId++,
+      x: tube.portX + (Math.random() - 0.5) * 16,
+      y: TUBE_TOP_Y + 20,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 20,
+      color: i % 2 === 0 ? '#FFFFFF' : accent,
+      life: 0,
+      maxLife: 0.45 + Math.random() * 0.25,
+      size: 3 + Math.random() * 3,
     });
   }
 }
@@ -313,7 +358,7 @@ export function stepSimulation(
       // Check if particle passed over a tube intake port that can accept it
       let matchedTube: TubeState | null = null;
       for (const tube of state.tubes) {
-        if (tube.locked) continue;
+        if (tube.locked || isTubeGated(tube)) continue;
         if (tube.id === p.sourceTubeId && !p.passedSourceClearance) continue;
 
         if (!didCrossPort(prevS, nextS, tube.portS, dir)) continue;
@@ -394,6 +439,23 @@ export function stepSimulation(
             state.dispatchOrder.push(p.color);
             spawnTubeCompleteSparks(state, tube, p.color);
             callbacks.onTubeComplete?.(tube.id, p.color);
+
+            // Unlock any held/gated bays whose prerequisite is now satisfied
+            for (const other of state.tubes) {
+              if (other.gate && !other.gateUnlocked) {
+                const satisfied =
+                  other.gate.type === 'dispatches'
+                    ? state.dispatchOrder.length >= other.gate.required
+                    : state.dispatchOrder.includes(other.gate.requiredColor);
+                if (satisfied) {
+                  other.gateUnlocked = true;
+                  other.flash = 1;
+                  revealTopSegment(other);
+                  spawnGateUnlockSparks(state, other);
+                  callbacks.onGateUnlock?.(other.id, other.gate);
+                }
+              }
+            }
           }
         } else if (tube) {
           // Safety net: never drop/lose a particle; return it to orbit if capacity changed mid-fall
@@ -439,7 +501,7 @@ export function stepSimulation(
   // crates still on the conveyor are a single final color, auto-open one bay
   // for free so the last 100 crates never get stranded circling the belt.
   if (state.status === 'playing' && state.particles.length > 0) {
-    const activeTubes = state.tubes.filter((t) => !t.locked);
+    const activeTubes = state.tubes.filter((t) => !t.locked && !isTubeGated(t));
     const allRemainingEmpty =
       activeTubes.length > 0 && activeTubes.every((t) => t.totalCount === 0);
     const anyBayOpen = activeTubes.some((t) => t.intakeOpen);

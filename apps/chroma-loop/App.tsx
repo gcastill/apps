@@ -26,7 +26,7 @@ import {
   isPerfectScore,
   stepSimulation,
 } from './src/game/engine';
-import { ColorId, GameState, PIPE_CAPACITY } from './src/game/types';
+import { COLOR_PALETTE, ColorId, GameState, PIPE_CAPACITY } from './src/game/types';
 import { feedback } from './src/services/feedback';
 import {
   DEFAULT_PROGRESS,
@@ -244,6 +244,11 @@ export default function App() {
           feedback.playSound('complete');
           feedback.triggerHaptic('complete');
         },
+        onGateUnlock: () => {
+          feedback.playSound('valve');
+          feedback.triggerHaptic('valve');
+          showToast('Holding bay unlocked!');
+        },
         onLevelWin: (level, moves) => {
           feedback.playSound('win');
           feedback.triggerHaptic('win');
@@ -317,6 +322,19 @@ export default function App() {
           showToast('Conveyor is full! Open an empty truck to catch crates.');
         } else if (res.reason === 'locked') {
           showToast('Truck dispatched (100/100)!');
+        } else if (res.reason === 'gated' && res.gate) {
+          if (res.gate.type === 'color') {
+            const colorName = COLOR_PALETTE[res.gate.requiredColor].name;
+            showToast(`Locked until ${colorName} truck departs!`);
+          } else {
+            const rem = Math.max(
+              1,
+              res.gate.required - gameRef.current.dispatchOrder.length
+            );
+            showToast(
+              `Holding bay — send ${rem} more ${rem === 1 ? 'truck' : 'trucks'} to unlock!`
+            );
+          }
         }
       }
       setRenderTick((t) => t + 1);

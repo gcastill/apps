@@ -55,10 +55,12 @@ const CargoTruckBay = React.memo(
     tube,
     tubeWidth,
     isIntroLevel,
+    dispatchedCount,
   }: {
     tube: TubeState;
     tubeWidth: number;
     isIntroLevel: boolean;
+    dispatchedCount: number;
     signature: string;
   }) => {
     const left = tube.portX - tubeWidth / 2;
@@ -73,11 +75,28 @@ const CargoTruckBay = React.memo(
     const boxW = Math.max(2, cellW - boxGap);
     const boxH = Math.max(2, cellH - boxGap);
 
+    const isGated = tube.gate !== null && !tube.gateUnlocked;
+    const gateColorTheme =
+      isGated && tube.gate?.type === 'color'
+        ? COLOR_PALETTE[tube.gate.requiredColor]
+        : null;
+    const gateAccent = gateColorTheme ? gateColorTheme.base : '#F59E0B';
+    const remainingDispatches =
+      isGated && tube.gate?.type === 'dispatches'
+        ? Math.max(1, tube.gate.required - dispatchedCount)
+        : 0;
+
     // Flatten trailer segments into up to 100 tiny cargo crates (front -> back)
-    const boxColors: ColorId[] = [];
+    const boxes: Array<{ color: ColorId; hidden: boolean }> = [];
+    const hiddenBands: Array<{ startIdx: number; endIdx: number }> = [];
     for (const seg of tube.segments) {
-      for (let k = 0; k < seg.count && boxColors.length < TUBE_CAPACITY; k++) {
-        boxColors.push(seg.color);
+      const startIdx = boxes.length;
+      const hidden = Boolean(seg.hidden);
+      for (let k = 0; k < seg.count && boxes.length < TUBE_CAPACITY; k++) {
+        boxes.push({ color: seg.color, hidden });
+      }
+      if (hidden && boxes.length > startIdx) {
+        hiddenBands.push({ startIdx, endIdx: boxes.length });
       }
     }
 
@@ -85,7 +104,9 @@ const CargoTruckBay = React.memo(
       tube.segments.length > 0
         ? tube.segments[tube.segments.length - 1].color
         : null;
-    const accentColor = topColor
+    const accentColor = isGated
+      ? gateAccent
+      : topColor
       ? COLOR_PALETTE[topColor].base
       : tube.intakeOpen
       ? '#34D399'
@@ -261,11 +282,13 @@ const CargoTruckBay = React.memo(
               stroke={
                 tube.locked
                   ? accentColor
+                  : isGated
+                  ? gateAccent
                   : tube.intakeOpen
                   ? '#34D399'
                   : 'rgba(203, 213, 225, 0.42)'
               }
-              strokeWidth={tube.locked || tube.intakeOpen ? 2 : 1.5}
+              strokeWidth={tube.locked || tube.intakeOpen || isGated ? 2 : 1.5}
             />
 
             {/* Subtle 25/50/75% cargo load markings */}
@@ -284,13 +307,30 @@ const CargoTruckBay = React.memo(
             })}
 
             {/* 100 Tiny Cargo Crates Grid (5 columns x 20 rows, packed front-to-back) */}
-            {boxColors.map((colorId, idx) => {
+            {boxes.map((box, idx) => {
               const row = Math.floor(idx / COLS);
               const col = idx % COLS;
               const bx = left + innerPadX + col * cellW + boxGap / 2;
               const by =
                 TUBE_BOTTOM_Y - innerPadBottom - (row + 1) * cellH + boxGap / 2;
-              const theme = COLOR_PALETTE[colorId];
+              if (box.hidden) {
+                const mysteryFill =
+                  (row + col) % 2 === 0 ? '#1E293B' : '#283548';
+                return (
+                  <Rect
+                    key={idx}
+                    x={bx}
+                    y={by}
+                    width={boxW}
+                    height={boxH}
+                    rx={1.4}
+                    fill={mysteryFill}
+                    stroke="#3B4D66"
+                    strokeWidth={0.45}
+                  />
+                );
+              }
+              const theme = COLOR_PALETTE[box.color];
               const shade = (row + col) % 3 === 0 ? theme.light : theme.base;
               return (
                 <Rect
@@ -306,6 +346,90 @@ const CargoTruckBay = React.memo(
                 />
               );
             })}
+
+            {/* Mystery tarp `?` labels over each hidden segment band */}
+            {!isGated &&
+              hiddenBands.map((band, bIdx) => {
+                const midIdx = Math.floor((band.startIdx + band.endIdx - 1) / 2);
+                const midRow = Math.floor(midIdx / COLS);
+                const cy =
+                  TUBE_BOTTOM_Y - innerPadBottom - (midRow + 0.5) * cellH;
+                return (
+                  <SvgText
+                    key={`m-${bIdx}`}
+                    x={tube.portX}
+                    y={cy + 3.5}
+                    fontSize={tubeWidth < 36 ? 9 : 10.5}
+                    fontWeight="900"
+                    fill="rgba(148, 163, 184, 0.85)"
+                    textAnchor="middle"
+                  >
+                    ?
+                  </SvgText>
+                );
+              })}
+
+            {/* Holding-bay / color-gated shutter overlay */}
+            {isGated && (
+              <G>
+                <Rect
+                  x={left + 1}
+                  y={TUBE_TOP_Y + 1}
+                  width={tubeWidth - 2}
+                  height={TUBE_HEIGHT - 2}
+                  rx={6}
+                  fill="rgba(8, 12, 24, 0.58)"
+                />
+                {/* Shuttered chute gate bar at top */}
+                <Rect
+                  x={left - 2}
+                  y={TUBE_TOP_Y - 4}
+                  width={tubeWidth + 4}
+                  height={7}
+                  rx={3}
+                  fill={gateAccent}
+                  stroke="#0B1020"
+                  strokeWidth={1}
+                />
+                {/* Centered lock medallion */}
+                <Circle
+                  cx={tube.portX}
+                  cy={TUBE_TOP_Y + TUBE_HEIGHT / 2}
+                  r={tubeWidth < 36 ? 12 : 14}
+                  fill="#0B1020"
+                  stroke={gateAccent}
+                  strokeWidth={2.2}
+                />
+                {/* Padlock shackle above badge */}
+                <Path
+                  d={`M ${tube.portX - 4.5} ${TUBE_TOP_Y + TUBE_HEIGHT / 2 - (tubeWidth < 36 ? 11 : 13)} A 4.5 5 0 0 1 ${tube.portX + 4.5} ${TUBE_TOP_Y + TUBE_HEIGHT / 2 - (tubeWidth < 36 ? 11 : 13)}`}
+                  fill="none"
+                  stroke={gateAccent}
+                  strokeWidth={2}
+                />
+                {gateColorTheme ? (
+                  <Circle
+                    cx={tube.portX}
+                    cy={TUBE_TOP_Y + TUBE_HEIGHT / 2}
+                    r={tubeWidth < 36 ? 6.5 : 7.5}
+                    fill={gateColorTheme.base}
+                    stroke="#FFFFFF"
+                    strokeWidth={1.2}
+                  />
+                ) : (
+                  <SvgText
+                    x={tube.portX}
+                    y={TUBE_TOP_Y + TUBE_HEIGHT / 2 + 4.5}
+                    fontSize={tubeWidth < 36 ? 12 : 13.5}
+                    fontWeight="900"
+                    fill="#FDE68A"
+                    textAnchor="middle"
+                  >
+                    {remainingDispatches}
+                  </SvgText>
+                )}
+              </G>
+            )}
 
             {/* Trailer rear loading dock bar / doors */}
             <Rect
@@ -458,18 +582,26 @@ const CargoTruckBay = React.memo(
         <SvgText
           x={tube.portX}
           y={TUBE_BOTTOM_Y + CAB_HEIGHT + 22}
-          fontSize={9.5}
+          fontSize={isGated && tubeWidth < 36 ? 7.5 : 9.5}
           fontWeight="800"
           fill={
             tube.locked
               ? '#6EE7B7'
+              : isGated
+              ? gateAccent
               : tube.intakeOpen
               ? '#34D399'
               : 'rgba(148, 163, 184, 0.85)'
           }
           textAnchor="middle"
         >
-          {tube.locked ? 'SENT ✓' : `${tube.totalCount}`}
+          {tube.locked
+            ? 'SENT ✓'
+            : isGated
+            ? gateColorTheme
+              ? 'WAIT'
+              : `HOLD ${remainingDispatches}`
+            : `${tube.totalCount}`}
         </SvgText>
       </G>
     );
@@ -628,8 +760,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           {/* Cargo Truck Loading Bays */}
           {gameState.tubes.map((tube) => {
             const exitStep = Math.round(tube.exitProgress * 100);
-            const sig = `${tube.totalCount}|${tube.intakeOpen ? 1 : 0}|${tube.locked ? 1 : 0}|${exitStep}|${tube.segments
-              .map((s) => `${s.color}:${s.count}`)
+            const dispatchedCount = gameState.dispatchOrder.length;
+            const gateKey = tube.gate
+              ? `${tube.gateUnlocked ? 'U' : 'G'}:${
+                  tube.gate.type === 'dispatches'
+                    ? `${tube.gate.required}-${dispatchedCount}`
+                    : tube.gate.requiredColor
+                }`
+              : 'N';
+            const sig = `${tube.totalCount}|${tube.intakeOpen ? 1 : 0}|${tube.locked ? 1 : 0}|${exitStep}|${gateKey}|${tube.segments
+              .map((s) => `${s.color}:${s.count}${s.hidden ? '?' : ''}`)
               .join(',')}`;
             return (
               <CargoTruckBay
@@ -637,6 +777,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 tube={tube}
                 tubeWidth={layout.tubeWidth}
                 isIntroLevel={gameState.level === 1}
+                dispatchedCount={dispatchedCount}
                 signature={sig}
               />
             );
