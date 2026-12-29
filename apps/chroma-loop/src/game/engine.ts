@@ -21,7 +21,13 @@ export type TapResult =
   | { type: 'valve'; open: boolean; starLost: boolean }
   | {
       type: 'error';
-      reason: 'locked' | 'gated' | 'pipe_full' | 'won' | 'not_toggleable';
+      reason:
+        | 'locked'
+        | 'gated'
+        | 'sole_anchor'
+        | 'pipe_full'
+        | 'won'
+        | 'not_toggleable';
       gate?: TruckGate;
     };
 
@@ -119,6 +125,32 @@ export function handleTubeTap(state: GameState, tubeId: number): TapResult {
       return { type: 'valve', open: true, starLost };
     }
     return { type: 'valve', open: true, starLost: false };
+  }
+
+  // Guard against accidentally emptying a non-standby truck down to 0 when
+  // no other unlocked bay can receive its sole remaining color.
+  if (!tube.startedEmpty && tube.segments.length === 1) {
+    const soleColor = tube.segments[0].color;
+    const hasReceiver = state.tubes.some((other) => {
+      if (other.id === tube.id || other.locked || isTubeGated(other)) {
+        return false;
+      }
+      if (other.totalCount >= TUBE_CAPACITY) {
+        return false;
+      }
+      const otherTop = getTopColor(other);
+      return otherTop === soleColor || (otherTop === null && other.intakeOpen);
+    });
+    const hasIncomingReceiver = state.particles.some(
+      (p) =>
+        p.phase === 'falling' &&
+        p.targetTubeId !== null &&
+        p.targetTubeId !== tube.id &&
+        p.color === soleColor
+    );
+    if (!hasReceiver && !hasIncomingReceiver) {
+      return { type: 'error', reason: 'sole_anchor' };
+    }
   }
 
   // Non-empty tube: displace top color bundle into rotating pipe

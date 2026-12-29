@@ -327,6 +327,8 @@ export default function App() {
           showToast('Conveyor is full! Open an empty truck to catch crates.');
         } else if (res.reason === 'locked') {
           showToast('Truck dispatched (100/100)!');
+        } else if (res.reason === 'sole_anchor') {
+          showToast('Last color in truck — no matching bay to receive it!');
         } else if (res.reason === 'gated' && res.gate) {
           if (res.gate.type === 'color') {
             const colorName = COLOR_PALETTE[res.gate.requiredColor].name;
